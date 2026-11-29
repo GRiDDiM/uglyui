@@ -61,3 +61,7 @@ Each top-level folder is one addon folder exactly as it goes in `Interface\AddOn
 ## Feedback
 
 Found a bug or have an idea? Open an issue here, or send it to Ugly Shammy in game.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
