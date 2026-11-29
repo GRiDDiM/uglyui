@@ -41,14 +41,14 @@ The core addon (`UglyUI`) gives you controller-style, mouse-wheel, touchpad and 
 
 ## Install
 
-**CurseForge app:** search for UglyUI and install it. The app shows an Update button when a new version is out.
+**CurseForge app:** search for UglyUI and install it. UglyUI is in beta, so turn on **Beta** files for it in the app; then the app shows an Update button when a new version is out.
 
 **By hand:** download the zip from CurseForge (or a GitHub release) and put every `UglyUI` and `UglyUI_*` folder into
 `World of Warcraft\_forever_\Interface\AddOns\`. Then type `/ugly` in game.
 
 ## Staying up to date
 
-The CurseForge app updates UglyUI for you. In game, UglyUI also compares versions with other UglyUI players in your guild and group, and tells you in chat (and on the settings window) when a newer one is out. `/ugly version` shows what you have.
+The CurseForge app updates UglyUI for you (with Beta files turned on). In game, UglyUI also compares versions with other UglyUI players in your guild and group, and tells you in chat (and on the settings window) when a newer one is out. `/ugly version` shows what you have.
 
 ## Slash commands
 
