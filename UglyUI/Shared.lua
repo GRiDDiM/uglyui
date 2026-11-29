@@ -1,0 +1,424 @@
+-- UglyUI - shared core pieces: the module list + loader, sounds & announcer voice, the big
+-- banner, theme art lookups and small helpers that the optional modules lean on.
+
+local ADDON, ns = ...
+local P = ns.P
+
+---------------------------------------------------------------------------
+-- Optional modules. Each one is its own small load-on-demand addon folder (UglyUI_Xxx) that only
+-- loads when it's switched on, so turning features off really makes UglyUI lighter.
+--   data = the settings table whose 'enabled' flag goes with the module
+---------------------------------------------------------------------------
+ns.MODULE_LIST = {
+    { key = "frames", cat = "frames",   addon = "UglyUI_UnitFrames",    name = "Unit frames",      data = "frames",   default = false,
+      icon = "Interface\\Icons\\INV_Misc_Head_Human_01", desc = "Player, target, target-of-target and party frames in your theme." },
+    { key = "minimap", cat = "map",  addon = "UglyUI_Minimap",       name = "Minimap style",    data = "mmap",     default = false,
+      icon = "Interface\\Icons\\INV_Misc_Map_01", desc = "Reshape the minimap with a themed border, glow and wheel zoom." },
+    { key = "drawer", cat = "map",   addon = "UglyUI_MinimapDrawer", name = "Minimap button drawer", data = "drawer", default = true,
+      icon = "Interface\\Icons\\INV_Misc_Bag_10", desc = "Tucks every other minimap button into one pop-out drawer on the UglyUI button." },
+    { key = "viewport", cat = "look", addon = "UglyUI_Viewport",      name = "Screen edge art",  data = "viewport", default = true,
+      icon = "Interface\\Icons\\Spell_Nature_LightningShield", desc = "Glow, neon lines and theme art around the edges of your screen." },
+    { key = "xpbar", cat = "look",    addon = "UglyUI_XPBar",         name = "Energy XP bar",    data = "xp",       default = true,
+      icon = "Interface\\Icons\\Spell_Lightning_LightningBolt01", desc = "The animated energy-tube XP / reputation bar." },
+    { key = "ticker", cat = "combat",   addon = "UglyUI_Ticker",        name = "Combat ticker",    data = "ticker",   default = false,
+      icon = "Interface\\Icons\\INV_Scroll_03", desc = "A scrolling strip of what you cast and which button fired it." },
+    { key = "macros", cat = "bars",   addon = "UglyUI_Macros",        name = "Macro sequences",  default = true,
+      icon = "Interface\\Icons\\INV_Misc_Book_11", desc = "Drag-and-drop macro sequence builder with warnings." },
+    { key = "helpers", cat = "bars",  addon = "UglyUI_Helpers",       name = "Class helpers",    default = true,
+      icon = "Interface\\Icons\\Spell_Nature_StoneSkinTotem", desc = "Timers, trackers and reminders set up per spec (procs, target debuffs, ready alerts, cooldown HUD, totems, poisons), plus racials, interrupt and low health alerts." },
+    { key = "fanfare", cat = "look",  addon = "UglyUI_Fanfare",       name = "Fanfare",          default = true,
+      icon = "Interface\\Icons\\INV_Misc_Horn_01", desc = "Victory screens, level-up toasts, crit banners, combos and high scores." },
+    { key = "chat", cat = "social",     addon = "UglyUI_Chat",          name = "Whisper windows",  data = "chat",     default = true,
+      icon = "Interface\\Icons\\INV_Letter_15", desc = "Each whisper conversation in its own little chat window, with history." },
+    { key = "hazards", cat = "combat",  addon = "UglyUI_Hazards",       name = "Hazard alarms",    data = "hazard",   default = true,
+      icon = "Interface\\Icons\\Spell_Fire_Fire", desc = "Loud 'GET OUT!' warnings when you stand in bad stuff or take a big hit." },
+    { key = "plates", cat = "frames",   addon = "UglyUI_Nameplates",    name = "Nameplates",       data = "plates",   default = true,
+      icon = "Interface\\Icons\\Ability_Warrior_BattleShout", desc = "Themed health bars over enemies, quest mob icons and quest sparkles." },
+    { key = "fct", cat = "combat",      addon = "UglyUI_CombatText",    name = "Combat text",      data = "fct",      default = true,
+      icon = "Interface\\Icons\\Ability_Warrior_Revenge", desc = "Floating damage and heal numbers with Minimal / Basic / Extravagant presets." },
+    { key = "arrow", cat = "map",    addon = "UglyUI_Waypoint",      name = "Waypoint arrow",   data = "arrow",    default = true,
+      icon = "Interface\\Icons\\INV_Misc_Spyglass_02", desc = "A floating arrow that points at your map pin or the nearest quest." },
+    { key = "quests", cat = "map",   addon = "UglyUI_Quests",        name = "Quest tracker",    data = "quests",   default = true,
+      icon = "Interface\\Icons\\INV_Misc_Book_08", desc = "A themed quest tracker instead of Blizzard's: click a quest to point the waypoint arrow at it, blue objective areas on the world map." },
+    { key = "worldmap", cat = "map", addon = "UglyUI_WorldMap",      name = "World map",        data = "worldmap", default = true,
+      icon = "Interface\\Icons\\INV_Misc_Map02", desc = "World map tweaks: size, move it, see-through while you walk, coordinates, a themed frame and a box to drop map pins." },
+    { key = "buffs", cat = "frames", addon = "UglyUI_Buffs",         name = "Buffs",            data = "buffs",    default = true,
+      icon = "Interface\\Icons\\Spell_Holy_WordFortitude", desc = "Bigger, easier to read buff and debuff icons with big timers, blinking before they run out, and your weapon imbues." },
+    { key = "chatpane", cat = "social", addon = "UglyUI_ChatPane",   name = "Chat pane",        data = "chatpane", default = true,
+      icon = "Interface\\Icons\\INV_Letter_02", desc = "Themed main chat: backdrop, tabs, input box, short channel names, timestamps, bigger text and a copy button." },
+    { key = "friends", cat = "social", addon = "UglyUI_Friends",     name = "Friends list",     data = "friends",  default = true,
+      icon = "Interface\\Icons\\INV_Misc_GroupNeedMore", desc = "The friends window in your theme: names in class colors, a readable level / class / zone line, online dots and an online count." },
+    { key = "talents",  addon = "UglyUI_Talents",       name = "Talents", cat = "bars", data = "talents", default = true,
+      icon = "Interface\\Icons\\Ability_Marksmanship", desc = "All three talent trees in one themed window, a planner to try builds before spending, and a glowing suggested next point from a popular leveling build or your own." },
+    { key = "craft",    addon = "UglyUI_Crafting",      name = "Crafting helper", cat = "bars", data = "craft", default = true,
+      icon = "Interface\\Icons\\Trade_LeatherWorking", desc = "Lazy profession leveling: picks the cheapest skill-up you can craft from your bags, with a one-click Craft button." },
+    { key = "bags",     addon = "UglyUI_Bags",          name = "Bags", cat = "bars", data = "bags", default = true,
+      icon = "Interface\\Icons\\INV_Misc_Bag_08", desc = "All your bags in one window with your bag slots on top (drag a new bag in to equip it), search, sort, gold on every character, and a 'bags almost full' warning." },
+    { key = "treasurer", addon = "UglyUI_Treasurer",   name = "Treasurer", cat = "bars", data = "treasurer", default = true,
+      icon = "Interface\\Icons\\INV_Misc_Coin_02", desc = "Money from your bags: auction prices for what you carry, what to auction vs vendor, one-click posting, and gray junk sold at vendors." },
+    { key = "gear",     addon = "UglyUI_Gear",          name = "Gear & upgrades", cat = "bars", data = "gear", default = true,
+      icon = "Interface\\Icons\\INV_Chest_Chain_05", desc = "Upgrade arrows on your bag items, an upgrade line in tooltips and the best quest reward picked out, scored with stat weights for your spec." },
+    { key = "meter",    addon = "UglyUI_Meter",         name = "Damage meter", cat = "combat", data = "meter", default = true,
+      icon = "Interface\\Icons\\Ability_DualWield", desc = "Damage, DPS, healing, HPS, damage taken, interrupts and dispels for you and your group, from the game's own fight totals." },
+    { key = "panic",    addon = "UglyUI_Panic",         name = "PANIC bar", cat = "bars", data = "panic", default = true,
+      icon = "Interface\\Icons\\INV_Misc_Bomb_04", desc = "A PANIC button in the corner that pops out a bar of emergency stuff: hearthstone, healthstone, potions..." },
+}
+-- categories for the Modules tab, in order
+ns.MODULE_CATS = {
+    { key = "bars",   name = "Action bars & tools" },
+    { key = "frames", name = "Unit frames & nameplates" },
+    { key = "combat", name = "Combat info" },
+    { key = "map",    name = "Map & navigation" },
+    { key = "look",   name = "Look & fun" },
+    { key = "social", name = "Social" },
+}
+local BY_KEY = {}
+for _, m in ipairs(ns.MODULE_LIST) do BY_KEY[m.key] = m end
+ns.MODULE_BY_KEY = BY_KEY
+
+local function DB() return ns.GetDB() end
+local LoadAddOnFn = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+local IsLoadedFn  = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+local EnableFn    = (C_AddOns and C_AddOns.EnableAddOn) or EnableAddOn
+ns.needReload = false
+
+-- settings table for a key, created if it isn't there yet (module not loaded)
+function ns.Sub(key)
+    local db = DB()
+    if type(db[key]) ~= "table" then db[key] = {} end
+    return db[key]
+end
+-- set "a.b.c" = v, creating tables on the way
+function ns.SetPath(path, v)
+    local t, last = DB(), nil
+    for part in path:gmatch("[^%.]+") do
+        if last then
+            if type(t[last]) ~= "table" then t[last] = {} end
+            t = t[last]
+        end
+        last = part
+    end
+    t[last] = v
+end
+
+function ns.ModuleLoaded(key)
+    local m = BY_KEY[key]
+    if not m then return false end
+    local ok, loaded = pcall(IsLoadedFn, m.addon)
+    return ok and loaded and true or false
+end
+function ns.ModuleOn(key)
+    local db = DB()
+    return db and db.modules and db.modules[key] and true or false
+end
+
+local function TryLoad(m)
+    if ns.ModuleLoaded(m.key) then return true end
+    local ok, loaded, reason = pcall(LoadAddOnFn, m.addon)
+    if ok and not loaded and reason == "DISABLED" and EnableFn then
+        pcall(EnableFn, m.addon, UnitName("player"))
+        pcall(EnableFn, m.addon)
+        ok, loaded, reason = pcall(LoadAddOnFn, m.addon)
+    end
+    if ok and loaded then return true end
+    local why = reason == "MISSING" and ("the " .. m.addon .. " folder is missing from Interface\\AddOns")
+             or reason == "DISABLED" and "it's disabled in the AddOns list"
+             or reason == "INTERFACE_VERSION" and "it's marked out of date - tick 'Load out of date AddOns'"
+             or tostring(reason or "unknown reason")
+    P(("couldn't load the %s module: %s."):format(m.name, why))
+    return false
+end
+
+-- first run: start from what you already had turned on
+-- a module you haven't decided on yet starts from its default (or from what you already had turned on)
+local function Seed(db, m)
+    local on = m.default
+    local d = m.data and db[m.data]
+    if type(d) == "table" and d.enabled ~= nil then
+        on = d.enabled and true or false
+    elseif m.data then
+        ns.Sub(m.data).enabled = on   -- module loaded = feature showing
+    end
+    db.modules[m.key] = on
+end
+
+-- called by Core on PLAYER_LOGIN, before modules start
+function ns.LoadModules()
+    local db = DB()
+    if type(db.modules) ~= "table" then db.modules = {} end
+    for _, m in ipairs(ns.MODULE_LIST) do
+        if db.modules[m.key] == nil then Seed(db, m) end
+        if db.modules[m.key] then TryLoad(m) end
+    end
+end
+
+-- switch a module on/off from the settings. On loads it right away; off needs a /reload to unload.
+function ns.SetModule(key, on)
+    local db, m = DB(), BY_KEY[key]
+    if not m then return end
+    if on and InCombatLockdown() and not ns.ModuleLoaded(key) then
+        P("modules can't be loaded during combat - switch it on again after the fight.")
+        if ns.RefreshConfig then ns.RefreshConfig() end
+        return
+    end
+    db.modules = db.modules or {}
+    db.modules[key] = on and true or false
+    if m.data then ns.Sub(m.data).enabled = on and true or false end
+    if on then
+        if TryLoad(m) and ns.RefreshConfigTabs then ns.RefreshConfigTabs() end
+    elseif ns.ModuleLoaded(key) then
+        ns.needReload = true
+    end
+    ns.SafeApply()
+end
+
+function ns.LoadedModuleCount()
+    local n = 0
+    for _, m in ipairs(ns.MODULE_LIST) do if ns.ModuleLoaded(m.key) then n = n + 1 end end
+    return n, #ns.MODULE_LIST
+end
+
+---------------------------------------------------------------------------
+-- Sounds & announcer voice (settings live in db.fun, shared with the Fanfare module)
+---------------------------------------------------------------------------
+ns.RegisterModule({
+    key = "fun",
+    defaults = {
+        voice  = { enabled = false, volume = 80, rate = 1, voice = 1,
+                   crits = true, combos = true, levelup = true, victory = true, highscore = true },
+        sounds = { enabled = true, clicks = false, procs = true, warnings = false, crits = true,
+                   levelup = true, victory = true, combos = true },
+    },
+})
+
+local SND = ns.MEDIA .. "sounds\\"
+local function F() local db = DB() return db and db.fun end
+
+function ns.SfxEnabled(cat)
+    local S = F() and F().sounds
+    return S and S.enabled and (cat == nil or S[cat])
+end
+
+local lastSfx = {}
+function ns.Sfx(name, cat)
+    if not ns.SfxEnabled(cat) then return end
+    local now = GetTime()
+    if lastSfx[name] and now - lastSfx[name] < 0.08 then return end
+    lastSfx[name] = now
+    pcall(PlaySoundFile, SND .. name .. ".ogg", "Master")
+end
+
+local function Voices()
+    if C_VoiceChat and C_VoiceChat.GetTtsVoices then
+        local ok, v = pcall(C_VoiceChat.GetTtsVoices)
+        if ok and type(v) == "table" then return v end
+    end
+    return {}
+end
+ns.TtsVoices = Voices
+
+function ns.Say(text, cat)
+    local V = F() and F().voice
+    if not V or not V.enabled or (cat and not V[cat]) then return end
+    if not (C_VoiceChat and C_VoiceChat.SpeakText) then return end
+    local list = Voices()
+    local v = list[V.voice] or list[1]
+    local id = v and v.voiceID or 0
+    local dest = Enum and Enum.VoiceTtsDestination and Enum.VoiceTtsDestination.LocalPlayback
+    if dest then
+        pcall(C_VoiceChat.SpeakText, id, text, dest, V.rate, V.volume)
+    else
+        pcall(C_VoiceChat.SpeakText, id, text, V.rate, V.volume)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Big center banner (crits, combos, level up, high score, alarms)
+---------------------------------------------------------------------------
+local banner = CreateFrame("Frame", "UglyUIBanner", UIParent)
+banner:SetSize(600, 80)
+banner:SetPoint("TOP", 0, -170)
+banner:SetFrameStrata("HIGH")
+banner:Hide()
+banner.text = banner:CreateFontString(nil, "OVERLAY")
+banner.text:SetPoint("CENTER")
+banner.sub = banner:CreateFontString(nil, "OVERLAY")
+banner.sub:SetPoint("TOP", banner.text, "BOTTOM", 0, -2)
+local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+banner.text:SetFont(font, 40, "THICKOUTLINE")
+banner.sub:SetFont(font, 18, "OUTLINE")
+
+function ns.Banner(text, r, g, b, sub)
+    banner.text:SetText(text)
+    banner.text:SetTextColor(r or 1, g or 0.85, b or 0.2)
+    banner.sub:SetText(sub or "")
+    banner.t = 0
+    banner:SetAlpha(1)
+    banner:Show()
+end
+banner:SetScript("OnUpdate", function(self, dt)
+    self.t = self.t + dt
+    local t = self.t
+    self:SetScale(t < 0.15 and (1.6 - t / 0.15 * 0.6) or 1)
+    if t > 1.1 then self:SetAlpha(math.max(0, 1 - (t - 1.1) / 0.5)) end
+    if t > 1.6 then self:Hide() end
+end)
+
+---------------------------------------------------------------------------
+-- Theme art lookups (used by the screen-edge art and the XP bar)
+---------------------------------------------------------------------------
+ns.VIEWPORT_STYLES = { "glow", "line", "both" }
+ns.VIEWPORT_COLORS = { "border", "class", "cyan", "purple", "shaman", "gold", "red", "green",
+                       "nature", "fire", "ice", "shadow", "light", "beige", "neon", "console", "lavender", "money", "puke", "xmas", "rose", "pastel", "usa", "pumpkin", "white" }
+ns.EDGE_ART = { "none", "lightning", "nature", "fire", "ice", "shadow", "light", "neon", "console", "market", "ugly",
+                "xmas", "vday", "easter", "july", "halloween" }
+-- art with its own colors baked in (drawn as is, not tinted with your color)
+local BAKED = { neon = true, console = true, market = true, ugly = true,
+                xmas = true, vday = true, easter = true, july = true, halloween = true }
+
+-- texture paths for an art style: strip(variant, vertical), corner
+function ns.ArtTexture(art, variant, vertical)
+    if art == "lightning" then
+        return ns.MEDIA .. (vertical and "BoltV" or "BoltH") .. (((variant - 1) % 3) + 1) .. ".tga"
+    end
+    local name = art:gsub("^%l", string.upper)
+    return ns.MEDIA .. "Edge" .. name .. (vertical and "V" or "H") .. (((variant - 1) % 2) + 1) .. ".tga"
+end
+function ns.ArtCorner(art)
+    if art == "lightning" then return ns.MEDIA .. "BoltCorner.tga" end
+    return ns.MEDIA .. "Edge" .. art:gsub("^%l", string.upper) .. "Corner.tga"
+end
+function ns.ArtBlend(art) return (art == "shadow" or (BAKED[art] and art ~= "neon")) and "BLEND" or "ADD" end
+-- neon and console art carry their own colors instead of being tinted
+function ns.ArtBaked(art) return BAKED[art] or false end
+
+local _, CLASS = UnitClass("player")
+ns.HELPER_CLASS = CLASS
+
+---------------------------------------------------------------------------
+-- Skinning Blizzard windows (profession window etc.): our backdrop, inner borders tinted in your color
+---------------------------------------------------------------------------
+local skinFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+
+function ns.TintTree(frame, r, g, b, depth, skip)
+    depth = depth or 1
+    if depth > 4 or type(frame) ~= "table" or not frame.GetChildren or frame == skip then return end
+    local nine = frame.NineSlice
+    if type(nine) == "table" and nine.GetRegions then
+        for _, rg in ipairs({ nine:GetRegions() }) do if rg.SetVertexColor then rg:SetVertexColor(r, g, b) end end
+    end
+    local bgTex = frame.Background or frame.Bg
+    if type(bgTex) == "table" and bgTex.SetVertexColor and bgTex.GetObjectType and bgTex:GetObjectType() == "Texture" then
+        bgTex:SetVertexColor(0.28, 0.28, 0.33)
+    end
+    for _, c in ipairs({ frame:GetChildren() }) do ns.TintTree(c, r, g, b, depth + 1, skip) end
+end
+
+-- f.uglySkin holds our pieces; call again any time to recolor. skip = a frame of ours not to tint
+function ns.SkinWindow(f, skip)
+    if type(f) ~= "table" or not f.CreateTexture then return end
+    local r, g, b = ns.BorderRGB()
+    local s = f.uglySkin
+    if not s then
+        s = {}
+        f.uglySkin = s
+        s.glow = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+        s.glow:SetTexture(ns.SOFT)
+        s.glow:SetBlendMode("ADD")
+        s.glow:SetPoint("TOPLEFT", -40, 40)
+        s.glow:SetPoint("BOTTOMRIGHT", 40, -40)
+        s.edge = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+        s.edge:SetAllPoints()
+        s.bg = f:CreateTexture(nil, "BACKGROUND", nil, -6)
+        s.bg:SetPoint("TOPLEFT", 2, -2)
+        s.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+        s.head = f:CreateTexture(nil, "BACKGROUND", nil, -5)
+        s.head:SetPoint("TOPLEFT", 2, -2)
+        s.head:SetPoint("TOPRIGHT", -2, -2)
+        s.head:SetHeight(22)
+        s.line = f:CreateTexture(nil, "BACKGROUND", nil, -4)
+        s.line:SetPoint("TOPLEFT", s.head, "BOTTOMLEFT")
+        s.line:SetPoint("TOPRIGHT", s.head, "BOTTOMRIGHT")
+        s.line:SetHeight(1)
+        for _, t in pairs(s) do t.ugly = true end
+        for _, k in ipairs({ "NineSlice", "Bg", "TopTileStreaks", "PortraitContainer", "portrait" }) do
+            local o = f[k]
+            if type(o) == "table" and o.SetAlpha then o:SetAlpha(0) end
+        end
+        if type(f.TitleContainer) == "table" and f.TitleContainer.GetRegions then
+            for _, rg in ipairs({ f.TitleContainer:GetRegions() }) do if rg:GetObjectType() == "Texture" then rg:SetAlpha(0) end end
+        end
+        for _, rg in ipairs({ f:GetRegions() }) do
+            if rg:GetObjectType() == "Texture" and not rg.ugly and rg:GetDrawLayer() ~= "OVERLAY" then rg:SetAlpha(0) end
+        end
+    end
+    s.glow:SetVertexColor(r, g, b, 0.15)
+    s.edge:SetColorTexture(r, g, b, 0.9)
+    s.bg:SetColorTexture(0.025, 0.025, 0.04, 0.96)
+    s.head:SetColorTexture(0.06, 0.06, 0.1, 0.95)
+    s.line:SetColorTexture(r, g, b, 0.9)
+    for _, c in ipairs({ f:GetChildren() }) do if c ~= skip then ns.TintTree(c, r * 0.8, g * 0.8, b * 0.8, 1, skip) end end
+end
+
+-- a Blizzard tab in our look: dark plate, colored line on the active one
+function ns.StyleTab(t, active)
+    if type(t) ~= "table" or not t.CreateTexture then return end
+    local r, g, b = ns.BorderRGB()
+    if not t.uglyLine then
+        t.uglyLine = t:CreateTexture(nil, "OVERLAY")
+        t.uglyLine:SetPoint("TOPLEFT", 8, -2)
+        t.uglyLine:SetPoint("TOPRIGHT", -8, -2)
+        t.uglyLine:SetHeight(2)
+        t.uglyBg = t:CreateTexture(nil, "BACKGROUND", nil, -8)
+        t.uglyBg:SetPoint("TOPLEFT", 4, 0)
+        t.uglyBg:SetPoint("BOTTOMRIGHT", -4, 4)
+        t.uglyLine.ugly, t.uglyBg.ugly = true, true
+    end
+    for _, rg in ipairs({ t:GetRegions() }) do
+        if rg:GetObjectType() == "Texture" and not rg.ugly then rg:SetAlpha(0) end
+    end
+    t.uglyLine:SetColorTexture(r, g, b, 1)
+    t.uglyLine:SetShown(active and true or false)
+    t.uglyBg:SetColorTexture(0.03, 0.03, 0.05, active and 0.97 or 0.85)
+    local fs = t.Text
+    if type(fs) ~= "table" then fs = t.GetFontString and t:GetFontString() end
+    if type(fs) == "table" and fs.SetFont then
+        fs:SetFont(skinFont, 11, "OUTLINE")
+        if active then fs:SetTextColor(1, 1, 1) else fs:SetTextColor(0.6, 0.6, 0.65) end
+    end
+end
+
+-- our own tab, in the same look: returns a button with :SetActive(on)
+function ns.MakeTab(parent, name, label, icon, w)
+    local tab = CreateFrame("Button", name, parent)
+    tab:SetSize(w or 118, 32)
+    tab.bg = tab:CreateTexture(nil, "BACKGROUND")
+    tab.bg:SetPoint("TOPLEFT", 4, 0)
+    tab.bg:SetPoint("BOTTOMRIGHT", -4, 4)
+    tab.line = tab:CreateTexture(nil, "OVERLAY")
+    tab.line:SetPoint("TOPLEFT", 8, -2)
+    tab.line:SetPoint("TOPRIGHT", -8, -2)
+    tab.line:SetHeight(2)
+    tab.icon = tab:CreateTexture(nil, "ARTWORK")
+    tab.icon:SetTexture(icon)
+    tab.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    tab.icon:SetSize(16, 16)
+    tab.icon:SetPoint("LEFT", 12, 2)
+    tab.text = tab:CreateFontString(nil, "OVERLAY")
+    tab.text:SetFont(skinFont, 11, "OUTLINE")
+    tab.text:SetPoint("LEFT", tab.icon, "RIGHT", 5, 0)
+    tab.text:SetText(label)
+    local hl = tab:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 4, 0)
+    hl:SetPoint("BOTTOMRIGHT", -4, 4)
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    function tab:SetActive(on)
+        local r, g, b = ns.BorderRGB()
+        self.bg:SetColorTexture(0.03, 0.03, 0.05, on and 0.97 or 0.85)
+        self.line:SetColorTexture(r, g, b, 1)
+        self.line:SetShown(on and true or false)
+        self.text:SetTextColor(on and 1 or 0.75, on and 0.85 or 0.75, on and 0.3 or 0.7)
+    end
+    tab:SetActive(false)
+    return tab
+end

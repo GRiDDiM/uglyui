@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffMinimap Style|r
+## Notes: Themed minimap shape, border, glow and wheel zoom. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Misc_Map_01
+## Category: UglyUI
+## Group: UglyUI
+
+Minimap.lua

@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: UglyUI
+## Notes: Ugly Shammy's UI. Controller, mouse-wheel, touchpad and standard action bars with themes and profiles. Optional features are separate UglyUI_ modules - switch them in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## SavedVariables: UglyUIDB, UglyUIProfiles, UglyUIDebugLog, PadStyleBarsDB, PadStyleBarsProfiles, UglyUIUpdate
+## SavedVariablesPerCharacter: UglyUICharDB
+## IconTexture: Interface\Icons\Spell_Nature_LightningShield
+## AddonCompartmentFunc: UglyUI_OnAddonCompartmentClick
+## Category: UglyUI
+## Group: UglyUI
+
+Debug.lua
+Core.lua
+Shared.lua
+Touchpad.lua
+Standard.lua
+Themes.lua
+Welcome.lua
+Config.lua
+Update.lua

@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffDamage Meter|r
+## Notes: Damage, DPS, healing, HPS, damage taken, interrupts and dispels for you and your group, in a small themed window. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\Ability_DualWield
+## Category: UglyUI
+## Group: UglyUI
+
+Meter.lua

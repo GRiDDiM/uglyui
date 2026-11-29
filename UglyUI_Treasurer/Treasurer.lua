@@ -1,0 +1,2620 @@
+-- UglyUI - Treasurer
+-- Making money from what's in your bags:
+--   * At the auction house: a panel next to the AH window. "Scan my bags" looks up the cheapest listing of
+--     everything sellable in your bags (one search per item, not the whole AH), then lists each item's
+--     auction value next to its vendor value with a call: AUCTION it, VENDOR it, or (nothing listed) your call.
+--     "Post next" posts the best auction-worthy item just under the cheapest listing - one click per auction
+--     (the game needs a real click for every post).
+--   * Prices are saved for all your characters, shown in item tooltips, and the crafting helper values your
+--     materials with them.
+--   * At any vendor: gray junk is sold automatically.
+--   * Favor crates: the Waylaid Crate + bundle that costs the least gold per Merchant's Favor.
+-- Works with both the old and the new auction house; it detects which one the game has.
+
+local ns = UglyUI
+if not ns then return end
+local db
+
+local M = {
+    key = "treasurer",
+    defaults = {
+        enabled   = true,
+        sellJunk  = true,     -- sell gray items at vendors
+        autoRepair = true,    -- repair everything at vendors that can
+        sellTab   = false,    -- new AH: post through Blizzard's Sell tab (you press its Post button) instead of directly
+        dock      = "tab",    -- "tab": a Treasurer tab inside the auction house window; "side": a panel beside it
+        openTab   = true,     -- open the auction house on the Treasurer tab
+        skinAH    = true,     -- dress the auction house window in your UglyUI theme
+        tooltip   = true,     -- "Auction: 12s (2d ago)" in tooltips
+        duration  = 2,        -- 1 = 12h, 2 = 24h, 3 = 48h
+        undercut  = 1,        -- copper under the cheapest listing (per item)
+        postGap   = 0.5,      -- seconds between posts (raise it if the AH says you're posting too fast)
+        bad       = {},       -- [itemID] = { n = times posting it froze the AH }: never posted again
+        flips     = {},       -- [itemID] = true: bargains you bought to sell to a vendor (sold with the gray junk)
+        bargainMin = 50,      -- only show bargains worth at least this many copper each
+        minGain   = 5,        -- auction only if it beats the vendor by this % (after the 5% AH cut)
+        tryEmpty  = true,     -- post items nobody's selling, above vendor price
+        tryMult   = 3,        -- first try at this many times the vendor price (then 2x, 1.5x)
+        empty     = {},       -- [itemID] = time a scan found no listings
+        tries     = {},       -- [itemID] = { n = times it came back unsold, sold = unit price it sold at }
+        pending   = {},       -- ["Item Name"] = { { id, unit, t }, ... } our posts waiting for a sold/expired mail
+        mailSeen  = {},       -- mails already counted
+        bankAlt   = {},       -- [realm] = "Name": who the mailbox button sends to
+        sendTrade = false,    -- also send trade goods none of your recipes use
+        mailMode  = "auction", -- what the bank-alt mail sends: "auction" or "everything"
+        noMail    = {},       -- [itemID] = true: never mail it
+        prices    = {},       -- [itemID] = { p = unit price, t = time seen }
+        cratesAll = false,    -- Favor crates: also crates above your level
+    },
+}
+ns.RegisterModule(M)
+
+local GII = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local CT = C_Container
+local AH_CUT = 0.95
+local STALE = 7 * 24 * 3600
+
+local function Now() return time and time() or 0 end
+
+local function Money(c)
+    c = math.floor((c or 0) + 0.5)
+    if c <= 0 then return "0|cffeda55fc|r" end
+    local g, s, cp = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+    local out = {}
+    if g > 0 then out[#out + 1] = g .. "|cffffd700g|r" end
+    if s > 0 then out[#out + 1] = s .. "|cffc7c7cfs|r" end
+    if cp > 0 and g == 0 then out[#out + 1] = cp .. "|cffeda55fc|r" end
+    return table.concat(out, " ")
+end
+ns.TreasurerMoney = Money
+
+-- price ticker rows: { sym, name, price, pct } for items with a price from an earlier scan to compare to
+local function Sym(name)
+    local w = (name or "?"):gsub("^Scroll: ", ""):match("^[%a']+") or name or "?"
+    w = w:gsub("'", ""):upper()
+    if #w > 6 then w = w:sub(1, 5) end
+    return w
+end
+function ns.TreasurerTicker(max)
+    if not (db and db.treasurer and db.treasurer.prices) then return {} end
+    local out = {}
+    for id, e in pairs(db.treasurer.prices) do
+        if e.prev and e.prev > 0 and e.p and (Now() - (e.t or 0)) < STALE then
+            local name = GII(id)
+            if name then
+                out[#out + 1] = { sym = Sym(name), name = name, price = e.p, pct = (e.p - e.prev) / e.prev * 100 }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return math.abs(a.pct) > math.abs(b.pct) end)
+    while #out > (max or 24) do table.remove(out) end
+    return out
+end
+
+local function SellPrice(id) return tonumber((select(11, GII(id)))) or 0 end
+
+-- saved auction price for one item, if we have a recent one
+function ns.AHPrice(id)
+    if not (db and db.treasurer.enabled) then return nil end
+    local e = db.treasurer.prices[id]
+    if not e then return nil end
+    return e.p, Now() - (e.t or 0), (Now() - (e.t or 0)) > STALE
+end
+
+local function Remember(id, unit)
+    if not (id and unit and unit > 0) then return end
+    local e = db.treasurer.prices[id]
+    -- the price ticker compares against the scan before: keep the old price when this one is from a new
+    -- session (an hour+ later), so a few rescans in a row don't wipe out the comparison
+    if e and e.p and e.p > 0 and (Now() - (e.t or 0)) > 3600 then e.prev, e.pt = e.p, e.t end
+    if e and (Now() - (e.t or 0)) < STALE and unit > e.p then
+        e.p = math.floor(e.p * 0.4 + unit * 0.6)   -- pricier now: blend, so one odd listing doesn't push it up
+    elseif e then
+        e.p = unit                                 -- cheaper listings showed up: that's the price to beat now
+    else
+        e = { p = unit }
+        db.treasurer.prices[id] = e
+    end
+    e.t = Now()
+end
+
+---------------------------------------------------------------------------
+-- Your bags
+---------------------------------------------------------------------------
+local function NumSlots(bag) return ((CT and CT.GetContainerNumSlots) or GetContainerNumSlots)(bag) or 0 end
+local function SlotInfo(bag, slot)
+    if CT and CT.GetContainerItemInfo then
+        local t = CT.GetContainerItemInfo(bag, slot)
+        if t then return t.itemID, t.stackCount or 1, t.quality, t.isBound, t.hyperlink, t.isLocked end
+        return
+    end
+    local _, count, locked, quality, _, _, link, _, _, id = GetContainerItemInfo(bag, slot)
+    return id, count or 1, quality, nil, link, locked
+end
+
+-- one entry per different sellable item: total count + where the stacks are
+local function SellableItems()
+    local byID, list = {}, {}
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, NumSlots(bag) do
+            local id, count, quality, bound, link, locked = SlotInfo(bag, slot)
+            if id and not bound and (quality or 1) >= 1 then
+                local name, _, _, _, _, _, _, _, _, _, sell, classID = GII(id)
+                -- skip quest items (12) and things that can't be sold at all
+                if name and classID ~= 12 then
+                    local e = byID[id]
+                    if not e then
+                        e = { id = id, name = name, link = link, count = 0, sell = sell or 0, stacks = {} }
+                        byID[id] = e
+                        list[#list + 1] = e
+                    end
+                    e.count = e.count + count
+                    e.stacks[#e.stacks + 1] = { bag = bag, slot = slot, count = count, locked = locked }
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- the call for one item: "auction", "vendor", or "none" (nothing listed)
+local TRY_STEPS = { 1, 2 / 3, 1 / 2 }   -- of the starting markup: 3x, 2x, 1.5x vendor
+
+-- "Scroll: CWAL", "Scroll: KWYJIBO"... (made-up all-caps words, not "Scroll of Agility"): posting any of
+-- them freezes Forever's auction house (Nov 2026), so they're off-limits unless you Shift-click to allow one.
+-- "Scroll: KWYJIBO" style scrolls (a made-up all-caps word): some post fine, some freeze Forever's auction
+-- house (Nov 2026). So each one is held back until it has posted fine once (or you Shift-click its row to allow it).
+local function KnownBuggy(e)
+    local name = e and e.name or ""
+    if not name:match("^Scroll: %u[%u%-']+$") then return false end
+    local T = db.treasurer
+    return not (T.okPost[e.id] or T.allow[e.id])
+end
+
+local function Judge(e)
+    local bad = db.treasurer.bad[e.id]
+    if (bad and (bad.n or 0) >= 2) or KnownBuggy(e) then
+        e.call, e.ahTotal, e.vendorTotal, e.ah = "buggy", 0, e.sell * e.count, nil
+        e.why = (bad and (bad.n or 0) >= 2)
+            and ("posting this froze the auction house %d time%s - UglyUI won't post it"):format(bad.n, bad.n == 1 and "" or "s")
+            or "some \"Scroll: ...\" items freeze the auction house when posted - this one hasn't posted fine yet. Vendor it, or Shift-click to try anyway"
+        return
+    end
+    local p = ns.AHPrice(e.id)
+    e.ah = p
+    e.vendorTotal = e.sell * e.count
+    local tr = db.treasurer.tries[e.id]
+    if not p then
+        e.ahTotal = 0
+        local empty = db.treasurer.empty[e.id]
+        local scanned = empty and (Now() - empty) < STALE
+        if tr and tr.sold then
+            -- nobody else lists it, but ours sold before at this price: use it
+            e.post, e.call, e.why = tr.sold, "try", "sold before"
+        elseif scanned and db.treasurer.tryEmpty and e.sell > 0 then
+            local n = tr and tr.n or 0
+            if n >= #TRY_STEPS then e.call = "vendor" e.why = "didn't sell 3 times" return end
+            local mult = math.max(1.2, (db.treasurer.tryMult or 3) * TRY_STEPS[n + 1])
+            e.post, e.call = math.floor(e.sell * mult), "try"
+            e.why = ("nobody's selling - trying %.1fx vendor"):format(mult)
+        else
+            e.call = scanned and "none" or "unscanned"
+            return
+        end
+        e.ahTotal = e.post * e.count * AH_CUT
+        return
+    end
+    local unit = math.max(1, p - (db.treasurer.undercut or 1))
+    e.post = unit
+    e.ahTotal = unit * e.count * AH_CUT
+    local bar = e.vendorTotal * (1 + (db.treasurer.minGain or 20) / 100) + 10
+    e.call = (e.ahTotal > bar) and "auction" or "vendor"
+end
+
+---------------------------------------------------------------------------
+-- Auction house: old (QueryAuctionItems) or new (C_AuctionHouse)
+---------------------------------------------------------------------------
+local AH = {}
+local function Modern() return C_AuctionHouse and C_AuctionHouse.SendSearchQuery and true or false end
+
+local scan = { queue = {}, i = 0, running = false, waiting = nil, started = 0, found = 0 }
+local Status, RefreshPanel   -- below
+local barg, StartBargains, ShowBargain   -- bargain finder, further down
+
+local function ScanNext()
+    if not scan.running then return end
+    scan.i = scan.i + 1
+    local e = scan.queue[scan.i]
+    if not e then
+        scan.running = false
+        Status(("Scan done: prices for %d of %d items."):format(scan.found, #scan.queue))
+        RefreshPanel()
+        return
+    end
+    Status(("Scanning %d / %d: %s"):format(scan.i, #scan.queue, e.name))
+    scan.waiting, scan.sent = e, GetTime()
+    AH.Query(e)
+end
+
+-- unit = cheapest price, or nil when the AH answered "none listed".
+-- timedOut = the AH never answered: that tells us nothing, so it's not counted as "none listed".
+local function Got(e, unit, timedOut)
+    if scan.waiting ~= e then return end
+    scan.waiting = nil
+    if timedOut then
+        scan.misses = (scan.misses or 0) + 1
+        if scan.misses >= 4 then
+            scan.running = false
+            Status("The auction house stopped answering searches. Wait a minute and scan again (what you got so far is saved).")
+            RefreshPanel()
+            return
+        end
+        -- try the same item again after a short breather
+        scan.i = scan.i - 1
+        C_Timer.After(2, function() ns.Guard("Treasurer", ScanNext) end)
+        return
+    end
+    scan.misses = 0
+    if unit then
+        Remember(e.id, unit) scan.found = scan.found + 1
+        db.treasurer.empty[e.id] = nil
+    else
+        db.treasurer.empty[e.id] = Now()
+    end
+    C_Timer.After(1.5, function() ns.Guard("Treasurer", ScanNext) end)   -- unhurried: searches count toward the AH limit
+end
+
+-- old auction house
+local legacyWait = 0
+function AH.LegacyQuery(e)
+    local function send()
+        if not scan.running or scan.waiting ~= e then return end
+        if CanSendAuctionQuery and not CanSendAuctionQuery() then
+            legacyWait = legacyWait + 1
+            if legacyWait > 60 then legacyWait = 0 Got(e, nil, true) return end
+            C_Timer.After(0.1, send)
+            return
+        end
+        legacyWait = 0
+        -- name, minLevel, maxLevel, page, usable, rarity, getAll, exactMatch
+        local ok = pcall(QueryAuctionItems, e.name, nil, nil, 0, false, nil, false, true)
+        if not ok then pcall(QueryAuctionItems, e.name, nil, nil, 0, nil, nil, false, true) end
+    end
+    send()
+end
+function AH.LegacyResults()
+    local e = scan.waiting
+    if not e then return end
+    local best
+    for i = 1, (GetNumAuctionItems and GetNumAuctionItems("list") or 0) do
+        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = GetAuctionItemInfo("list", i)
+        if itemID == e.id and buyout and buyout > 0 and (count or 0) > 0 then
+            local unit = buyout / count
+            if not best or unit < best then best = unit end
+        end
+    end
+    Got(e, best and math.floor(best) or nil)
+end
+
+-- new auction house
+local readyWait = 0
+function AH.ModernQuery(e)
+    -- the new AH rate-limits requests; wait until it's ready instead of having the search dropped
+    if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
+        readyWait = readyWait + 1
+        if readyWait < 30 then
+            C_Timer.After(0.1, function()
+                if scan.running and scan.waiting == e then scan.sent = GetTime() ns.Guard("Treasurer", AH.ModernQuery, e) end
+            end)
+            return
+        end
+    end
+    readyWait = 0
+    local key = C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(e.id)
+    if not key then Got(e, nil, true) return end
+    local sorts = { { sortOrder = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price) or 0, reverseSort = false } }
+    local ok = pcall(C_AuctionHouse.SendSearchQuery, key, sorts, false)
+    if not ok then Got(e, nil, true) end
+end
+function AH.ModernResults(event, arg)
+    local e = scan.waiting
+    if not e then return end
+    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" and arg ~= e.id then return end
+    -- gear: the answer carries its item key; a late answer for the item before must not count for this one
+    if event == "ITEM_SEARCH_RESULTS_UPDATED" and type(arg) == "table" and arg.itemID and arg.itemID ~= e.id then return end
+    -- the cheapest buyout of everything that came back: don't trust result #1 to be the cheapest
+    -- (gear searches aren't always sorted by price, and bid-only listings have no buyout at all)
+    local unit
+    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+        local n = C_AuctionHouse.GetNumCommoditySearchResults and C_AuctionHouse.GetNumCommoditySearchResults(e.id) or 1
+        for i = 1, math.min(math.max(1, n or 1), 50) do
+            local r = C_AuctionHouse.GetCommoditySearchResultInfo and C_AuctionHouse.GetCommoditySearchResultInfo(e.id, i)
+            local u = r and r.unitPrice
+            if u and u > 0 and (not unit or u < unit) then unit = u end
+        end
+    else
+        local key = C_AuctionHouse.MakeItemKey(e.id)
+        local n = C_AuctionHouse.GetNumItemSearchResults and C_AuctionHouse.GetNumItemSearchResults(key) or 1
+        for i = 1, math.min(math.max(1, n or 1), 100) do
+            local r = C_AuctionHouse.GetItemSearchResultInfo and C_AuctionHouse.GetItemSearchResultInfo(key, i)
+            if r then
+                local qty = math.max(1, r.quantity or 1)
+                local u = r.buyoutAmount and (r.buyoutAmount / qty)
+                if u and u > 0 and (not unit or u < unit) then unit = math.floor(u) end
+            end
+        end
+        if not unit then   -- only bids listed: the lowest bid is the best guess we have
+            local r = C_AuctionHouse.GetItemSearchResultInfo and C_AuctionHouse.GetItemSearchResultInfo(key, 1)
+            unit = r and r.bidAmount
+        end
+        if ns.DebugNote then ns.DebugNote(("Treasurer price: %s (%d) %d listing%s, cheapest %s"):format(e.name, e.id, n or 0,
+            n == 1 and "" or "s", unit and Money(unit) or "none")) end
+    end
+    Got(e, unit)
+end
+
+function AH.Query(e) if Modern() then AH.ModernQuery(e) else AH.LegacyQuery(e) end end
+
+-- a search that never answers (nothing listed, or the server ignored it) moves on after a few seconds
+local watchdog = CreateFrame("Frame")
+watchdog:SetScript("OnUpdate", function()
+    if scan.running and scan.waiting and GetTime() - (scan.sent or 0) > 5 then Got(scan.waiting, nil, true) end
+end)
+
+local function StartScan()
+    if scan.running then scan.running = false Status("Scan stopped.") return end
+    -- only search what we don't have a recent price for (Shift-click Scan to redo everything):
+    -- every search counts toward the auction house's "too fast" limit
+    local fresh = IsShiftKeyDown()
+    scan.queue = {}
+    for _, e in ipairs(SellableItems()) do
+        local pr = db.treasurer.prices[e.id]
+        local em = db.treasurer.empty[e.id]
+        local seen = math.max(pr and pr.t or 0, em or 0)
+        if fresh or seen == 0 or Now() - seen > 6 * 3600 then scan.queue[#scan.queue + 1] = e end
+    end
+    table.sort(scan.queue, function(a, b) return a.name < b.name end)
+    scan.i, scan.found, scan.running, scan.misses = 0, 0, true, 0
+    if #scan.queue == 0 then scan.running = false Status("All prices are from the last 6 hours - nothing to search. (Shift-click to scan anyway.)") return end
+    ScanNext()
+end
+
+---------------------------------------------------------------------------
+-- Posting (one auction per click)
+---------------------------------------------------------------------------
+local posted = {}       -- itemID -> true once every stack of it has been posted this visit
+local postedSlot = {}   -- "bag:slot" -> time posted (the bag takes a moment to update)
+
+local function FreshStack(e)
+    for _, s in ipairs(e.stacks) do
+        local k = s.bag .. ":" .. s.slot
+        if not s.locked and not (postedSlot[k] and GetTime() - postedSlot[k] < 5) then return s end
+    end
+end
+
+-- A post only counts once the auction house says "auction created". Until then it's waiting; if the AH
+-- refuses (busy, an error) or says nothing for a few seconds, we tell you and nothing is marked posted.
+local waitPost   -- { e, st, unit, qty, t }
+local busySince  -- when the AH first said "busy" to a post click
+
+-- Posting pace. The auction house allows a short burst of posts, then says "posting too fast" and stops
+-- answering anything (posts, searches, your auctions) for a long while. So: a gap between posts, and a
+-- one-minute back-off whenever it complains.
+local nextPostAt = 0
+local gapTotal = 10   -- length of the current countdown, for the bar
+local function PostWait() return math.max(0, nextPostAt - GetTime()) end
+local function BackOff(seconds, why)
+    if GetTime() + seconds > nextPostAt then gapTotal = seconds end
+    nextPostAt = math.max(nextPostAt, GetTime() + seconds)
+    if ns.DebugNote then ns.DebugNote(("Treasurer: backing off %ds (%s)"):format(seconds, tostring(why))) end
+end
+ns.TreasurerBackOff = BackOff
+
+local function StartGap()
+    gapTotal = db.treasurer.postGap or 10
+    nextPostAt = math.max(nextPostAt, GetTime() + gapTotal)
+end
+local hookedPosts = false
+local function HookPosts()
+    if hookedPosts then return end
+    hookedPosts = true
+    if C_AuctionHouse then
+        for _, fn in ipairs({ "PostCommodity", "PostItem" }) do
+            if C_AuctionHouse[fn] then hooksecurefunc(C_AuctionHouse, fn, function() StartGap() end) end
+        end
+    end
+    if type(PostAuction) == "function" then hooksecurefunc("PostAuction", function() StartGap() end) end
+end
+
+local function PostConfirmed(why)
+    local w = waitPost
+    if not w then return end
+    waitPost = nil
+    local e, st = w.e, w.st
+    db.treasurer.bad[e.id] = nil
+    db.treasurer.okPost[e.id] = true   -- posted fine: never held back as a "might freeze" scroll
+    if PostWait() <= 0 then StartGap() end   -- in case the post didn't go through the hooked functions
+    if ns.DebugNote then ns.DebugNote(("Treasurer: %s confirmed by %s (%s AH)"):format(e.name, tostring(why), Modern() and "new" or "old")) end
+    -- double-check a moment later that it really left your bags
+    C_Timer.After(2.5, function()
+        local id, count = SlotInfo(st.bag, st.slot)
+        if id == e.id and count == st.count then
+            local pend = db.treasurer.pending[e.name]
+            if pend and #pend > 0 then table.remove(pend) end
+            posted[e.id] = nil
+            postedSlot[st.bag .. ":" .. st.slot] = nil
+            ns.P(("|cffff5555%s is still in your bags|r - the auction house said ok but didn't take it. Turn on /ugly debug, "
+                .. "try once more, then /ugly log save."):format(e.name))
+            if ns.DebugNote then ns.DebugNote("Treasurer: " .. e.name .. " still in bags after " .. tostring(why)) end
+            ns.Guard("Treasurer", RefreshPanel)
+        end
+    end)
+    postedSlot[st.bag .. ":" .. st.slot] = GetTime()
+    -- remember it, so the "sold" / "expired" mail can tell us how it went
+    local pend = db.treasurer.pending[e.name] or {}
+    pend[#pend + 1] = { id = e.id, unit = w.unit, t = Now() }
+    db.treasurer.pending[e.name] = pend
+    if not FreshStack(e) or w.all then posted[e.id] = true end
+    ns.P(("posted %s x%d at %s each."):format(e.link or e.name, w.qty, Money(w.unit)))
+    Status("Posted " .. e.name .. ".")
+    C_Timer.After(0.6, function() ns.Guard("Treasurer", RefreshPanel) end)
+end
+
+local Confirm   -- below
+local function ReleaseSell()
+    -- a post the AH is still holding (e.g. waiting for "are you sure?") keeps it busy until it's let go
+    if C_AuctionHouse and C_AuctionHouse.CancelSell then pcall(C_AuctionHouse.CancelSell) end
+end
+
+local function PostFailed(reason, noBlame)
+    local w = waitPost
+    if not w then return end
+    waitPost = nil
+    if Confirm then Confirm:Hide() end
+    if not w.assisted then ReleaseSell() end
+    -- the AH going quiet right after this item: count it; twice and it's treated as an AH bug
+    local b = db.treasurer.bad[w.e.id] or { n = 0 }
+    if not noBlame then b.n = (b.n or 0) + 1 end
+    db.treasurer.bad[w.e.id] = b
+    if b.n >= 2 then ns.P(("|cffff5555%s keeps freezing the auction house|r - UglyUI won't post it anymore (Shift-click its row to allow it again)."):format(w.e.name)) end
+    local msg = ("%s didn't post%s - click again."):format(w.e.name, reason and (": " .. reason) or "")
+    ns.P(msg)
+    Status(msg)
+    ns.LogError("Treasurer", "post failed: " .. w.e.name .. " " .. tostring(reason))
+    RefreshPanel()
+end
+
+-- New AH, "Sell tab" way: load the item into Blizzard's own Sell tab with our price filled in, and you
+-- press Blizzard's Post button. The game then does every step it normally does before a post, which
+-- direct posting from an addon skips (on Forever, direct posts stop going through after the first one).
+local function SellFrame()
+    local f = AuctionHouseFrame
+    if not f then return end
+    for _, k in ipairs({ "CommoditiesSellFrame", "ItemSellFrame" }) do
+        local sf = f[k]
+        if sf and sf:IsShown() then return sf end
+    end
+end
+
+local function FillPrice(unit)
+    local sf = SellFrame()
+    local input = sf and sf.PriceInput
+    if input and input.SetAmount then pcall(input.SetAmount, input, unit) return true end
+    if input and input.MoneyInputFrame and MoneyInputFrame_SetCopper then pcall(MoneyInputFrame_SetCopper, input.MoneyInputFrame, unit) return true end
+end
+
+local function PostViaSellTab(e, st, unit)
+    if ns.TreasurerTabHide then ns.TreasurerTabHide() end
+    local loc = ItemLocation and ItemLocation.CreateFromBagAndSlot and ItemLocation:CreateFromBagAndSlot(st.bag, st.slot)
+    if not (loc and AuctionHouseFrame and AuctionHouseFrame.SetPostItem) then return false end
+    local ok = pcall(AuctionHouseFrame.SetPostItem, AuctionHouseFrame, loc)
+    if not ok then return false end
+    -- Blizzard fills in its own price when its price lookup comes back; put ours back over it a few times
+    for _, delay in ipairs({ 0.2, 0.8, 1.6 }) do
+        C_Timer.After(delay, function() FillPrice(unit) end)
+    end
+    waitPost = { e = e, st = st, unit = unit, qty = e.count, t = GetTime(), all = true, assisted = true }
+    Status(("|cff33ff33%s is ready in the Sell tab at %s each - press the Post button there.|r"):format(e.name, Money(unit)))
+    ns.P(("%s is loaded in the Sell tab at %s each - press Post there."):format(e.link or e.name, Money(unit)))
+    local mine = waitPost
+    C_Timer.After(90, function() if waitPost == mine then waitPost = nil end end)
+    return true
+end
+
+-- a price for posting something the Treasurer wouldn't pick itself (you clicked its row)
+local function ForcePrice(e)
+    if e.post then return e.post end
+    local p = ns.AHPrice(e.id)
+    if p then return math.max(1, p - (db.treasurer.undercut or 1)) end
+    return math.max(1, math.floor((e.sell or 0) * (db.treasurer.tryMult or 3)))
+end
+
+local function PostOne(e, forced)
+    if not e or e.call == "buggy" then return end
+    if forced and not (e.call == "auction" or e.call == "try") then
+        e.post = ForcePrice(e)
+    elseif e.call ~= "auction" and e.call ~= "try" then
+        return
+    end
+    if not e.post then return end
+    if InCombatLockdown() then return end
+    if scan.running then ns.P("stop or finish the scan first - the auction house ignores posts while it's searching.") return end
+    if PostWait() > 0 then
+        ns.P(("waiting %ds before the next post so the auction house doesn't lock you out."):format(math.ceil(PostWait())))
+        return
+    end
+    if waitPost then
+        if not waitPost.assisted and GetTime() - waitPost.t < 4 then ns.P("still waiting for the last post to go through.") return end
+        waitPost = nil
+    end
+    local st = FreshStack(e)
+    if not st then return end
+    local dur = db.treasurer.duration or 2
+    local unit = e.post
+    if Modern() and db.treasurer.sellTab ~= false then
+        if PostViaSellTab(e, st, unit) then return end
+        ns.P("couldn't load it into the Sell tab - trying to post directly instead.")
+    end
+    if Modern() then
+        -- The AH limits how fast you can post. When it says busy, wait - pushing posts at it only drops them
+        -- (and may keep the limit on longer). The button comes back by itself when the AH says it's ready.
+        if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
+            busySince = busySince or GetTime()
+            ns.P("the auction house is busy - the button comes back when it's ready.")
+            RefreshPanel()
+            return
+        end
+        busySince = nil
+        local loc = ItemLocation and ItemLocation.CreateFromBagAndSlot and ItemLocation:CreateFromBagAndSlot(st.bag, st.slot)
+        if not loc then return end
+        local isCommodity = C_AuctionHouse.GetItemCommodityStatus
+            and C_AuctionHouse.GetItemCommodityStatus(loc) == (Enum.ItemCommodityStatus and Enum.ItemCommodityStatus.Commodity or 2)
+        waitPost = { e = e, st = st, unit = unit, qty = isCommodity and e.count or st.count, t = GetTime(), all = isCommodity,
+                     loc = loc, dur = dur, commodity = isCommodity }
+        local ok, err
+        if isCommodity then
+            ok, err = pcall(C_AuctionHouse.PostCommodity, loc, dur, e.count, unit)
+        else
+            ok, err = pcall(C_AuctionHouse.PostItem, loc, dur, st.count, nil, unit * st.count)
+        end
+        if not ok then PostFailed(tostring(err)) return end
+    else
+        if CursorHasItem() then ClearCursor() end
+        local pickup = (CT and CT.PickupContainerItem) or PickupContainerItem
+        pickup(st.bag, st.slot)
+        if ClickAuctionSellItemButton then ClickAuctionSellItemButton() end
+        ClearCursor()
+        -- old AH takes the price per stack
+        local buyout = unit * st.count
+        local bid = math.max(1, math.floor(buyout * 0.95))
+        waitPost = { e = e, st = st, unit = unit, qty = st.count, t = GetTime() }
+        local ok, err = pcall(PostAuction, bid, buyout, dur, st.count, 1)
+        if not ok then PostFailed(tostring(err)) return end
+    end
+    Status(("Posting %s..."):format(e.name))
+    local mine = waitPost
+    C_Timer.After(4, function()
+        if mine and waitPost == mine and not mine.warned then ns.Guard("Treasurer", PostFailed, "the auction house never answered") end
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Panel next to the auction house
+---------------------------------------------------------------------------
+local P = CreateFrame("Frame", "UglyUITreasurer", UIParent)
+P:SetSize(330, 420)
+P:SetFrameStrata("HIGH")
+P:EnableMouse(true)
+P:Hide()
+P.edge = P:CreateTexture(nil, "BACKGROUND", nil, -2)
+P.edge:SetAllPoints()
+P.bg = P:CreateTexture(nil, "BACKGROUND", nil, -1)
+P.bg:SetPoint("TOPLEFT", 2, -2)
+P.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+P.bg:SetColorTexture(0.03, 0.03, 0.05, 0.95)
+P.title = P:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+P.title:SetPoint("TOPLEFT", 10, -9)
+P.title:SetText("Treasurer")
+
+local function SmallBtn(parent, w, h, text, onClick, tip)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, h)
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetAllPoints()
+    b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.t:SetPoint("CENTER")
+    b.t:SetText(text)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.15)
+    b:SetScript("OnClick", onClick)
+    if tip then
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    return b
+end
+
+local scanBtn = SmallBtn(P, 100, 24, "Scan my bags", function()
+    if P.mode == "bargains" or P.mode == "crates" then P.mode = "bags" RefreshPanel() return end   -- first click: back to your bag list
+    StartScan() RefreshPanel()
+end,
+    "Looks up prices for what's in your bags that hasn't been priced in the last 6 hours (Shift-click: everything). "
+    .. "It goes slowly on purpose - the auction house locks you out if you search or post too fast. Click again to stop.")
+scanBtn:SetPoint("TOPLEFT", 10, -34)
+local DUR = { "12h", "24h", "48h" }
+local BARGAIN_STEPS = { 5, 25, 50, 100, 500 }   -- copper per item: the bargain threshold choices
+local durBtn = SmallBtn(P, 44, 24, "24h", function()
+    if P.mode == "crates" then
+        db.treasurer.cratesAll = not db.treasurer.cratesAll
+        if crate and crate.done and db.treasurer.cratesAll then ns.P("crates of every level: Shift-click Favor crates to price their bundles too.") end
+    elseif P.mode == "bargains" then
+        local cur, idx = db.treasurer.bargainMin or 50, 1
+        for i, v in ipairs(BARGAIN_STEPS) do if v == cur then idx = i end end
+        local dir = IsShiftKeyDown() and -1 or 1
+        db.treasurer.bargainMin = BARGAIN_STEPS[(idx - 1 + dir) % #BARGAIN_STEPS + 1]
+    else
+        db.treasurer.duration = (db.treasurer.duration or 2) % 3 + 1
+    end
+    RefreshPanel()
+end, nil)
+durBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    if P.mode == "crates" then
+        GameTooltip:AddLine("Which crates", 1, 0.82, 0)
+        GameTooltip:AddLine("Mine = only crates you can open at your level. All = every level (e.g. to stock up before you level).", 1, 1, 1, true)
+    elseif P.mode == "bargains" then
+        GameTooltip:AddLine("Smallest profit to show", 1, 0.82, 0)
+        GameTooltip:AddLine("Only bargains that make at least this much per item. Click: higher (5c, 25c, 50c, 1s, 5s). Shift-click: lower.", 1, 1, 1, true)
+    else
+        GameTooltip:AddLine("How long your auctions run. Longer costs a bigger deposit (you get it back when it sells).", 1, 1, 1, true)
+    end
+    GameTooltip:Show()
+end)
+durBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+durBtn:SetPoint("LEFT", scanBtn, "RIGHT", 6, 0)
+local bargBtn = SmallBtn(P, 154, 24, "Vendor trash bargains", function()
+    if P.mode == "bargains" and not barg.running and barg.done and not IsShiftKeyDown() then P.mode = "bags" RefreshPanel() return end
+    StartBargains()
+end, "Vendor trash bargains: auctions selling for less than a vendor pays - buy them, then sell them to a vendor. Goes through the whole "
+    .. "auction house one item type at a time, slowly so you don't get locked out. Click to stop, click again to continue. "
+    .. "Shift-click: start over. 'Scan my bags' takes you back to your bag list.")
+bargBtn:SetPoint("LEFT", durBtn, "RIGHT", 6, 0)
+-- "are you sure about this price?" from the auction house: answer it instead of leaving it hanging
+Confirm = CreateFrame("Frame", nil, P)
+Confirm:SetSize(310, 50)
+Confirm:SetFrameLevel(P:GetFrameLevel() + 20)
+Confirm.bg = Confirm:CreateTexture(nil, "BACKGROUND")
+Confirm.bg:SetAllPoints()
+Confirm.bg:SetColorTexture(0.25, 0.12, 0.02, 0.97)
+Confirm.text = Confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+Confirm.text:SetPoint("TOPLEFT", 6, -5)
+Confirm.text:SetPoint("RIGHT", -6, 0)
+Confirm.text:SetJustifyH("LEFT")
+Confirm:Hide()
+P.status = P:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+P.status:SetPoint("TOPLEFT", scanBtn, "BOTTOMLEFT", 0, -6)
+P.status:SetPoint("RIGHT", -10, 0)
+P.status:SetJustifyH("LEFT")
+Status = function(text) P.status:SetText(text or "") end
+
+local yesBtn = SmallBtn(Confirm, 100, 20, "Post it", function()
+    local w = waitPost
+    if not (w and w.warned) then Confirm:Hide() return end
+    local ok, err
+    if w.commodity and C_AuctionHouse.ConfirmPostCommodity then
+        ok, err = pcall(C_AuctionHouse.ConfirmPostCommodity, w.loc, w.dur, w.qty, w.unit)
+    elseif C_AuctionHouse.ConfirmPostItem then
+        ok, err = pcall(C_AuctionHouse.ConfirmPostItem, w.loc, w.dur, w.qty, nil, w.unit * w.qty)
+    end
+    Confirm:Hide()
+    if not ok then PostFailed("couldn't confirm: " .. tostring(err), true) return end
+    w.warned, w.t = false, GetTime()
+    Status("Confirmed - posting...")
+end, "Post it at this price anyway.")
+yesBtn:SetPoint("BOTTOMLEFT", 6, 5)
+local noBtn = SmallBtn(Confirm, 100, 20, "Cancel", function() PostFailed("cancelled", true) end, "Don't post it. (Lets the auction house go.)")
+noBtn:SetPoint("LEFT", yesBtn, "RIGHT", 6, 0)
+
+local postBtn = SmallBtn(P, 310, 26, "Post next", nil, nil)
+postBtn:SetPoint("BOTTOMLEFT", 10, 34)
+-- countdown bar above the post button (fills back up as the wait runs out)
+local cd = CreateFrame("StatusBar", nil, P)
+cd:SetSize(310, 8)
+cd:SetPoint("BOTTOMLEFT", postBtn, "TOPLEFT", 0, 4)
+cd:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+cd:SetMinMaxValues(0, 1)
+cd.bg = cd:CreateTexture(nil, "BACKGROUND")
+cd.bg:SetAllPoints()
+cd.bg:SetColorTexture(0, 0, 0, 0.6)
+cd:Hide()
+local wasWaiting = false
+P.total = P:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+P.total:SetPoint("BOTTOMLEFT", 10, 12)
+P.total:SetPoint("RIGHT", -10, 0)
+P.total:SetJustifyH("LEFT")
+
+local CALL = { auction = "|cff33ff33AUCTION|r", vendor = "|cffffd200vendor|r", none = "|cff888888none listed|r",
+               try = "|cff66ccffTRY|r", unscanned = "|cff888888not scanned|r", buggy = "|cffff5555BUGGED|r" }
+local rows = {}
+local function Row(i)
+    local r = rows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, P)
+    r:SetHeight(20)
+    r:SetPoint("TOPLEFT", 10, -78 - (i - 1) * 21)
+    r:SetPoint("RIGHT", -10, 0)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(18, 18)
+    r.icon:SetPoint("LEFT")
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
+    r.name:SetWidth(120)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.val = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.val:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
+    r.val:SetWidth(125)
+    r.val:SetJustifyH("RIGHT")
+    r.call = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.call:SetPoint("RIGHT")
+    local hl = r:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    r:SetScript("OnEnter", function(self)
+        if self.crate and P.CrateTip then P.CrateTip(self, self.crate) return end
+        local b = self.bargain
+        if b then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if b.link then pcall(GameTooltip.SetHyperlink, GameTooltip, b.link) else GameTooltip:AddLine(b.name) end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine("Cheapest on the AH", Money(b.price) .. " each", 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine("Vendor pays", Money(b.sell) .. " each", 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine("Profit", Money(b.profit) .. " each", 0.2, 1, 0.2, 0.2, 1, 0.2)
+            GameTooltip:AddLine((" %d on the auction house in total - only the cheapest are below vendor price."):format(b.qty or 1), 1, 1, 1, true)
+            GameTooltip:AddLine(("Click to open them in the Buy tab (cheapest first). Buy every one priced at %s or less, stop when the price goes higher."):format(
+                Money(b.sell - 1)), 0.7, 0.7, 0.7, true)
+            GameTooltip:Show()
+            return
+        end
+        local e = self.e
+        if not e then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if e.link then pcall(GameTooltip.SetHyperlink, GameTooltip, e.link) else GameTooltip:AddLine(e.name) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine("You have", e.count, 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Vendor (all)", Money(e.vendorTotal), 1, 1, 1, 1, 1, 1)
+        if e.ah then
+            GameTooltip:AddDoubleLine("Auction (all, after the cut)", Money(e.ahTotal), 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine("Would post at", Money(e.post) .. " each", 1, 1, 1, 1, 1, 1)
+        end
+        if e.call == "try" then
+            GameTooltip:AddDoubleLine("Would post at", Money(e.post) .. " each", 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddLine("Nobody else is selling this (" .. (e.why or "") .. "). If it comes back unsold it tries "
+                .. "cheaper next time, and after 3 misses it says vendor it.", 0.4, 0.8, 1, true)
+        elseif e.call == "buggy" then
+            GameTooltip:AddLine(e.why, 1, 0.4, 0.4, true)
+            GameTooltip:AddLine("Shift-click to allow posting it again.", 0.7, 0.7, 0.7)
+        elseif e.why then
+            GameTooltip:AddLine(e.why, 0.7, 0.7, 0.7)
+        end
+        local tr = db.treasurer.tries[e.id]
+        if tr and tr.sold then GameTooltip:AddDoubleLine("Yours sold for", Money(tr.sold) .. " each", 0.6, 0.6, 0.6, 0.6, 0.6, 0.6) end
+        if e.call == "auction" or e.call == "try" then
+            GameTooltip:AddLine("Click to post it now.", 0.2, 1, 0.2)
+        elseif e.call ~= "buggy" then
+            GameTooltip:AddLine(("Click to post it anyway at %s each."):format(Money(ForcePrice(e))), 1, 0.82, 0)
+        end
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(self)
+        if self.crate and P.CrateClick then P.CrateClick(self.crate, IsShiftKeyDown()) return end
+        if self.bargain then ShowBargain(self.bargain) return end
+        local e = self.e
+        if e and IsShiftKeyDown() and e.call == "buggy" then
+            db.treasurer.bad[e.id] = nil
+            db.treasurer.allow[e.id] = true
+            ns.P(e.name .. " can be posted again.")
+            RefreshPanel()
+            return
+        end
+        PostOne(e, true)   -- clicking a row posts it, whatever the call says
+    end)
+    rows[i] = r
+    return r
+end
+
+---------------------------------------------------------------------------
+-- Bargains: auction listings cheaper than what a vendor pays for them (new AH only).
+-- Uses the AH's browse search: one request returns the cheapest price of many different items, so a few
+-- requests (spaced out, for the "too fast" limit) cover a lot.
+---------------------------------------------------------------------------
+barg = { running = false, pages = 0, list = {}, seen = {}, pending = {}, checked = 0 }
+
+local function BargainFrom(r)
+    local key = r and r.itemKey
+    local id = key and key.itemID
+    if not id or barg.seen[id] then return end
+    local name, link, quality, _, _, _, _, _, _, icon, sell = GII(id)
+    if not name then
+        -- the game hasn't loaded this item yet: ask for it and look again in a moment
+        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+        barg.pending[id] = r
+        return
+    end
+    barg.pending[id] = nil
+    barg.seen[id] = true
+    barg.checked = barg.checked + 1
+    local price = r.minPrice or 0
+    local profit = (sell or 0) - price
+    if price > 0 and profit >= 1 then
+        barg.list[#barg.list + 1] = { id = id, name = name, link = link, icon = icon, price = price, sell = sell,
+                                      profit = profit, qty = r.totalQuantity or 1 }
+    end
+end
+
+-- Waves: one item category at a time, every page of it, one request every 2.5 seconds.
+local WAVES = {
+    { "Weapons", 2 }, { "Armor", 4 }, { "Consumables", 0 }, { "Trade Goods", 7 }, { "Recipes", 9 },
+    { "Reagents", 5 }, { "Containers", 1 }, { "Miscellaneous", 15 }, { "Projectiles", 6 }, { "Quivers", 11 },
+}
+local STEP = 2.5        -- seconds between requests
+local MAX_PAGES = 40    -- per category, just a safety stop
+
+local function Shown()
+    local out, min = {}, db.treasurer.bargainMin or 50
+    for _, b in ipairs(barg.list) do if b.profit >= min then out[#out + 1] = b end end
+    return out
+end
+
+local function Progress()
+    if not barg.running then return end
+    local w = WAVES[barg.wave]
+    Status(("Vendor trash - %s: page %d (wave %d of %d) - %d bargain%s so far, %d items checked"):format(w and w[1] or "?", barg.pages,
+        barg.wave, #WAVES, #Shown(), #Shown() == 1 and "" or "s", barg.checked))
+end
+
+local SendWave   -- below
+
+local function Finish()
+    barg.running, barg.done = false, true
+    -- give items the game was still loading a couple of chances to come in
+    local function Recheck(left)
+        local waiting = {}
+        for _, r in pairs(barg.pending) do waiting[#waiting + 1] = r end
+        for _, r in ipairs(waiting) do BargainFrom(r) end
+        table.sort(barg.list, function(a, b) return a.profit > b.profit end)
+        local still = 0
+        for _ in pairs(barg.pending) do still = still + 1 end
+        Status(("Whole auction house checked: %d items have a listing below vendor price, %d of them worth %s+ each."):format(
+            #barg.list, #Shown(), Money(db.treasurer.bargainMin or 50)))
+        RefreshPanel()
+        if still > 0 and left > 0 then C_Timer.After(1.5, function() Recheck(left - 1) end) end
+    end
+    C_Timer.After(1, function() Recheck(3) end)
+end
+
+local function NextStep()
+    if not barg.running then return end
+    local full = C_AuctionHouse.HasFullBrowseResults and C_AuctionHouse.HasFullBrowseResults()
+    if full or barg.pages >= MAX_PAGES then
+        barg.wave = barg.wave + 1
+        if barg.wave > #WAVES then Finish() return end
+        barg.pages = 0
+        C_Timer.After(STEP, function() if barg.running then SendWave() end end)
+    else
+        C_Timer.After(STEP, function()
+            if not barg.running then return end
+            barg.pages = barg.pages + 1
+            barg.sent, barg.more = GetTime(), true
+            Progress()
+            if C_AuctionHouse.RequestMoreBrowseResults then pcall(C_AuctionHouse.RequestMoreBrowseResults) end
+        end)
+    end
+end
+
+local function BargainResults(event, added)
+    if not barg.running then return end
+    barg.sent = nil
+    local results = added
+    if event ~= "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" or type(results) ~= "table" then
+        local ok, all = pcall(C_AuctionHouse.GetBrowseResults)
+        results = ok and all or {}
+    end
+    for _, r in ipairs(results) do BargainFrom(r) end
+    table.sort(barg.list, function(a, b) return a.profit > b.profit end)
+    Progress()
+    RefreshPanel()
+    NextStep()
+end
+
+function SendWave()
+    local w = WAVES[barg.wave]
+    if not w then Finish() return end
+    barg.pages, barg.sent, barg.more = 1, GetTime(), false
+    local sortOrder = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price) or 0
+    local query = { searchString = "", sorts = { { sortOrder = sortOrder, reverseSort = false } }, filters = {},
+                    itemClassFilters = { { classID = w[2] } } }
+    local ok, err = pcall(C_AuctionHouse.SendBrowseQuery, query)
+    if not ok then ns.LogError("Treasurer", "browse " .. w[1] .. ": " .. tostring(err)) end
+    Progress()
+end
+
+-- the AH said "slow down" (or never answered): pause, then pick up the same request again
+local function PauseBargains(seconds, why)
+    if not barg.running or barg.paused then return end
+    barg.paused = true
+    Status(("The auction house asked to slow down (%s) - continuing in %ds."):format(why, seconds))
+    C_Timer.After(seconds, function()
+        barg.paused = false
+        if not barg.running then return end
+        if barg.more and C_AuctionHouse.RequestMoreBrowseResults then
+            barg.sent = GetTime()
+            pcall(C_AuctionHouse.RequestMoreBrowseResults)
+        else
+            SendWave()
+        end
+    end)
+end
+ns.TreasurerPauseBargains = PauseBargains
+
+-- a request with no answer for 12 seconds: wait a minute and try it again
+local bargWatch = CreateFrame("Frame")
+bargWatch:SetScript("OnUpdate", function()
+    if barg.running and barg.sent and not barg.paused and GetTime() - barg.sent > 12 then
+        barg.sent = nil
+        PauseBargains(60, "no answer")
+    end
+end)
+
+function StartBargains()
+    if not (C_AuctionHouse and C_AuctionHouse.SendBrowseQuery) then
+        ns.P("vendor trash bargains need the newer auction house.")
+        return
+    end
+    if barg.running then barg.running = false Status("Stopped - click Resume to pick up where you left off.") RefreshPanel() return end
+    if scan.running then ns.P("finish the bag scan first.") return end
+    if crate.running then ns.P("stop the Favor crate search first.") return end
+    if PostWait() > 0 then ns.P("the auction house needs a moment - try again when the countdown ends.") return end
+    P.mode = "bargains"
+    local fresh = IsShiftKeyDown() or barg.done or not barg.wave
+    if fresh then
+        barg.list, barg.seen, barg.pending, barg.checked, barg.wave, barg.done = {}, {}, {}, 0, 1, false
+    end
+    barg.running, barg.paused = true, false
+    SendWave()
+    RefreshPanel()
+end
+
+-- show it in Blizzard's Buy tab so you can buy it
+function ShowBargain(b)
+    if ns.TreasurerTabHide then ns.TreasurerTabHide() end
+    local f = AuctionHouseFrame
+    local bar = f and f.SearchBar
+    if bar and bar.SetSearchText and bar.StartSearch then
+        if f.SetDisplayMode and AuctionHouseFrameDisplayMode then pcall(f.SetDisplayMode, f, AuctionHouseFrameDisplayMode.Buy) end
+        pcall(bar.SetSearchText, bar, b.name)
+        pcall(bar.StartSearch, bar)
+    else
+        ns.P("search for " .. (b.link or b.name) .. " in the Buy tab.")
+    end
+    db.treasurer.flips[b.id] = Now()
+    ns.P(("buy %s at %s or less - it sells to a vendor for %s. UglyUI will vendor it for you once it's in your bags."):format(
+        b.link or b.name, Money(b.price), Money(b.sell)))
+end
+
+local MAX_ROWS = 14
+local function MaxRows() return math.max(8, math.floor(((P:GetHeight() or 420) - 160) / 21)) end
+
+---------------------------------------------------------------------------
+-- Merchant's Favor: which Waylaid Crate turns the least gold into the most Favor (new AH only).
+--   1. one browse search for "Waylaid Crate" lists every crate for sale with its cheapest price
+--   2. each crate's tooltip says which bundles fill it ("- 10 Wintersbite")
+--   3. each material gets its cheapest price (one browse search each, or a price saved in the last 3 hours)
+--   4. the best few picks get a real check: what buying 10 or 20 of it actually costs, cheapest listings first
+-- Favor per crate (player reports, Blizzard doesn't publish it): gathered goods 5 / 10 / 15 / 20 by tier,
+-- crafted goods (Fabrics, Ingots, Parts) twice that. Crates and materials already in your bags are free.
+---------------------------------------------------------------------------
+local crate, StartCrates, CrateResults, PauseCrates, CrateRows   -- Merchant's Favor crate finder
+do
+crate = { running = false, done = false, list = {}, mats = {}, matQueue = {}, deep = {}, deepQueue = {} }
+local TIERS = { Apprentice = 1, Journeyman = 2, Expert = 3, Artisan = 4 }
+local CRAFTED = { Fabrics = true, Ingots = true, Parts = true }
+local CRATE_PREFIX = "Waylaid Crate:"
+local MAT_FRESH = 3 * 3600     -- a saved price younger than this skips its search
+local DEEP_PICKS = 6           -- how many of the best picks get the real "buy 20 of it" price check
+
+local function CrateFavor(name)
+    local tier
+    for w, t in pairs(TIERS) do if name:find(w, 1, true) then tier = t end end
+    if not tier then return nil end
+    local crafted = false
+    for w in pairs(CRAFTED) do if name:find(w, 1, true) then crafted = true end end
+    return tier * (crafted and 10 or 5), tier == 4
+end
+
+local function TooltipText(id)
+    local out = {}
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local ok, info = pcall(C_TooltipInfo.GetItemByID, id)
+        if ok and type(info) == "table" and info.lines then
+            for _, l in ipairs(info.lines) do if l.leftText then out[#out + 1] = l.leftText end end
+            if #out > 0 then return table.concat(out, "\n") end
+        end
+    end
+    if not crate.tip then crate.tip = CreateFrame("GameTooltip", "UglyUICrateScan", UIParent, "GameTooltipTemplate") end
+    local tip = crate.tip
+    tip:SetOwner(UIParent, "ANCHOR_NONE")
+    tip:ClearLines()
+    pcall(tip.SetItemByID, tip, id)
+    for i = 1, tip:NumLines() do
+        local fs = _G["UglyUICrateScanTextLeft" .. i]
+        local t = fs and fs:GetText()
+        if t then out[#out + 1] = t end
+    end
+    tip:Hide()
+    return table.concat(out, "\n")
+end
+
+-- { { n = 10, name = "Wintersbite" }, ... } from "- 10 Wintersbite" lines
+local function Bundles(id)
+    local text = "\n" .. (TooltipText(id) or "")
+    local out = {}
+    for n, name in text:gmatch("\n%s*%-%s*(%d+)%s+([^\n]+)") do
+        name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+$", "")
+        if name ~= "" then out[#out + 1] = { n = tonumber(n), name = name } end
+    end
+    return out
+end
+
+-- what's in your bags, by item name
+local function BagCounts()
+    local byName, crates = {}, {}
+    for bag = 0, 4 do
+        for slot = 1, NumSlots(bag) do
+            local id, count = SlotInfo(bag, slot)
+            local name = id and GII(id)
+            if name then
+                byName[name] = (byName[name] or 0) + (count or 1)
+                if name:find(CRATE_PREFIX, 1, true) == 1 then crates[id] = name end
+            end
+        end
+    end
+    return byName, crates
+end
+
+-- cost of buying n from a price ladder { {unit, qty}, ... } (cheapest first); nil if not enough listed
+local function LadderCost(ladder, n)
+    local cost, left = 0, n
+    for _, step in ipairs(ladder) do
+        local take = math.min(left, step[2])
+        cost, left = cost + take * step[1], left - take
+        if left <= 0 then return cost end
+    end
+    return nil
+end
+
+local function MatCost(name, need)
+    if need <= 0 then return 0, true end
+    local m = crate.mats[name]
+    if not m or m.none then return nil end
+    local d = m.id and crate.deep[m.id]
+    if d then return LadderCost(d, need), true end
+    if m.unit then return m.unit * need, false end
+end
+
+local function CrateCost(c)
+    if c.owned then return 0, true end
+    local d = crate.deep[c.id]
+    if d then return LadderCost(d, 1), true end
+    return c.price, false
+end
+
+-- every crate's cheapest bundle, ranked by gold per Favor
+local function Rank()
+    local have = crate.have or {}
+    local level = UnitLevel("player") or 1
+    local out = {}
+    for _, c in ipairs(crate.list) do
+        if db.treasurer.cratesAll or (c.minLevel or 0) <= level then
+            local best
+            for _, b in ipairs(c.bundles or {}) do
+                local owned = have[b.name] or 0
+                local need = math.max(0, b.n - owned)
+                local fill, exact = MatCost(b.name, need)
+                if fill and (not best or fill < best.fill) then
+                    best = { b = b, need = need, owned = owned, fill = fill, exact = exact }
+                end
+            end
+            local cprice, cexact = CrateCost(c)
+            if best and cprice then
+                local total = cprice + best.fill
+                out[#out + 1] = { c = c, pick = best, crate = cprice, total = total, per = total / c.favor,
+                                  exact = best.exact and cexact }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.per < b.per end)
+    return out
+end
+
+local CrateStep   -- below
+
+local function CrateDone()
+    crate.running, crate.done, crate.sent = false, true, nil
+    local r = Rank()[1]
+    if r then
+        Status(("Cheapest Favor: %s + %d %s = %s for %d Favor (%s each). Click a row to buy the crate, Shift-click to buy its bundle."):format(
+            (r.c.name:gsub(CRATE_PREFIX .. "%s*", "")), r.pick.b.n, r.pick.b.name, Money(r.total), r.c.favor, Money(r.per)))
+    else
+        Status("No Waylaid Crate could be priced - nothing listed for your level, or their bundles aren't on the auction house.")
+    end
+    RefreshPanel()
+end
+
+local function Send(fn, ...)
+    crate.sent = GetTime()
+    local ok, err = pcall(fn, ...)
+    if not ok then ns.LogError("Treasurer", "crates: " .. tostring(err)) end
+end
+
+local function SortsByPrice()
+    return { { sortOrder = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price) or 0, reverseSort = false } }
+end
+
+-- step 1: crates
+local function CratesFromResults(results)
+    for _, r in ipairs(results or {}) do
+        local id = r.itemKey and r.itemKey.itemID
+        if id and not crate.ids[id] then
+            local name, link, _, _, minLevel, _, _, _, _, icon = GII(id)
+            if not name then
+                if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+                crate.loading[id] = r
+            elseif name:find(CRATE_PREFIX, 1, true) == 1 then
+                crate.loading[id] = nil
+                local favor, guess = CrateFavor(name)
+                if favor then
+                    crate.ids[id] = true
+                    crate.list[#crate.list + 1] = { id = id, name = name, link = link, icon = icon, minLevel = minLevel,
+                        price = r.minPrice, qty = r.totalQuantity or 1, favor = favor, guess = guess }
+                end
+            else
+                crate.loading[id] = nil
+            end
+        end
+    end
+end
+
+-- step 2: read each crate's bundles, then queue the materials that need a price
+local function ReadBundles(tries)
+    local _, owned = BagCounts()
+    for id, name in pairs(owned) do   -- crates you already have count too, even if nobody sells them
+        if not crate.ids[id] then
+            local favor, guess = CrateFavor(name)
+            if favor then
+                crate.ids[id] = true
+                local _, link, _, _, minLevel, _, _, _, _, icon = GII(id)
+                crate.list[#crate.list + 1] = { id = id, name = name, link = link, icon = icon, minLevel = minLevel,
+                    qty = 0, favor = favor, guess = guess }
+            end
+        end
+    end
+    local missing = 0
+    for _, c in ipairs(crate.list) do
+        c.owned = owned[c.id] ~= nil
+        if not c.bundles or #c.bundles == 0 then
+            c.bundles = Bundles(c.id)
+            if #c.bundles == 0 then missing = missing + 1 end
+        end
+    end
+    if missing > 0 and tries > 0 then
+        Status(("Reading what fills each crate... (%d still loading)"):format(missing))
+        C_Timer.After(1, function() if crate.running then ReadBundles(tries - 1) end end)
+        return
+    end
+    local level = UnitLevel("player") or 1
+    local seen = {}
+    crate.matQueue = {}
+    for _, c in ipairs(crate.list) do
+        if db.treasurer.cratesAll or (c.minLevel or 0) <= level then
+            for _, b in ipairs(c.bundles) do
+                if not seen[b.name] then
+                    seen[b.name] = true
+                    local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+                    local id = inst and inst(b.name)
+                    local p, age
+                    if id then p, age = ns.AHPrice(id) end
+                    if p and age and age < MAT_FRESH and not crate.force then
+                        crate.mats[b.name] = { id = id, unit = p }
+                    else
+                        crate.matQueue[#crate.matQueue + 1] = b.name
+                    end
+                end
+            end
+        end
+    end
+    crate.phase, crate.mi = "mats", 0
+    CrateStep()
+end
+
+-- step 3: one browse search per material
+local function MatFromResults(results)
+    local want = crate.matQueue[crate.mi]
+    if not want then return end
+    local wl = want:lower()
+    local found, unloaded
+    for _, r in ipairs(results or {}) do
+        local id = r.itemKey and r.itemKey.itemID
+        local name = id and GII(id)
+        if not name and id then
+            unloaded = true
+            if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+        elseif name and name:lower() == wl and r.minPrice and r.minPrice > 0 then
+            if not found or r.minPrice < found.unit then found = { id = id, unit = r.minPrice, qty = r.totalQuantity or 0 } end
+        end
+    end
+    if not found and unloaded and not crate.retried then
+        crate.retried = true
+        C_Timer.After(1, function()
+            if crate.running and crate.phase == "mats" then
+                local ok, all = pcall(C_AuctionHouse.GetBrowseResults)
+                MatFromResults(ok and all or {})
+            end
+        end)
+        return
+    end
+    crate.retried = nil
+    crate.mats[want] = found or { none = true }
+    if found then Remember(found.id, found.unit) end
+    C_Timer.After(STEP, function() if crate.running then CrateStep() end end)
+end
+
+-- step 4: the real cost of the best few picks (buying the whole bundle, not just the cheapest one)
+local function QueueDeep()
+    crate.deepQueue = {}
+    local q = {}
+    for i, r in ipairs(Rank()) do
+        if i > DEEP_PICKS then break end
+        if not r.c.owned and not crate.deep[r.c.id] then q[r.c.id] = true end
+        local m = crate.mats[r.pick.b.name]
+        if r.pick.need > 0 and m and m.id and not crate.deep[m.id] then q[m.id] = true end
+    end
+    for id in pairs(q) do crate.deepQueue[#crate.deepQueue + 1] = id end
+    crate.phase, crate.di = "deep", 0
+end
+
+local function DeepFromResults(event, arg)
+    local id = crate.deepQueue[crate.di]
+    if not id then return end
+    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" and arg ~= id then return end
+    if event == "ITEM_SEARCH_RESULTS_UPDATED" and type(arg) == "table" and arg.itemID and arg.itemID ~= id then return end
+    local ladder = {}
+    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+        local n = C_AuctionHouse.GetNumCommoditySearchResults(id) or 0
+        for i = 1, math.min(n, 60) do
+            local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
+            if r and r.unitPrice and r.unitPrice > 0 then ladder[#ladder + 1] = { r.unitPrice, r.quantity or 1 } end
+        end
+    else
+        local key = C_AuctionHouse.MakeItemKey(id)
+        local n = C_AuctionHouse.GetNumItemSearchResults(key) or 0
+        for i = 1, math.min(n, 100) do
+            local r = C_AuctionHouse.GetItemSearchResultInfo(key, i)
+            if r and r.buyoutAmount and r.buyoutAmount > 0 then
+                local qty = math.max(1, r.quantity or 1)
+                ladder[#ladder + 1] = { r.buyoutAmount / qty, qty }
+            end
+        end
+    end
+    table.sort(ladder, function(a, b) return a[1] < b[1] end)
+    crate.deep[id] = ladder
+    crate.sent = nil
+    C_Timer.After(STEP, function() if crate.running then CrateStep() end end)
+end
+
+CrateStep = function()
+    if not crate.running then return end
+    if crate.phase == "mats" then
+        crate.mi = crate.mi + 1
+        local want = crate.matQueue[crate.mi]
+        if not want then QueueDeep() return CrateStep() end
+        Status(("Pricing materials: %s (%d of %d)"):format(want, crate.mi, #crate.matQueue))
+        RefreshPanel()
+        Send(C_AuctionHouse.SendBrowseQuery, { searchString = want, sorts = SortsByPrice(), filters = {}, itemClassFilters = {} })
+    elseif crate.phase == "deep" then
+        crate.di = crate.di + 1
+        local id = crate.deepQueue[crate.di]
+        if not id then
+            -- the real prices can change the order: check the new top picks too (once)
+            if not crate.recheck then
+                crate.recheck = true
+                QueueDeep()
+                if #crate.deepQueue > 0 then return CrateStep() end
+            end
+            CrateDone()
+            return
+        end
+        Status(("Checking what the best picks really cost (%d of %d)..."):format(crate.di, #crate.deepQueue))
+        RefreshPanel()
+        Send(C_AuctionHouse.SendSearchQuery, C_AuctionHouse.MakeItemKey(id), SortsByPrice(), true)
+    end
+end
+
+CrateResults = function(event, arg)
+    if not crate.running or crate.paused then return end
+    if crate.phase == "crates" and (event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED") then
+        crate.sent = nil
+        local results = arg
+        if event ~= "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" or type(results) ~= "table" then
+            local ok, all = pcall(C_AuctionHouse.GetBrowseResults)
+            results = ok and all or {}
+        end
+        CratesFromResults(results)
+        Status(("Found %d kinds of Waylaid Crate..."):format(#crate.list))
+        local full = C_AuctionHouse.HasFullBrowseResults and C_AuctionHouse.HasFullBrowseResults()
+        crate.pages = (crate.pages or 1) + 1
+        if not full and crate.pages < 10 then
+            C_Timer.After(STEP, function()
+                if crate.running then crate.sent = GetTime() pcall(C_AuctionHouse.RequestMoreBrowseResults) end
+            end)
+        else
+            crate.phase = "bundles"
+            C_Timer.After(1, function()   -- crates the game was still loading
+                if not crate.running then return end
+                local waiting = {}
+                for _, r in pairs(crate.loading) do waiting[#waiting + 1] = r end
+                CratesFromResults(waiting)
+                ReadBundles(4)
+            end)
+        end
+    elseif crate.phase == "mats" and event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+        crate.sent = nil
+        local ok, all = pcall(C_AuctionHouse.GetBrowseResults)
+        MatFromResults(ok and all or {})
+    elseif crate.phase == "deep" and (event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED") then
+        DeepFromResults(event, arg)
+    end
+end
+
+-- no answer for 12 seconds (or the AH said slow down): wait, then send the same request again
+PauseCrates = function(seconds, why)
+    if not crate.running or crate.paused then return end
+    crate.paused, crate.sent = true, nil
+    Status(("The auction house asked to slow down (%s) - continuing in %ds."):format(why, seconds))
+    C_Timer.After(seconds, function()
+        crate.paused = false
+        if not crate.running then return end
+        if crate.phase == "crates" then
+            crate.ids, crate.list, crate.loading, crate.pages = {}, {}, {}, 1
+            Send(C_AuctionHouse.SendBrowseQuery, { searchString = "Waylaid Crate", sorts = SortsByPrice(), filters = {}, itemClassFilters = {} })
+        elseif crate.phase == "mats" then
+            crate.mi = crate.mi - 1 CrateStep()
+        elseif crate.phase == "deep" then
+            crate.di = crate.di - 1 CrateStep()
+        end
+    end)
+end
+
+local crateWatch = CreateFrame("Frame")
+crateWatch:SetScript("OnUpdate", function()
+    if crate.running and crate.sent and not crate.paused and GetTime() - crate.sent > 12 then
+        if crate.phase == "mats" then   -- nothing listed answers with silence sometimes: count it as none
+            crate.sent = nil
+            crate.mats[crate.matQueue[crate.mi]] = { none = true }
+            CrateStep()
+        elseif crate.phase == "deep" then
+            crate.sent = nil
+            CrateStep()
+        else
+            PauseCrates(30, "no answer")
+        end
+    end
+end)
+
+StartCrates = function()
+    if not (C_AuctionHouse and C_AuctionHouse.SendBrowseQuery) then ns.P("the crate finder needs the newer auction house.") return end
+    if crate.running then crate.running = false Status("Stopped.") RefreshPanel() return end
+    if scan.running then ns.P("finish the bag scan first.") return end
+    if barg.running then ns.P("stop the vendor trash bargain search first.") return end
+    P.mode = "crates"
+    crate.running, crate.paused, crate.done, crate.recheck, crate.retried = true, false, false, nil, nil
+    crate.ids, crate.list, crate.loading, crate.mats, crate.deep, crate.pages = {}, {}, {}, {}, {}, 1
+    crate.phase, crate.force = "crates", IsShiftKeyDown()
+    crate.have = BagCounts()
+    Status("Looking up every Waylaid Crate for sale...")
+    RefreshPanel()
+    Send(C_AuctionHouse.SendBrowseQuery, { searchString = "Waylaid Crate", sorts = SortsByPrice(), filters = {}, itemClassFilters = {} })
+end
+
+local function SearchBuyTab(name)
+    if ns.TreasurerTabHide then ns.TreasurerTabHide() end
+    local f = AuctionHouseFrame
+    local bar = f and f.SearchBar
+    if bar and bar.SetSearchText and bar.StartSearch then
+        if f.SetDisplayMode and AuctionHouseFrameDisplayMode then pcall(f.SetDisplayMode, f, AuctionHouseFrameDisplayMode.Buy) end
+        pcall(bar.SetSearchText, bar, name)
+        pcall(bar.StartSearch, bar)
+    else
+        ns.P("search for " .. name .. " in the Buy tab.")
+    end
+end
+
+local function ShowCrate(r, material)
+    if material then
+        SearchBuyTab(r.pick.b.name)
+        ns.P(("buy %d %s%s for %s."):format(r.pick.need, r.pick.b.name,
+            r.pick.owned > 0 and (" (you have %d)"):format(r.pick.owned) or "", Money(r.pick.fill)))
+    else
+        SearchBuyTab(r.c.name)
+        ns.P(("%s: %s, then fill it with %d %s (%s) - %d Merchant's Favor. Shift-click the row to find the %s."):format(
+            r.c.link or r.c.name, r.c.owned and "you have one" or ("buy one for " .. Money(r.crate)), r.pick.b.n, r.pick.b.name,
+            Money(r.pick.fill), r.c.favor, r.pick.b.name))
+    end
+end
+
+local function CrateTooltip(row, r)
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    if r.c.link then pcall(GameTooltip.SetHyperlink, GameTooltip, r.c.link) else GameTooltip:AddLine(r.c.name) end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine("Merchant's Favor", r.c.favor .. (r.c.guess and " (expected)" or ""), 1, 0.82, 0, 1, 0.82, 0)
+    GameTooltip:AddDoubleLine("Crate", r.c.owned and "in your bags" or Money(r.crate), 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine(("Fill: %d %s"):format(r.pick.b.n, r.pick.b.name), Money(r.pick.fill), 1, 1, 1, 1, 1, 1)
+    if r.pick.owned > 0 then GameTooltip:AddLine(("  you have %d - only %d to buy"):format(r.pick.owned, r.pick.need), 0.6, 0.9, 0.6) end
+    GameTooltip:AddDoubleLine("Total", Money(r.total), 0.2, 1, 0.2, 0.2, 1, 0.2)
+    GameTooltip:AddDoubleLine("Per Favor", Money(r.per), 0.2, 1, 0.2, 0.2, 1, 0.2)
+    -- the other bundles for comparison
+    local others = {}
+    for _, b in ipairs(r.c.bundles or {}) do
+        if b ~= r.pick.b then
+            local cost = MatCost(b.name, math.max(0, b.n - ((crate.have or {})[b.name] or 0)))
+            others[#others + 1] = { b = b, cost = cost }
+        end
+    end
+    if #others > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Other ways to fill it:", 0.7, 0.7, 0.7)
+        for _, o in ipairs(others) do
+            GameTooltip:AddDoubleLine(("  %d %s"):format(o.b.n, o.b.name), o.cost and Money(o.cost) or "|cff888888none listed|r", 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+        end
+    end
+    if not r.exact then
+        GameTooltip:AddLine("Estimate from the cheapest listing - buying a whole bundle can cost a bit more.", 0.6, 0.6, 0.6, true)
+    end
+    if (r.c.minLevel or 0) > (UnitLevel("player") or 1) then
+        GameTooltip:AddLine(("You can open it at level %d."):format(r.c.minLevel), 1, 0.3, 0.3)
+    end
+    GameTooltip:AddLine("Click: find the crate in the Buy tab.  Shift-click: find its bundle.", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+end
+
+CrateRows = function()
+    local list = Rank()
+    MAX_ROWS = MaxRows()
+    for i = MAX_ROWS + 1, #rows do rows[i]:Hide() end
+    for i = 1, MAX_ROWS do
+        local r = list[i]
+        local row = Row(i)
+        row.e, row.bargain, row.crate = nil, nil, r
+        if r then
+            row.icon:SetTexture(r.c.icon)
+            row.name:SetText(r.c.name:gsub(CRATE_PREFIX .. "%s*", "") .. (r.c.owned and " |cff66ccff(have)|r" or ""))
+            row.val:SetText(("%d %s"):format(r.pick.b.n, r.pick.b.name))
+            row.call:SetText(("|cffffd200%d|r  %s%s"):format(r.c.favor, r.exact and "|cff33ff33" or "|cffaaffaa~", Money(r.per)))
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    local level = UnitLevel("player") or 1
+    P.total:SetText(#list > 0 and ("%d crate%s %s - Favor and gold per Favor (crate + bundle). ~ = estimate."):format(
+        #list, #list == 1 and "" or "s", db.treasurer.cratesAll and "of any level" or ("you can open at level " .. level))
+        or (crate.running and "" or "Nothing priced yet."))
+    postBtn.t:SetText(crate.running and "Working... (click the crates button to stop)" or "Click a crate to buy it, Shift-click to buy its bundle")
+    postBtn:SetScript("OnClick", nil)
+    postBtn:Disable() postBtn:SetAlpha(0.5)
+end
+
+P.crateBtn = SmallBtn(P, 120, 20, "Favor crates", function()
+    if not crate.running and crate.done and not IsShiftKeyDown() then   -- already priced: just switch views
+        P.mode = P.mode == "crates" and "bags" or "crates"
+        RefreshPanel()
+        return
+    end
+    StartCrates()
+end, "Merchant's Favor: finds the Waylaid Crate (plus the bundle that fills it) that costs the least gold per Favor. "
+    .. "Crates and materials already in your bags count as free. Takes a minute - it searches slowly so the auction house "
+    .. "doesn't lock you out. Click to stop. After it's done, click to switch between this and your bag list; "
+    .. "Shift-click to search again (re-prices everything).")
+P.crateBtn:SetPoint("TOPRIGHT", -10, -8)
+P.CrateTip, P.CrateClick = CrateTooltip, ShowCrate
+end
+
+RefreshPanel = function()
+    if not (db and P:IsShown()) then return end
+    local r, g, b = ns.BorderRGB()
+    P.edge:SetColorTexture(r, g, b, 0.95)
+    for _, btn in ipairs({ scanBtn, durBtn, postBtn, bargBtn, P.crateBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+    P.crateBtn.t:SetText(crate.running and "Stop" or (P.mode == "crates" and "Back to my bags" or (crate.done and "Favor crates (done)" or "Favor crates")))
+    scanBtn.t:SetText(scan.running and "Stop scan" or "Scan my bags")
+    if P.mode == "crates" then
+        durBtn:SetWidth(70)
+        durBtn.t:SetText(db.treasurer.cratesAll and "All levels" or "My level")
+    elseif P.mode == "bargains" then
+        durBtn:SetWidth(70)
+        durBtn.t:SetText("+" .. Money(db.treasurer.bargainMin or 50) .. "+")
+    else
+        durBtn:SetWidth(44)
+        durBtn.t:SetText(DUR[db.treasurer.duration or 2])
+    end
+    bargBtn.t:SetText(barg.running and "Stop" or (P.mode == "bargains" and (barg.done and "Back to my bags" or "Resume") or "Vendor trash bargains"))
+
+    if P.mode == "crates" then CrateRows() return end
+    if P.mode == "bargains" then
+        local total = 0
+        local shown = Shown()
+        MAX_ROWS = MaxRows()
+        for i = MAX_ROWS + 1, #rows do rows[i]:Hide() end
+        for i = 1, MAX_ROWS do
+            local b = shown[i]
+            local row = Row(i)
+            row.e, row.crate = nil, nil
+            row.bargain = b
+            if b then
+                row.icon:SetTexture(b.icon)
+                row.name:SetText(b.name .. (" |cff888888(%d on AH)|r"):format(b.qty or 1))
+                row.val:SetText("cheapest " .. Money(b.price))
+                row.call:SetText("|cff33ff33+" .. Money(b.profit) .. " each|r")
+                row:Show()
+            else
+                row:Hide()
+            end
+        end
+        for _, b in ipairs(shown) do total = total + b.profit end
+        local hidden = #barg.list - #shown
+        P.total:SetText(#shown > 0 and ("%d bargain%s worth %s+ each - at least |cff33ff33%s|r if you buy the cheapest one of each%s"):format(
+                #shown, #shown == 1 and "" or "s", Money(db.treasurer.bargainMin or 50), Money(total),
+                hidden > 0 and ("  |cff888888(%d smaller ones hidden)|r"):format(hidden) or "")
+            or (barg.running and "" or (#barg.list > 0 and ("No bargains worth %s+ each - Shift-click the %s button to lower it."):format(
+                Money(db.treasurer.bargainMin or 50), Money(db.treasurer.bargainMin or 50)) or "No bargains right now.")))
+        postBtn.t:SetText("Click a vendor trash bargain to find it in the Buy tab")
+        postBtn:SetScript("OnClick", nil)
+        postBtn:Disable() postBtn:SetAlpha(0.5)
+        return
+    end
+    MAX_ROWS = MaxRows()
+    for i = 1, #rows do local row = rows[i] row.bargain, row.crate = nil, nil if i > MAX_ROWS then row:Hide() end end
+    local nameW = math.max(120, (P:GetWidth() or 330) - 250)
+    for i = 1, MAX_ROWS do Row(i).name:SetWidth(nameW) end
+
+    local list = SellableItems()
+    local ahSum, trySum, venSum, nxt = 0, 0, 0, nil
+    local function better(a, b)   -- real listings first, then tries; more money first
+        if (a.call == "auction") ~= (b.call == "auction") then return a.call == "auction" end
+        return a.ahTotal > b.ahTotal
+    end
+    for _, e in ipairs(list) do
+        Judge(e)
+        if e.call == "auction" or e.call == "try" then
+            if e.call == "auction" then ahSum = ahSum + e.ahTotal else trySum = trySum + e.ahTotal end
+            if not posted[e.id] and (not nxt or better(e, nxt)) then nxt = e end
+        else
+            venSum = venSum + e.vendorTotal
+        end
+    end
+    -- auction-worthy first (most money first), then the rest
+    local rank = { auction = 1, try = 2, none = 3, unscanned = 4, vendor = 5, buggy = 6 }
+    table.sort(list, function(a, c)
+        if rank[a.call] ~= rank[c.call] then return rank[a.call] < rank[c.call] end
+        return math.max(a.ahTotal or 0, a.vendorTotal) > math.max(c.ahTotal or 0, c.vendorTotal)
+    end)
+    for i = 1, MAX_ROWS do
+        local e = list[i]
+        local row = Row(i)
+        if e then
+            row.e = e
+            row.icon:SetTexture(select(10, GII(e.id)))
+            row.name:SetText(("%s%s"):format(e.name, e.count > 1 and (" |cffaaaaaax" .. e.count .. "|r") or ""))
+            local v = (e.call == "auction" or e.call == "try") and e.ahTotal or e.vendorTotal
+            row.val:SetText(Money(v))
+            row.call:SetText(posted[e.id] and "|cff66ccffposted|r" or CALL[e.call])
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    local more = #list - MAX_ROWS
+    P.total:SetText(("Auction: |cff33ff33%s|r%s   Vendor: %s%s"):format(Money(ahSum),
+        trySum > 0 and ("   Trying: |cff66ccff%s|r"):format(Money(trySum)) or "", Money(venSum),
+        more > 0 and ("   |cffaaaaaa(+%d more)|r"):format(more) or ""))
+    local direct = Modern() and db.treasurer.sellTab == false
+    local busy = direct and C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady()
+    local wait = PostWait()
+    if nxt and wait > 0 then
+        postBtn.t:SetText(("Next post in %ds (keeps you under the AH's limit)"):format(math.ceil(wait)))
+        postBtn:SetScript("OnClick", nil)
+        postBtn:Disable() postBtn:SetAlpha(0.5)
+        cd:Show()
+    elseif nxt and busy then
+        postBtn.t:SetText("Auction house busy... (comes back by itself)")
+        postBtn:SetScript("OnClick", nil)
+        postBtn:Disable() postBtn:SetAlpha(0.5)
+    elseif nxt and scan.running then
+        postBtn.t:SetText("Posting unlocks when the scan finishes")
+        postBtn:SetScript("OnClick", nil)
+        postBtn:Disable() postBtn:SetAlpha(0.5)
+    elseif nxt then
+        local st = FreshStack(nxt)
+        local verb = (Modern() and db.treasurer.sellTab ~= false) and "Load next" or "Post next"
+        postBtn.t:SetText(("%s: %s x%d (%s each)"):format(verb, nxt.name, (Modern() and nxt.count) or (st and st.count) or nxt.count, Money(nxt.post)))
+        postBtn:SetScript("OnClick", function() PostOne(nxt) end)
+        postBtn:Enable() postBtn:SetAlpha(1)
+    else
+        postBtn.t:SetText(scan.found > 0 and "Nothing left worth auctioning" or "Scan first to see what's worth posting")
+        postBtn:SetScript("OnClick", nil)
+        postBtn:Disable() postBtn:SetAlpha(0.5)
+    end
+    if not scan.running and P.status:GetText() == "" then
+        Status("Prices are shared by all your characters. Scan again every day or two.")
+    end
+end
+
+P:SetScript("OnUpdate", function()
+    local wait = PostWait()
+    if wait > 0 then
+        wasWaiting = true
+        cd:Show()
+        cd:SetValue(1 - wait / math.max(0.1, gapTotal))
+        cd:SetStatusBarColor(wait > 15 and 1 or 1, wait > 15 and 0.35 or 0.82, 0.2)
+        postBtn.t:SetText(("Next post in |cffffd200%.1fs|r%s"):format(wait,
+            wait > 15 and " - the auction house said slow down" or " - keeps you under the AH's limit"))
+    elseif wasWaiting then
+        wasWaiting = false
+        cd:Hide()
+        ns.Guard("Treasurer", RefreshPanel)
+    end
+end)
+
+local function AHFrame() return _G.AuctionHouseFrame or _G.AuctionFrame end
+
+---------------------------------------------------------------------------
+-- The auction house window: our theme on it, and the Treasurer as a tab inside it
+---------------------------------------------------------------------------
+local tab, skinned, hookedTabs
+local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+
+local function Docked() return db.treasurer.dock ~= "side" and AuctionHouseFrame ~= nil end
+
+local function BlizzTabs(f)
+    local list = {}
+    if type(f.Tabs) == "table" then for _, t in ipairs(f.Tabs) do if type(t) == "table" then list[#list + 1] = t end end end
+    if #list == 0 then
+        for _, n in ipairs({ "AuctionHouseFrameBuyTab", "AuctionHouseFrameSellTab", "AuctionHouseFrameAuctionsTab" }) do
+            if _G[n] then list[#list + 1] = _G[n] end
+        end
+    end
+    if #list == 0 then for i = 1, 4 do if _G["AuctionFrameTab" .. i] then list[#list + 1] = _G["AuctionFrameTab" .. i] end end end
+    return list
+end
+
+-- tint every inner border (NineSlice) in your color, darken the inner backgrounds
+local function Tint(frame, r, g, b, depth)
+    if depth > 4 or type(frame) ~= "table" or not frame.GetChildren then return end
+    local nine = frame.NineSlice
+    if type(nine) == "table" and nine.GetRegions then
+        for _, rg in ipairs({ nine:GetRegions() }) do if rg.SetVertexColor then rg:SetVertexColor(r, g, b) end end
+    end
+    local bgTex = frame.Background or frame.Bg
+    if type(bgTex) == "table" and bgTex.SetVertexColor and bgTex.GetObjectType and bgTex:GetObjectType() == "Texture" then
+        bgTex:SetVertexColor(0.28, 0.28, 0.33)
+    end
+    for _, c in ipairs({ frame:GetChildren() }) do Tint(c, r, g, b, depth + 1) end
+end
+
+local function StyleTab(t, active, r, g, b)
+    if not t.uglyLine then
+        t.uglyLine = t:CreateTexture(nil, "OVERLAY")
+        t.uglyLine:SetPoint("TOPLEFT", 8, -2)
+        t.uglyLine:SetPoint("TOPRIGHT", -8, -2)
+        t.uglyLine:SetHeight(2)
+        t.uglyBg = t:CreateTexture(nil, "BACKGROUND", nil, -8)
+        t.uglyBg:SetPoint("TOPLEFT", 4, 0)
+        t.uglyBg:SetPoint("BOTTOMRIGHT", -4, 4)
+        t.uglyLine.ugly, t.uglyBg.ugly = true, true
+    end
+    for _, rg in ipairs({ t:GetRegions() }) do
+        if rg:GetObjectType() == "Texture" and not rg.ugly then rg:SetAlpha(0) end
+    end
+    t.uglyLine:SetColorTexture(r, g, b, 1)
+    t.uglyLine:SetShown(active)
+    t.uglyBg:SetColorTexture(0.03, 0.03, 0.05, active and 0.97 or 0.85)
+    local fs = t.Text
+    if type(fs) ~= "table" then fs = t.GetFontString and t:GetFontString() end
+    if type(fs) == "table" and fs.SetFont then
+        fs:SetFont(font, 11, "OUTLINE")
+        if active then fs:SetTextColor(1, 1, 1) else fs:SetTextColor(0.6, 0.6, 0.65) end
+    end
+end
+
+local function SkinAH(f)
+    if not db.treasurer.skinAH then return end
+    local r, g, b = ns.BorderRGB()
+    if not skinned then
+        skinned = {}
+        skinned.glow = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+        skinned.glow:SetTexture(ns.SOFT)
+        skinned.glow:SetBlendMode("ADD")
+        skinned.glow:SetPoint("TOPLEFT", -40, 40)
+        skinned.glow:SetPoint("BOTTOMRIGHT", 40, -40)
+        skinned.edge = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+        skinned.edge:SetAllPoints()
+        skinned.bg = f:CreateTexture(nil, "BACKGROUND", nil, -6)
+        skinned.bg:SetPoint("TOPLEFT", 2, -2)
+        skinned.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+        skinned.head = f:CreateTexture(nil, "BACKGROUND", nil, -5)
+        skinned.head:SetPoint("TOPLEFT", 2, -2)
+        skinned.head:SetPoint("TOPRIGHT", -2, -2)
+        skinned.head:SetHeight(22)
+        skinned.line = f:CreateTexture(nil, "BACKGROUND", nil, -4)
+        skinned.line:SetPoint("TOPLEFT", skinned.head, "BOTTOMLEFT")
+        skinned.line:SetPoint("TOPRIGHT", skinned.head, "BOTTOMRIGHT")
+        skinned.line:SetHeight(1)
+        for _, t in pairs(skinned) do t.ugly = true end
+        -- Blizzard's own frame art
+        for _, k in ipairs({ "NineSlice", "Bg", "TopTileStreaks", "PortraitContainer" }) do
+            local o = f[k]
+            if type(o) == "table" and o.SetAlpha then o:SetAlpha(0) end
+        end
+        if type(f.TitleContainer) == "table" and f.TitleContainer.GetRegions then
+            for _, rg in ipairs({ f.TitleContainer:GetRegions() }) do if rg:GetObjectType() == "Texture" then rg:SetAlpha(0) end end
+        end
+        for _, rg in ipairs({ f:GetRegions() }) do
+            if rg:GetObjectType() == "Texture" and not rg.ugly and rg:GetDrawLayer() ~= "OVERLAY" then rg:SetAlpha(0) end
+        end
+    end
+    skinned.glow:SetVertexColor(r, g, b, 0.15)
+    skinned.edge:SetColorTexture(r, g, b, 0.9)
+    skinned.bg:SetColorTexture(0.025, 0.025, 0.04, 0.96)
+    skinned.head:SetColorTexture(0.06, 0.06, 0.1, 0.95)
+    skinned.line:SetColorTexture(r, g, b, 0.9)
+    for _, c in ipairs({ f:GetChildren() }) do if c ~= P then Tint(c, r * 0.8, g * 0.8, b * 0.8, 1) end end
+end
+
+local function StyleTabs()
+    local f = AHFrame()
+    if not f then return end
+    local r, g, b = ns.BorderRGB()
+    local ours = P:IsShown() and Docked()
+    local sel = (not ours) and PanelTemplates_GetSelectedTab and PanelTemplates_GetSelectedTab(f)
+    if db.treasurer.skinAH then
+        for i, t in ipairs(BlizzTabs(f)) do StyleTab(t, sel == i, r, g, b) end
+    end
+    -- Blizzard disables its "current" tab; while Treasurer covers the window that tab (usually Buy)
+    -- has to be clickable again to switch back
+    if ours then
+        for _, t in ipairs(BlizzTabs(f)) do if t.Enable and not t:IsEnabled() then t:Enable() end end
+    end
+    if tab then
+        tab.bg:SetColorTexture(0.03, 0.03, 0.05, ours and 0.97 or 0.85)
+        tab.line:SetColorTexture(r, g, b, 1)
+        tab.line:SetShown(ours)
+        tab.text:SetTextColor(ours and 1 or 0.75, ours and 0.85 or 0.75, ours and 0.3 or 0.7)
+    end
+end
+
+local function PlacePanel()
+    local f = AHFrame()
+    P:ClearAllPoints()
+    if Docked() then
+        -- fills the window under its title bar, over Buy / Sell / Auctions
+        P:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -24)
+        P:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -4, 4)
+        P:SetFrameLevel(f:GetFrameLevel() + 300)
+    else
+        P:SetPoint("TOPLEFT", f, "TOPRIGHT", 6, 0)
+        P:SetSize(330, 420)
+    end
+end
+
+local function OpenTreasurer()
+    PlacePanel()
+    P.mode = P.mode or "bags"
+    P:Show()
+    RefreshPanel()
+    StyleTabs()
+end
+
+function ns.TreasurerTabHide()
+    if Docked() and P:IsShown() then P:Hide() StyleTabs() end
+end
+
+local function BuildTab(f)
+    if tab or not Docked() then return end
+    local list = BlizzTabs(f)
+    local last = list[#list]
+    if not last then return end
+    tab = CreateFrame("Button", "UglyUITreasurerTab", f)
+    tab:SetSize(118, 32)
+    tab:SetPoint("TOPLEFT", last, "TOPRIGHT", 4, 0)
+    tab.bg = tab:CreateTexture(nil, "BACKGROUND")
+    tab.bg:SetPoint("TOPLEFT", 4, 0)
+    tab.bg:SetPoint("BOTTOMRIGHT", -4, 4)
+    tab.line = tab:CreateTexture(nil, "OVERLAY")
+    tab.line:SetPoint("TOPLEFT", 8, -2)
+    tab.line:SetPoint("TOPRIGHT", -8, -2)
+    tab.line:SetHeight(2)
+    tab.icon = tab:CreateTexture(nil, "ARTWORK")
+    tab.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
+    tab.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    tab.icon:SetSize(16, 16)
+    tab.icon:SetPoint("LEFT", 12, 2)
+    tab.text = tab:CreateFontString(nil, "OVERLAY")
+    tab.text:SetFont(font, 11, "OUTLINE")
+    tab.text:SetPoint("LEFT", tab.icon, "RIGHT", 5, 0)
+    tab.text:SetText("Treasurer")
+    local hl = tab:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 4, 0)
+    hl:SetPoint("BOTTOMRIGHT", -4, 4)
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    tab:SetScript("OnClick", function()
+        if PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB) end
+        OpenTreasurer()
+    end)
+    tab:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Treasurer", 1, 0.82, 0)
+        GameTooltip:AddLine("Prices for your bags, auction or vendor, one-click posting and vendor trash bargains.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    tab:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Blizzard's tabs take the window back
+    if not hookedTabs then
+        hookedTabs = true
+        for _, t in ipairs(list) do
+            t:HookScript("OnClick", function() ns.TreasurerTabHide() end)
+            -- a disabled tab never clicks, but it still gets the mouse press
+            t:HookScript("OnMouseDown", function(self) if not self:IsEnabled() then ns.TreasurerTabHide() end end)
+        end
+        if f.SetDisplayMode then hooksecurefunc(f, "SetDisplayMode", function() C_Timer.After(0, StyleTabs) end) end
+    end
+end
+
+local function ShowPanel()
+    local f = AHFrame()
+    if not (db.treasurer.enabled and f) then return end
+    if P:GetParent() ~= f then
+        P:SetParent(f)
+        P:SetFrameStrata("HIGH")
+        f:HookScript("OnHide", function() P:Hide() end)
+    end
+    SkinAH(f)
+    BuildTab(f)
+    if tab then tab:SetShown(Docked()) end
+    wipe(posted)
+    wipe(postedSlot)
+    P.mode = "bags"
+    if Docked() and not db.treasurer.openTab then
+        P:Hide()
+        StyleTabs()
+        return
+    end
+    OpenTreasurer()
+end
+
+---------------------------------------------------------------------------
+-- Mailbox: send auction stuff to your bank alt
+---------------------------------------------------------------------------
+local function Realm() return GetRealmName and GetRealmName() or "" end
+local function Me() return UnitName("player") end
+
+-- your other characters on this realm: ones UglyUI has seen you log into, plus the game's own list
+local function MyAlts()
+    local seen, out = {}, {}
+    local function add(name)
+        if name and name ~= "" and name ~= Me() and not seen[name] then seen[name] = true out[#out + 1] = name end
+    end
+    local alts = db.bags and db.bags.alts
+    if type(alts) == "table" then
+        for who in pairs(alts) do
+            local name, realm = who:match("^([^-]+)-(.*)$")
+            if name and realm == Realm() then add(name) end
+        end
+    end
+    local flag = AUTOCOMPLETE_FLAG_ACCOUNT_CHARACTER
+    if GetAutoCompleteResults and flag then
+        for c = string.byte("A"), string.byte("Z") do
+            local ok, a, b = pcall(GetAutoCompleteResults, string.char(c), 20, 1, true, flag, 0)
+            if ok and type(a) == "table" then
+                for _, r in ipairs(a) do add(type(r) == "table" and r.name or r) end
+            elseif ok and type(a) == "string" then
+                add(a) if type(b) == "string" then add(b) end
+            end
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+-- profession tools and the like: never mailed
+local TOOLS = { [7005] = true, [2901] = true, [5956] = true, [6219] = true, [6256] = true, [6365] = true, [6366] = true,
+    [6367] = true, [12225] = true, [19022] = true, [19970] = true, [6218] = true, [6339] = true, [11130] = true,
+    [11145] = true, [16207] = true, [4471] = true, [9149] = true, [10498] = true, [5060] = true, [20815] = true }
+-- never-send classes in "everything" mode: consumables, bags, class reagents (Ankh...), ammo, quivers, quest items, keys
+local KEEP_CLASS = { [0] = true, [1] = true, [5] = true, [6] = true, [11] = true, [12] = true, [13] = true }
+local MAIL_MODES = { "auction", "everything" }
+
+-- what goes to the bank alt.
+--   auction: what a scan says is worth auctioning (plus trade goods your recipes don't use, if you ticked that)
+--   everything: everything tradeable except gray junk, consumables, bags, ammo, class reagents and tools
+-- Items you clicked "keep" in the list never go.
+local function MailList()
+    local out = {}
+    local craft = db.craft or {}
+    local keep = db.treasurer.noMail
+    local mode = db.treasurer.mailMode or "auction"
+    local knowRecipes = type(craft.reagents) == "table" and next(craft.reagents) ~= nil
+    local pickup = {}
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, NumSlots(bag) do
+            local id, count, quality, bound, link, locked = SlotInfo(bag, slot)
+            if id and not bound and not locked and (quality or 1) >= 1 and not keep[id] and not TOOLS[id]
+                and not (craft.keep and craft.keep[id]) then
+                local name, _, _, _, _, _, _, _, _, icon, sell, classID = GII(id)
+                local go = false
+                if name and not KEEP_CLASS[classID or -1] then
+                    if mode == "everything" then
+                        go = true
+                    else
+                        local e = { id = id, name = name, sell = sell or 0, count = count, stacks = {} }
+                        Judge(e)
+                        local trade = db.treasurer.sendTrade and knowRecipes and classID == 7 and not craft.reagents[id]
+                        go = e.call == "auction" or trade
+                    end
+                end
+                if go then out[#out + 1] = { id = id, bag = bag, slot = slot, link = link or name, name = name, icon = icon, count = count } end
+            end
+        end
+    end
+    return out
+end
+
+ns.TreasurerMailList = function() return MailList() end
+
+---------------------------------------------------------------------------
+-- The mail window: our theme on it, and the bank-alt pane as a tab inside it
+---------------------------------------------------------------------------
+local mailSkin, mailTab
+local function MailTabs()
+    local list = {}
+    for i = 1, 4 do local t = _G["MailFrameTab" .. i] if t then list[#list + 1] = t end end
+    return list
+end
+
+local function SkinMail(f)
+    if not db.treasurer.skinAH then return end
+    local r, g, b = ns.BorderRGB()
+    if not mailSkin then
+        mailSkin = {}
+        mailSkin.glow = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+        mailSkin.glow:SetTexture(ns.SOFT)
+        mailSkin.glow:SetBlendMode("ADD")
+        mailSkin.glow:SetPoint("TOPLEFT", -40, 40)
+        mailSkin.glow:SetPoint("BOTTOMRIGHT", 40, -40)
+        mailSkin.edge = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+        mailSkin.edge:SetAllPoints()
+        mailSkin.bg = f:CreateTexture(nil, "BACKGROUND", nil, -6)
+        mailSkin.bg:SetPoint("TOPLEFT", 2, -2)
+        mailSkin.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+        mailSkin.head = f:CreateTexture(nil, "BACKGROUND", nil, -5)
+        mailSkin.head:SetPoint("TOPLEFT", 2, -2)
+        mailSkin.head:SetPoint("TOPRIGHT", -2, -2)
+        mailSkin.head:SetHeight(22)
+        mailSkin.line = f:CreateTexture(nil, "BACKGROUND", nil, -4)
+        mailSkin.line:SetPoint("TOPLEFT", mailSkin.head, "BOTTOMLEFT")
+        mailSkin.line:SetPoint("TOPRIGHT", mailSkin.head, "BOTTOMRIGHT")
+        mailSkin.line:SetHeight(1)
+        for _, t in pairs(mailSkin) do t.ugly = true end
+        for _, k in ipairs({ "NineSlice", "Bg", "TopTileStreaks", "PortraitContainer", "portrait" }) do
+            local o = f[k]
+            if type(o) == "table" and o.SetAlpha then o:SetAlpha(0) end
+        end
+        if type(f.TitleContainer) == "table" and f.TitleContainer.GetRegions then
+            for _, rg in ipairs({ f.TitleContainer:GetRegions() }) do if rg:GetObjectType() == "Texture" then rg:SetAlpha(0) end end
+        end
+        for _, rg in ipairs({ f:GetRegions() }) do
+            if rg:GetObjectType() == "Texture" and not rg.ugly and rg:GetDrawLayer() ~= "OVERLAY" then rg:SetAlpha(0) end
+        end
+        -- the inbox / send page art (parchment backgrounds) dimmed, so text stays readable on dark
+        for _, n in ipairs({ "InboxFrameBg", "SendMailFrameBg", "OpenMailFrameBg", "MailFrameInset" }) do
+            local o = _G[n]
+            if type(o) == "table" and o.SetAlpha then o:SetAlpha(0.25) end
+        end
+    end
+    mailSkin.glow:SetVertexColor(r, g, b, 0.15)
+    mailSkin.edge:SetColorTexture(r, g, b, 0.9)
+    mailSkin.bg:SetColorTexture(0.025, 0.025, 0.04, 0.96)
+    mailSkin.head:SetColorTexture(0.06, 0.06, 0.1, 0.95)
+    mailSkin.line:SetColorTexture(r, g, b, 0.9)
+    for _, c in ipairs({ f:GetChildren() }) do if c ~= _G.UglyUITreasurerMail then Tint(c, r * 0.8, g * 0.8, b * 0.8, 1) end end
+end
+
+local MP = CreateFrame("Frame", "UglyUITreasurerMail", UIParent)
+MP:SetSize(330, 420)
+MP:SetFrameStrata("HIGH")
+MP:EnableMouse(true)
+MP:Hide()
+MP.edge = MP:CreateTexture(nil, "BACKGROUND", nil, -2)
+MP.edge:SetAllPoints()
+MP.bg = MP:CreateTexture(nil, "BACKGROUND", nil, -1)
+MP.bg:SetPoint("TOPLEFT", 2, -2)
+MP.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+MP.bg:SetColorTexture(0.03, 0.03, 0.05, 0.97)
+MP.title = MP:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+MP.title:SetPoint("TOPLEFT", 12, -10)
+MP.title:SetText("Bank alt")
+MP.note = MP:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+MP.note:SetPoint("TOPLEFT", 12, -34)
+MP.note:SetPoint("RIGHT", -12, 0)
+MP.note:SetJustifyH("LEFT")
+local altBtns = {}
+local sendBtn = SmallBtn(MP, 200, 26, "Send", nil, nil)
+MP.sendBtn = sendBtn
+local changeBtn = SmallBtn(MP, 70, 20, "change alt", function()
+    db.treasurer.bankAlt[Realm()] = nil
+    ns.TreasurerMail()
+end, "Pick a different bank alt.")
+changeBtn:SetPoint("TOPRIGHT", -10, -10)
+local modeBtn = SmallBtn(MP, 200, 22, "", function()
+    local cur, idx = db.treasurer.mailMode or "auction", 1
+    for i, m in ipairs(MAIL_MODES) do if m == cur then idx = i end end
+    db.treasurer.mailMode = MAIL_MODES[idx % #MAIL_MODES + 1]
+    ns.TreasurerMail()
+end, "What to send. 'Worth auctioning' = what a scan at the AH says sells well. 'Everything tradeable' = all of it except "
+    .. "gray junk, consumables, bags, ammo, class reagents (like your Ankh) and profession tools.")
+local resetBtn = SmallBtn(MP, 110, 20, "", function()
+    wipe(db.treasurer.noMail)
+    ns.P("items you kept can be mailed again.")
+    ns.TreasurerMail()
+end, "Let items you clicked 'keep' go to the bank alt again.")
+local mrows = {}
+local function MailRow(i)
+    local r = mrows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, MP)
+    r:SetHeight(20)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(18, 18)
+    r.icon:SetPoint("LEFT")
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 5, 0)
+    r.name:SetPoint("RIGHT", -60, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.keep = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.keep:SetPoint("RIGHT", -4, 0)
+    r.keep:SetText("click: keep")
+    local hl = r:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    r:SetScript("OnEnter", function(self)
+        self.keep:SetTextColor(1, 0.82, 0)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if self.it then pcall(GameTooltip.SetBagItem, GameTooltip, self.it.bag, self.it.slot) end
+        GameTooltip:AddLine("Click to keep this - it won't be mailed again.", 1, 0.82, 0)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function(self) self.keep:SetTextColor(0.5, 0.5, 0.5) GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(self)
+        if not self.it then return end
+        db.treasurer.noMail[self.it.id] = true
+        ns.P(("keeping %s - it won't be mailed."):format(self.it.link or self.it.name))
+        ns.TreasurerMail()
+    end)
+    mrows[i] = r
+    return r
+end
+
+local function MailDocked() return db.treasurer.dock ~= "side" end
+
+local function StyleMailTabs()
+    local r, g, b = ns.BorderRGB()
+    local ours = MP:IsShown() and MailDocked()
+    local sel = (not ours) and MailFrame and PanelTemplates_GetSelectedTab and PanelTemplates_GetSelectedTab(MailFrame)
+    if db.treasurer.skinAH then
+        for i, t in ipairs(MailTabs()) do StyleTab(t, sel == i, r, g, b) end
+    end
+    if ours then   -- same as the auction house: Blizzard's disabled "current" tab must click again
+        for _, t in ipairs(MailTabs()) do if t.Enable and not t:IsEnabled() then t:Enable() end end
+    end
+    if mailTab then
+        mailTab.bg:SetColorTexture(0.03, 0.03, 0.05, ours and 0.97 or 0.85)
+        mailTab.line:SetColorTexture(r, g, b, 1)
+        mailTab.line:SetShown(ours)
+        mailTab.text:SetTextColor(ours and 1 or 0.75, ours and 0.85 or 0.75, ours and 0.3 or 0.7)
+    end
+end
+
+local function HideMailPane()
+    if MP:IsShown() and MailDocked() then MP:Hide() StyleMailTabs() end
+end
+
+local function BuildMailTab()
+    if mailTab or not MailFrame then return end
+    local list = MailTabs()
+    local last = list[#list]
+    if not last then return end
+    mailTab = CreateFrame("Button", "UglyUIMailTab", MailFrame)
+    mailTab:SetSize(110, 32)
+    mailTab:SetPoint("TOPLEFT", last, "TOPRIGHT", 4, 0)
+    mailTab.bg = mailTab:CreateTexture(nil, "BACKGROUND")
+    mailTab.bg:SetPoint("TOPLEFT", 4, 0)
+    mailTab.bg:SetPoint("BOTTOMRIGHT", -4, 4)
+    mailTab.line = mailTab:CreateTexture(nil, "OVERLAY")
+    mailTab.line:SetPoint("TOPLEFT", 8, -2)
+    mailTab.line:SetPoint("TOPRIGHT", -8, -2)
+    mailTab.line:SetHeight(2)
+    mailTab.icon = mailTab:CreateTexture(nil, "ARTWORK")
+    mailTab.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
+    mailTab.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    mailTab.icon:SetSize(16, 16)
+    mailTab.icon:SetPoint("LEFT", 12, 2)
+    mailTab.text = mailTab:CreateFontString(nil, "OVERLAY")
+    mailTab.text:SetFont(font, 11, "OUTLINE")
+    mailTab.text:SetPoint("LEFT", mailTab.icon, "RIGHT", 5, 0)
+    mailTab.text:SetText("Bank alt")
+    local hl = mailTab:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 4, 0)
+    hl:SetPoint("BOTTOMRIGHT", -4, 4)
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    mailTab:SetScript("OnClick", function()
+        MP.open = true
+        ns.TreasurerMail()
+    end)
+    for _, t in ipairs(list) do
+        t:HookScript("OnClick", function() MP.open = false HideMailPane() end)
+        t:HookScript("OnMouseDown", function(self) if not self:IsEnabled() then MP.open = false HideMailPane() end end)
+    end
+end
+
+local function SendBatch(alt, list)
+    if not (alt and list and #list > 0) then return end
+    -- the Send Mail page has to be up for attachments
+    if SendMailFrame and not SendMailFrame:IsShown() then
+        if MailFrameTab_OnClick then pcall(MailFrameTab_OnClick, MailFrame, 2) end
+    end
+    for i = 1, (ATTACHMENTS_MAX_SEND or 12) do
+        if GetSendMailItem and GetSendMailItem(i) then ns.P("clear the attachments on the Send Mail tab first.") return end
+    end
+    local pickup = (CT and CT.PickupContainerItem) or PickupContainerItem
+    local n = 0
+    for i = 1, math.min(#list, ATTACHMENTS_MAX_SEND or 12) do
+        local it = list[i]
+        ClearCursor()
+        pickup(it.bag, it.slot)
+        ClickSendMailItemButton(i)
+        n = n + 1
+    end
+    ClearCursor()
+    -- fill in Blizzard's own boxes too, so if the game wants you to press Send yourself it's all ready
+    local subject = "UglyUI: stuff to sell"
+    if SendMailNameEditBox then SendMailNameEditBox:SetText(alt) end
+    if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(subject) end
+    if SendMailFrame_Update then pcall(SendMailFrame_Update) end
+    MP.sending = { alt = alt, n = n, t = GetTime() }
+    local ok, err = pcall(SendMail, alt, subject, "")
+    if not ok then
+        ns.LogError("Treasurer", "SendMail: " .. tostring(err))
+        MP.sending = nil
+        HideMailPane()
+        ns.P(("%d item%s attached for %s - press |cffffd200Send|r on the mail window."):format(n, n == 1 and "" or "s", alt))
+        return
+    end
+    ns.P(("mailing %d item%s to %s..."):format(n, n == 1 and "" or "s", alt))
+    -- no "sent" from the game in a few seconds: show the filled-in Send page so you can press Send
+    C_Timer.After(4, function()
+        if MP.sending and GetTime() - MP.sending.t >= 3.9 then
+            MP.sending = nil
+            HideMailPane()
+            ns.P("the mail didn't go by itself - everything's filled in, press |cffffd200Send|r on the mail window.")
+        end
+    end)
+end
+
+function ns.TreasurerMail()
+    if not (db and db.treasurer.enabled and MailFrame and MailFrame:IsShown()) then MP:Hide() return end
+    db.treasurer.noMail = type(db.treasurer.noMail) == "table" and db.treasurer.noMail or {}
+    SkinMail(MailFrame)
+    BuildMailTab()
+    if mailTab then mailTab:SetShown(MailDocked()) end
+    -- ride along with the mail window: it closes whenever the mailbox does (walking away included)
+    if MP:GetParent() ~= MailFrame then
+        MP:SetParent(MailFrame)
+        MP:SetFrameStrata("HIGH")
+        MailFrame:HookScript("OnHide", function() MP:Hide() MP.open = false end)
+    end
+    if mailTab then
+        local who = db.treasurer.bankAlt[Realm()]
+        local n = who and who ~= Me() and #MailList() or 0
+        mailTab.text:SetText(n > 0 and ("Bank alt |cffffd200(%d)|r"):format(n) or "Bank alt")
+    end
+    MP:ClearAllPoints()
+    if MailDocked() then
+        if not MP.open then MP:Hide() StyleMailTabs() return end
+        MP:SetPoint("TOPLEFT", MailFrame, "TOPLEFT", 4, -24)
+        MP:SetPoint("BOTTOMRIGHT", MailFrame, "BOTTOMRIGHT", -4, 4)
+        MP:SetFrameLevel(MailFrame:GetFrameLevel() + 300)
+    else
+        MP:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 6, 0)
+        MP:SetSize(300, 420)
+    end
+    local r, g, b = ns.BorderRGB()
+    MP.edge:SetColorTexture(r, g, b, 0.95)
+    for _, btn in ipairs({ sendBtn, changeBtn, modeBtn, resetBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+    for _, btn in ipairs(altBtns) do btn:Hide() end
+    for _, row in ipairs(mrows) do row:Hide() end
+    modeBtn:Hide() resetBtn:Hide()
+    local alt = db.treasurer.bankAlt[Realm()]
+    if alt == Me() then
+        MP.note:SetText(("You're the bank alt (%s). Your other characters can mail you their stuff from here."):format(alt))
+        sendBtn:Hide() changeBtn:Show()
+    elseif not alt then
+        local alts = MyAlts()
+        MP.note:SetText(#alts > 0 and "Who's your bank alt? Click one:" or
+            "No other characters on this realm yet. Log into your bank alt once with UglyUI on and it'll show up here.")
+        local y = -58
+        for i, name in ipairs(alts) do
+            local btn = altBtns[i] or SmallBtn(MP, 200, 22, "", nil, nil)
+            altBtns[i] = btn
+            btn.t:SetText(name)
+            btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1)
+            btn:ClearAllPoints()
+            btn:SetPoint("TOPLEFT", 12, y)
+            btn:SetScript("OnClick", function()
+                db.treasurer.bankAlt[Realm()] = name
+                ns.P(("bank alt set to %s."):format(name))
+                ns.TreasurerMail()
+            end)
+            btn:Show()
+            y = y - 25
+        end
+        sendBtn:Hide() changeBtn:Hide()
+    else
+        local list = MailList()
+        local cost = (GetSendMailPrice and GetSendMailPrice()) or 30
+        local mode = db.treasurer.mailMode or "auction"
+        MP.note:SetText(("To |cffffffff%s|r - 12 items per mail, one click per mail. Click an item to keep it."):format(alt))
+        modeBtn.t:SetText(mode == "everything" and "Sending: everything tradeable" or "Sending: worth auctioning")
+        modeBtn:ClearAllPoints()
+        modeBtn:SetPoint("TOPLEFT", 12, -56)
+        modeBtn:Show()
+        local kept = 0
+        for _ in pairs(db.treasurer.noMail) do kept = kept + 1 end
+        if kept > 0 then
+            resetBtn.t:SetText(("unkeep %d item%s"):format(kept, kept == 1 and "" or "s"))
+            resetBtn:ClearAllPoints()
+            resetBtn:SetPoint("LEFT", modeBtn, "RIGHT", 8, 0)
+            resetBtn:Show()
+        end
+        local batch = math.min(#list, ATTACHMENTS_MAX_SEND or 12)
+        local maxRows = math.max(4, math.floor(((MP:GetHeight() or 420) - 140) / 21))
+        for i = 1, math.min(batch, maxRows) do
+            local it = list[i]
+            local row = MailRow(i)
+            row.it = it
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 12, -86 - (i - 1) * 21)
+            row:SetPoint("RIGHT", -12, 0)
+            row.icon:SetTexture(it.icon)
+            row.name:SetText((it.count > 1 and (it.count .. "x ") or "") .. (it.link or it.name))
+            row:Show()
+        end
+        sendBtn:ClearAllPoints()
+        sendBtn:SetPoint("BOTTOMLEFT", 12, 12)
+        sendBtn:SetWidth(math.max(200, (MP:GetWidth() or 300) - 24))
+        if #list > 0 then
+            sendBtn.t:SetText(("Send %d item%s to %s%s  (postage ~%s)"):format(batch, batch == 1 and "" or "s", alt,
+                #list > batch and (" - %d more after"):format(#list - batch) or "", Money(cost * batch)))
+            sendBtn:SetScript("OnClick", function() SendBatch(alt, list) end)
+            sendBtn:Enable() sendBtn:SetAlpha(1)
+        else
+            sendBtn.t:SetText(mode == "everything" and "Nothing tradeable to send" or "Nothing worth auctioning (scan at the AH, or send everything)")
+            sendBtn:SetScript("OnClick", nil)
+            sendBtn:Disable() sendBtn:SetAlpha(0.5)
+        end
+        sendBtn:Show() changeBtn:Show()
+    end
+    MP:Show()
+    StyleMailTabs()
+end
+
+---------------------------------------------------------------------------
+-- "Auction successful" / "Auction expired" mails: learn how our posts did
+---------------------------------------------------------------------------
+local function SubjectPattern(fmt, fallback)
+    fmt = fmt or fallback
+    local pat = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)")
+    return "^" .. pat .. "$"
+end
+
+local function CheckInbox()
+    if not (GetInboxNumItems and GetInboxHeaderInfo) then return end
+    local soldPat = SubjectPattern(AUCTION_SOLD_MAIL_SUBJECT, "Auction successful: %s")
+    local expPat = SubjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT, "Auction expired: %s")
+    local seen, now = db.treasurer.mailSeen, Now()
+    for i = 1, (GetInboxNumItems() or 0) do
+        local _, _, _, subject, money, _, daysLeft = GetInboxHeaderInfo(i)
+        if subject then
+            local soldName = subject:match(soldPat)
+            local expName = subject:match(expPat)
+            local name = soldName or expName
+            local pend = name and db.treasurer.pending[name]
+            if pend and #pend > 0 then
+                -- a mail's expiry time is fixed, so this key stays the same every time we see it
+                local key = subject .. "|" .. (money or 0) .. "|" .. math.floor((now + (daysLeft or 0) * 86400) / 21600)
+                if not seen[key] then
+                    seen[key] = now
+                    local p = table.remove(pend, 1)
+                    local tr = db.treasurer.tries[p.id] or {}
+                    if soldName then
+                        tr.sold, tr.n = p.unit, 0
+                        ns.P(("your %s sold - remembering %s each."):format(name, Money(p.unit)))
+                    else
+                        tr.n = (tr.n or 0) + 1
+                        if tr.sold and tr.sold >= p.unit then tr.sold = nil end   -- that price doesn't work anymore
+                        ns.P(("your %s didn't sell (%d time%s) - %s"):format(name, tr.n, tr.n == 1 and "" or "s",
+                            tr.n >= #TRY_STEPS and "vendor it next time." or "it'll try cheaper next time."))
+                    end
+                    db.treasurer.tries[p.id] = tr
+                end
+            end
+        end
+    end
+    -- forget old bookkeeping
+    for k, t in pairs(seen) do if now - t > 40 * 86400 then seen[k] = nil end end
+    for name, pend in pairs(db.treasurer.pending) do
+        for j = #pend, 1, -1 do if now - (pend[j].t or 0) > 10 * 86400 then table.remove(pend, j) end end
+        if #pend == 0 then db.treasurer.pending[name] = nil end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Gray junk at vendors
+---------------------------------------------------------------------------
+local function SellJunk()
+    if not (db.treasurer.enabled and db.treasurer.sellJunk) then return end
+    local list, total = {}, 0
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, NumSlots(bag) do
+            local id, count, quality, _, _, locked = SlotInfo(bag, slot)
+            local flip = db.treasurer.flips[id]
+            local flipOK = type(flip) == "number" and (Now() - flip) < 3 * 86400
+                and not (db.craft and db.craft.reagents and db.craft.reagents[id])
+            if id and not locked and (quality == 0 or flipOK) then
+                if flipOK then db.treasurer.flips[id] = nil end   -- one round of selling per bargain
+                local price = SellPrice(id)
+                if price > 0 then list[#list + 1] = { bag, slot } total = total + price * count end
+            end
+        end
+    end
+    if #list == 0 then return end
+    local sellFn = (CT and CT.UseContainerItem) or UseContainerItem
+    for i, it in ipairs(list) do
+        C_Timer.After((i - 1) * 0.12, function()
+            if MerchantFrame and MerchantFrame:IsShown() then pcall(sellFn, it[1], it[2]) end
+        end)
+    end
+    ns.P(("sold %d junk and bargain item%s for %s."):format(#list, #list == 1 and "" or "s", Money(total)))
+end
+
+---------------------------------------------------------------------------
+-- Repair everything at vendors that can
+---------------------------------------------------------------------------
+local function AutoRepair(retry)
+    if not (db.treasurer.enabled and db.treasurer.autoRepair) then return end
+    if not (CanMerchantRepair and CanMerchantRepair() and GetRepairAllCost and RepairAllItems) then return end
+    local cost, need = GetRepairAllCost()
+    if not need or not cost or cost <= 0 then return end
+    if GetMoney() < cost then
+        -- the junk sale may still be paying out: try once more after it
+        if not retry then C_Timer.After(2.5, function() if MerchantFrame and MerchantFrame:IsShown() then ns.Guard("Treasurer", AutoRepair, true) end end)
+        else ns.P(("not enough gold to repair everything (%s)."):format(Money(cost))) end
+        return
+    end
+    RepairAllItems()
+    ns.P(("repaired everything for %s."):format(Money(cost)))
+end
+
+---------------------------------------------------------------------------
+-- Tooltip line
+---------------------------------------------------------------------------
+local function Ago(sec)
+    if sec < 3600 then return "just now" elseif sec < 86400 then return math.floor(sec / 3600) .. "h ago" end
+    return math.floor(sec / 86400) .. "d ago"
+end
+local function AddTip(tip)
+    if not (db and db.treasurer.enabled and db.treasurer.tooltip) or not tip.GetItem then return end
+    local _, link = tip:GetItem()
+    local id = link and tonumber(link:match("item:(%d+)"))
+    if not id then return end
+    local p, age, stale = ns.AHPrice(id)
+    if not p then return end
+    tip:AddDoubleLine("|cff33ccffUglyUI|r Auction", ("%s%s |cff888888(%s)|r"):format(stale and "|cffaaaaaa" or "", Money(p), Ago(age)), 1, 1, 1, 1, 1, 1)
+    tip:Show()
+end
+local function HookTips()
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip)
+            if tip == GameTooltip or tip == ItemRefTooltip then ns.Guard("Treasurer", AddTip, tip) end
+        end)
+    else
+        for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
+            if tip and tip.HookScript then pcall(tip.HookScript, tip, "OnTooltipSetItem", function(self) ns.Guard("Treasurer", AddTip, self) end) end
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+local ev = CreateFrame("Frame")
+ev:SetScript("OnEvent", function(_, event, arg1, ...)
+    if not (db and db.treasurer.enabled) then return end
+    if event == "AUCTION_HOUSE_SHOW" then
+        C_Timer.After(0.2, function() ns.Guard("Treasurer", ShowPanel) end)
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        scan.running, scan.waiting = false, nil
+        crate.running = false
+        P:Hide()
+    elseif event == "AUCTION_ITEM_LIST_UPDATE" then
+        if scan.running and not Modern() then ns.Guard("Treasurer", AH.LegacyResults) end
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+        if barg.running and not barg.paused then ns.Guard("Treasurer", BargainResults, event, arg1) end
+        if crate.running then ns.Guard("Treasurer", CrateResults, event, arg1) end
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
+        if scan.running then ns.Guard("Treasurer", AH.ModernResults, event, arg1) end
+        if crate.running then ns.Guard("Treasurer", CrateResults, event, arg1) end
+    elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+        if busySince and ns.DebugNote then ns.DebugNote(("Treasurer: AH ready again after %.0fs"):format(GetTime() - busySince)) end
+        busySince = nil
+        if P:IsShown() then ns.Guard("Treasurer", RefreshPanel) end
+    elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
+        if waitPost then ns.Guard("Treasurer", PostConfirmed, event) end
+    elseif event == "AUCTION_MULTISELL_UPDATE" then
+        if ns.DebugNote and waitPost then ns.DebugNote("Treasurer: AUCTION_MULTISELL_UPDATE " .. tostring(arg1)) end
+    elseif event == "CHAT_MSG_SYSTEM" then
+        if waitPost and arg1 and ERR_AUCTION_STARTED and arg1 == ERR_AUCTION_STARTED then ns.Guard("Treasurer", PostConfirmed, "chat: " .. arg1) end
+    elseif event == "AUCTION_HOUSE_POST_ERROR" then
+        if waitPost then ns.Guard("Treasurer", PostFailed, "the auction house refused it") end
+    elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" then
+        BackOff(60, "message dropped")
+        if barg.running then ns.Guard("Treasurer", PauseBargains, 60, "request dropped") end
+        if crate.running then ns.Guard("Treasurer", PauseCrates, 60, "request dropped") end
+        if waitPost then ns.Guard("Treasurer", PostFailed, "the auction house was busy - waiting a minute") end
+    elseif event == "AUCTION_HOUSE_POST_WARNING" then
+        if ns.DebugNote then ns.DebugNote("Treasurer: AUCTION_HOUSE_POST_WARNING for " .. tostring(waitPost and waitPost.e.name)) end
+        if waitPost and not waitPost.assisted then
+            -- the AH is asking "are you sure?" and holds everything until it gets an answer
+            local w = waitPost
+            w.warned, w.t = true, GetTime()
+            Confirm.text:SetText(("|cffffd200The auction house wants you to confirm|r %s at %s each - that price looks unusual to it. "
+                .. "Post it, or cancel?"):format(w.e.name, Money(w.unit)))
+            Confirm:ClearAllPoints()
+            Confirm:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 10, 70)
+            Confirm:Show()
+            local mine = w
+            -- never leave it hanging: no answer in 20 seconds = cancel
+            C_Timer.After(20, function() if waitPost == mine and mine.warned then ns.Guard("Treasurer", PostFailed, "not confirmed", true) end end)
+        end
+    elseif event == "UI_ERROR_MESSAGE" then
+        -- (type, message) on newer clients, (message) on older ones
+        local msg2 = ...
+        local m = type(msg2) == "string" and msg2 or tostring(arg1)
+        if m:lower():find("too fast") or m:lower():find("too many") then BackOff(60, m) end
+        if waitPost and GetTime() - waitPost.t < 4 then ns.Guard("Treasurer", PostFailed, type(msg2) == "string" and msg2 or tostring(arg1)) end
+    elseif event == "MERCHANT_SHOW" then
+        C_Timer.After(0.3, function() ns.Guard("Treasurer", SellJunk) end)
+        C_Timer.After(0.2, function() ns.Guard("Treasurer", AutoRepair) end)
+    elseif event == "BAG_UPDATE_DELAYED" then
+        if P:IsShown() and not scan.running then ns.Guard("Treasurer", RefreshPanel) end
+        if MP:IsShown() then ns.Guard("Treasurer", ns.TreasurerMail) end
+    elseif event == "MAIL_INBOX_UPDATE" then
+        ns.Guard("Treasurer", CheckInbox)
+    elseif event == "MAIL_SEND_SUCCESS" and MP.sending then
+        ns.P(("sent %d item%s to %s."):format(MP.sending.n, MP.sending.n == 1 and "" or "s", MP.sending.alt))
+        MP.sending = nil
+        C_Timer.After(0.3, function() ns.Guard("Treasurer", ns.TreasurerMail) end)
+    elseif event == "MAIL_SHOW" or event == "MAIL_SEND_SUCCESS" then
+        C_Timer.After(0.3, function() ns.Guard("Treasurer", ns.TreasurerMail) end)
+    elseif event == "MAIL_CLOSED" then
+        MP:Hide()
+    end
+end)
+
+function M.init()
+    db = ns.GetDB()
+    db.treasurer.prices = type(db.treasurer.prices) == "table" and db.treasurer.prices or {}
+    db.treasurer.bankAlt = type(db.treasurer.bankAlt) == "table" and db.treasurer.bankAlt or {}
+    for _, k in ipairs({ "empty", "tries", "pending", "mailSeen", "bad", "allow", "flips", "noMail", "okPost" }) do
+        db.treasurer[k] = type(db.treasurer[k]) == "table" and db.treasurer[k] or {}
+    end
+    -- one-time cleanup: an earlier version counted unanswered searches as "none listed"
+    -- less cautious "auction or vendor" call: 5% better than vendor is enough (once)
+    if not db.treasurer.gain5 then
+        if (db.treasurer.minGain or 20) == 20 then db.treasurer.minGain = 5 end
+        db.treasurer.gain5 = true
+    end
+    -- half-second gap between posts (once; you can raise it on the Treasurer tab)
+    if not db.treasurer.halfSecond then
+        db.treasurer.postGap = 0.5
+        db.treasurer.halfSecond = true
+    end
+    -- the scrolls weren't the AH's fault - clear the marks from before we knew (once)
+    if not db.treasurer.scrollsCleared then
+        wipe(db.treasurer.bad)
+        db.treasurer.scrollsCleared = true
+    end
+    -- switch existing setups to direct posting with a 3-second gap (once)
+    if not db.treasurer.directDefault then
+        db.treasurer.sellTab = false
+        if (db.treasurer.postGap or 10) == 10 then db.treasurer.postGap = 3 end
+        db.treasurer.directDefault = true
+    end
+    if not db.treasurer.bargain50 then
+        if (db.treasurer.bargainMin or 5) == 5 then db.treasurer.bargainMin = 50 end
+        db.treasurer.bargain50 = true
+    end
+    if not db.treasurer.tradeOff then db.treasurer.sendTrade = false db.treasurer.tradeOff = true end
+    if not db.treasurer.emptyFixed then wipe(db.treasurer.empty) db.treasurer.emptyFixed = true end
+    -- gear prices could have been taken from the item searched before it: forget them once, the next scan redoes them
+    if not db.treasurer.gearPricesFixed then
+        local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        if inst then
+            for id in pairs(db.treasurer.prices) do
+                local ok, _, _, _, _, _, classID = pcall(inst, id)
+                if ok and (classID == 2 or classID == 4) then db.treasurer.prices[id] = nil db.treasurer.empty[id] = nil end
+            end
+        end
+        db.treasurer.gearPricesFixed = true
+    end
+    -- one-time cleanup: an earlier version recorded posts that never happened; keep only the last day's real one
+    if not db.treasurer.pendingFixed then
+        for name, pend in pairs(db.treasurer.pending) do
+            for j = #pend, 1, -1 do if (pend[j].t or 0) < 1795070890 then table.remove(pend, j) end end
+            if #pend == 0 then db.treasurer.pending[name] = nil end
+        end
+        db.treasurer.pendingFixed = true
+    end
+    for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_ITEM_LIST_UPDATE",
+                         "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "MERCHANT_SHOW",
+                         "BAG_UPDATE_DELAYED", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_INBOX_UPDATE",
+                         "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_MULTISELL_UPDATE", "CHAT_MSG_SYSTEM", "AUCTION_HOUSE_POST_ERROR",
+                         "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_POST_WARNING", "UI_ERROR_MESSAGE",
+                         "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
+                         "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    HookTips()
+    HookPosts()
+    SLASH_UGLYUITREASURER1 = "/utreasurer"
+    SLASH_UGLYUITREASURER2 = "/uah"
+    SlashCmdList.UGLYUITREASURER = function() if AHFrame() and AHFrame():IsShown() then ShowPanel() else ns.P("open the auction house first.") end end
+end
+
+function M.apply()
+    db = ns.GetDB()
+    if not db.treasurer.enabled then P:Hide() end
+    local f = AHFrame()
+    if f and f:IsShown() then
+        SkinAH(f)
+        if tab then tab:SetShown(Docked()) end
+        if P:IsShown() then PlacePanel() RefreshPanel() end
+        StyleTabs()
+    end
+end

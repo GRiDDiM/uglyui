@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffFanfare|r
+## Notes: Victory screens, level-up toasts, crit banners, combos and high scores. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Misc_Horn_01
+## Category: UglyUI
+## Group: UglyUI
+
+Fun.lua

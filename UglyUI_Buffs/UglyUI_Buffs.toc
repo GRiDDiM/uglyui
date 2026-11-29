@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffBuffs|r
+## Notes: Bigger, easier to read buff and debuff icons. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
+## Category: UglyUI
+## Group: UglyUI
+
+Buffs.xml
+Buffs.lua

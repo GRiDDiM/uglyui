@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffQuest Tracker|r
+## Notes: Themed quest tracker linked to the waypoint arrow, with quest areas on the world map. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Misc_Book_08
+## Category: UglyUI
+## Group: UglyUI
+
+Quests.lua

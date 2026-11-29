@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffCombat Ticker|r
+## Notes: Scrolling strip of what you cast and which button fired it. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Scroll_03
+## Category: UglyUI
+## Group: UglyUI
+
+Ticker.lua

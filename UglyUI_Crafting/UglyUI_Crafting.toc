@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffCrafting Helper|r
+## Notes: Ugly crafting: the cheapest skill-up you can craft from your bags, and where to find unlearned patterns. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\Trade_LeatherWorking
+## Category: UglyUI
+## Group: UglyUI
+
+Crafting.lua

@@ -1,0 +1,15 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- one buff / debuff icon. Right-click cancels a buff (secure, works in combat). -->
+    <Button name="UglyUIAuraTemplate" inherits="SecureActionButtonTemplate" virtual="true">
+        <Size x="36" y="36"/>
+        <Attributes>
+            <Attribute name="type" value="cancelaura"/>
+        </Attributes>
+        <Scripts>
+            <OnLoad>self:RegisterForClicks("RightButtonUp"); if UglyUI_AuraLoad then UglyUI_AuraLoad(self) end</OnLoad>
+            <OnAttributeChanged>if UglyUI_AuraAttr then UglyUI_AuraAttr(self, name, value) end</OnAttributeChanged>
+            <OnEnter>if UglyUI_AuraEnter then UglyUI_AuraEnter(self) end</OnEnter>
+            <OnLeave>GameTooltip:Hide()</OnLeave>
+        </Scripts>
+    </Button>
+</Ui>

@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffFriends List|r
+## Notes: The friends window restyled in your theme with class colors. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Misc_GroupNeedMore
+## Category: UglyUI
+## Group: UglyUI
+
+Friends.lua

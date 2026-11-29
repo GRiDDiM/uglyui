@@ -1,0 +1,556 @@
+-- UglyUI - World map
+-- Things to tweak on the big map: size, moving it, fading it while you walk, a themed frame,
+-- your and the cursor's coordinates, and a box to drop a map pin (the waypoint arrow follows it).
+
+local ns = UglyUI
+if not ns then return end
+local db
+
+local M = {
+    key = "worldmap",
+    defaults = {
+        enabled     = true,
+        scale       = 1,
+        movable     = false,   -- drag the map by its title bar
+        point       = nil,
+        fade        = true,    -- see-through while you move
+        fadeAlpha   = 0.55,
+        coords      = true,    -- player + cursor coordinates
+        pinBox      = true,    -- "x y" box that drops a map pin
+        themed      = true,    -- border in your UglyUI color
+        closeCombat = false,   -- close the map when a fight starts
+        hideBlack   = false,   -- no black backdrop around the full-screen map
+        zoneLevels  = true,    -- color the zones on continent maps by how they fit your level
+        zoneLabels  = true,    -- "10-20" on each zone
+        zoneAhead   = 4,       -- zones starting up to this many levels above you are "next" (orange)
+    },
+}
+ns.RegisterModule(M)
+
+local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+local WM
+local bar, border, pinBox
+local built
+
+local function Scroll() return WM.ScrollContainer or WM end
+
+local function Coords(x, y)
+    if not x or (x == 0 and y == 0) then return "--" end
+    return ("%.1f, %.1f"):format(x * 100, y * 100)
+end
+
+local function CursorXY()
+    local sc = WM.ScrollContainer
+    if sc and sc.GetNormalizedCursorPosition and sc:IsMouseOver() then
+        local ok, x, y = pcall(sc.GetNormalizedCursorPosition, sc)
+        if ok and x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then return x, y end
+    end
+end
+
+local function PlayerXY()
+    local map = WM.GetMapID and WM:GetMapID()
+    if not map then return end
+    local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
+    if pos then return pos:GetXY() end
+end
+
+local function DropPin(text)
+    local x, y = (text or ""):match("([%d%.]+)[,%s]+([%d%.]+)")
+    local map = WM.GetMapID and WM:GetMapID()
+    if not (x and y and map and C_Map.SetUserWaypoint and UiMapPoint) then ns.P("type it like: 45 62") return end
+    local ok = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(map, tonumber(x) / 100, tonumber(y) / 100))
+    if ok then
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+        if ns.ArrowSetQuest then ns.ArrowSetQuest(nil) end
+        ns.P(("map pin at %s, %s - the arrow points there."):format(x, y))
+    end
+end
+
+
+---------------------------------------------------------------------------
+-- Settings right on the map: a gear button that opens a small panel
+---------------------------------------------------------------------------
+local OPTS = {
+    { "head", "Quests on the map", needs = "quests" },
+    { "check", "Quest areas", "quests.areas", needs = "quests" },
+    { "cycle", "Areas for", "quests.mapShow", { "all", "arrow" }, needs = "quests" },
+    { "check", "Gold turn-in spots", "quests.turnIns", needs = "quests" },
+    { "check", "Quest givers (!)", "quests.givers", needs = "quests" },
+    { "step", "Levels under me", "quests.giverBelow", 1, 0, 60, needs = "quests" },
+    { "step", "Levels over me", "quests.giverAbove", 1, 0, 10, needs = "quests" },
+    { "step", "Area size", "quests.areaSize", 1, 2, 20, needs = "quests" },
+    { "head", "Zones by level" },
+    { "check", "Color zones by level", "worldmap.zoneLevels" },
+    { "check", "Level ranges on zones", "worldmap.zoneLabels" },
+    { "step", "'Next' zones within", "worldmap.zoneAhead", 1, 1, 10 },
+    { "head", "Map" },
+    { "check", "Coordinates", "worldmap.coords" },
+    { "check", "Map pin box", "worldmap.pinBox" },
+    { "check", "See-through while moving", "worldmap.fade" },
+    { "check", "Themed border", "worldmap.themed" },
+    { "check", "Movable (drag the top)", "worldmap.movable" },
+    { "step", "Map size", "worldmap.scale", 0.05, 0.5, 1.5, "%.2f" },
+}
+
+local function GetP(path)
+    local t = db
+    for k in path:gmatch("[^%.]+") do if type(t) ~= "table" then return nil end t = t[k] end
+    return t
+end
+local function SetP(path, v)
+    local t, last = db, nil
+    for k in path:gmatch("[^%.]+") do
+        if last then t = t[last] end
+        last = k
+    end
+    if type(t) == "table" then t[last] = v end
+end
+
+local gearPanel
+---------------------------------------------------------------------------
+-- Zones colored by level on continent maps:
+--   green = your level, orange = next up, red = way too high, grey = below you
+---------------------------------------------------------------------------
+-- Classic level ranges, for when the game doesn't say (by zone name)
+local ZONE_LEVELS = {
+    ["Elwynn Forest"] = { 1, 10 }, ["Dun Morogh"] = { 1, 10 }, ["Teldrassil"] = { 1, 10 }, ["Durotar"] = { 1, 10 },
+    ["Mulgore"] = { 1, 10 }, ["Tirisfal Glades"] = { 1, 10 }, ["Westfall"] = { 10, 20 }, ["Loch Modan"] = { 10, 20 },
+    ["Darkshore"] = { 10, 20 }, ["The Barrens"] = { 10, 25 }, ["Silverpine Forest"] = { 10, 20 },
+    ["Redridge Mountains"] = { 15, 25 }, ["Stonetalon Mountains"] = { 15, 27 }, ["Ashenvale"] = { 18, 30 },
+    ["Duskwood"] = { 18, 30 }, ["Hillsbrad Foothills"] = { 20, 30 }, ["Wetlands"] = { 20, 30 },
+    ["Thousand Needles"] = { 25, 35 }, ["Alterac Mountains"] = { 30, 40 }, ["Arathi Highlands"] = { 30, 40 },
+    ["Desolace"] = { 30, 40 }, ["Stranglethorn Vale"] = { 30, 45 }, ["Dustwallow Marsh"] = { 35, 45 },
+    ["Badlands"] = { 35, 45 }, ["Swamp of Sorrows"] = { 35, 45 }, ["Feralas"] = { 40, 50 }, ["Tanaris"] = { 40, 50 },
+    ["The Hinterlands"] = { 40, 50 }, ["Hinterlands"] = { 40, 50 }, ["Searing Gorge"] = { 43, 50 }, ["Azshara"] = { 45, 55 },
+    ["Blasted Lands"] = { 45, 55 }, ["Un'Goro Crater"] = { 48, 55 }, ["Felwood"] = { 48, 55 },
+    ["Burning Steppes"] = { 50, 58 }, ["Western Plaguelands"] = { 51, 58 }, ["Eastern Plaguelands"] = { 53, 60 },
+    ["Winterspring"] = { 53, 60 }, ["Deadwind Pass"] = { 55, 60 }, ["Moonglade"] = { 55, 60 }, ["Silithus"] = { 55, 60 },
+}
+
+local zoneTex, zoneText, zoneUsed = {}, {}, 0
+local ZONE_COLORS = { green = { 0.25, 1, 0.3 }, orange = { 1, 0.55, 0.1 }, red = { 1, 0.15, 0.1 }, grey = { 0.55, 0.55, 0.6 } }
+
+local function ZoneRange(id, name)
+    if C_Map.GetMapLevels then
+        local ok, lo, hi = pcall(C_Map.GetMapLevels, id)
+        if ok and type(lo) == "number" and type(hi) == "number" and hi > 0 then return lo, hi end
+    end
+    local t = name and ZONE_LEVELS[name]
+    if t then return t[1], t[2] end
+end
+
+local function ZoneColor(lo, hi)
+    local L = UnitLevel("player") or 1
+    if hi < L then return "grey" end
+    if lo <= L then return "green" end
+    if lo <= L + (db.worldmap.zoneAhead or 4) then return "orange" end
+    return "red"
+end
+
+-- the middle of the zone's actual shape (its rect's middle can be outside it for odd shapes):
+-- average of a grid of points that land inside the zone
+local function InsidePoint(cont, zone)
+    if not C_Map.GetMapRectOnMap then return end
+    local ok, x1, x2, y1, y2 = pcall(C_Map.GetMapRectOnMap, zone, cont)
+    if not (ok and x1 and x2 and y1 and y2) then return end
+    local cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    if not C_Map.GetMapInfoAtPosition then return cx, cy end
+    local function hit(x, y)
+        local ok2, info = pcall(C_Map.GetMapInfoAtPosition, cont, x, y)
+        return ok2 and type(info) == "table" and info.mapID == zone
+    end
+    local sx, sy, n = 0, 0, 0
+    local N = 7
+    for i = 1, N do
+        for j = 1, N do
+            local x, y = x1 + (x2 - x1) * (i - 0.5) / N, y1 + (y2 - y1) * (j - 0.5) / N
+            if hit(x, y) then sx, sy, n = sx + x, sy + y, n + 1 end
+        end
+    end
+    if n == 0 then return end
+    local mx, my = sx / n, sy / n
+    if hit(mx, my) then return mx, my end
+    -- the average fell outside (crescent shapes): use the inside point nearest to it
+    local best, bx, by
+    for i = 1, N do
+        for j = 1, N do
+            local x, y = x1 + (x2 - x1) * (i - 0.5) / N, y1 + (y2 - y1) * (j - 0.5) / N
+            if hit(x, y) then
+                local d = (x - mx) ^ 2 + (y - my) ^ 2
+                if not best or d < best then best, bx, by = d, x, y end
+            end
+        end
+    end
+    return bx, by
+end
+
+-- "Westfall  Level 10-20" across the top of the map when you're looking at one zone
+local zoneBanner
+local function ZoneBanner(info)
+    if not zoneBanner then
+        local sc = WM.ScrollContainer or WM
+        zoneBanner = CreateFrame("Frame", nil, sc)
+        zoneBanner:SetSize(360, 30)
+        zoneBanner:SetPoint("TOP", sc, "TOP", 0, -8)
+        zoneBanner:SetFrameLevel((sc:GetFrameLevel() or 1) + 2400)
+        zoneBanner.bg = zoneBanner:CreateTexture(nil, "BACKGROUND")
+        zoneBanner.bg:SetAllPoints()
+        zoneBanner.line = zoneBanner:CreateTexture(nil, "BORDER")
+        zoneBanner.line:SetPoint("BOTTOMLEFT") zoneBanner.line:SetPoint("BOTTOMRIGHT") zoneBanner.line:SetHeight(2)
+        zoneBanner.text = zoneBanner:CreateFontString(nil, "OVERLAY")
+        zoneBanner.text:SetFont(font, 15, "OUTLINE")
+        zoneBanner.text:SetPoint("CENTER", 0, 1)
+    end
+    local ZONE = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local lo, hi
+    if info and info.mapType == ZONE then lo, hi = ZoneRange(info.mapID, info.name) end
+    if not (lo and db.worldmap.zoneLabels) then zoneBanner:Hide() return end
+    local col = ZONE_COLORS[ZoneColor(lo, hi)]
+    local words = { green = "your level", orange = "next up", red = "too high", grey = "below you" }
+    zoneBanner.text:SetText(("%s   |cff%02x%02x%02xLevel %s|r  |cff999999(%s)|r"):format(info.name or "",
+        col[1] * 255, col[2] * 255, col[3] * 255, lo == hi and tostring(lo) or (lo .. "-" .. hi), words[ZoneColor(lo, hi)]))
+    zoneBanner:SetWidth(zoneBanner.text:GetStringWidth() + 40)
+    zoneBanner.bg:SetColorTexture(0.02, 0.02, 0.04, 0.8)
+    zoneBanner.line:SetColorTexture(col[1], col[2], col[3], 0.9)
+    zoneBanner:Show()
+end
+
+local function ZoneLevels()
+    for _, t in ipairs(zoneTex) do t:Hide() end
+    for _, t in ipairs(zoneText) do t:Hide() end
+    zoneUsed = 0
+    if zoneBanner then zoneBanner:Hide() end
+    if not (db and db.worldmap.enabled and db.worldmap.zoneLevels and WM and WM:IsShown()) then return end
+    local cont = WM.GetMapID and WM:GetMapID()
+    local info = cont and C_Map.GetMapInfo and C_Map.GetMapInfo(cont)
+    local CONT = Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+    ZoneBanner(info)
+    if not (info and info.mapType == CONT) then return end
+    local canvas = WM.ScrollContainer and WM.ScrollContainer.Child
+    if not (canvas and C_Map.GetMapChildrenInfo) then return end
+    local ok, kids = pcall(C_Map.GetMapChildrenInfo, cont, Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+    if not (ok and type(kids) == "table") then return end
+    local W, H = canvas:GetWidth(), canvas:GetHeight()
+    for _, z in ipairs(kids) do
+        local lo, hi = ZoneRange(z.mapID, z.name)
+        if lo then
+            local col = ZONE_COLORS[ZoneColor(lo, hi)]
+            local x, y = InsidePoint(cont, z.mapID)
+            if x then
+                zoneUsed = zoneUsed + 1
+                local i = zoneUsed
+                -- the same zone shape Blizzard lights up when you hover a zone
+                local okH, file, _, px, py, tw, th, sx, sy = pcall(C_Map.GetMapHighlightInfoAtPosition, cont, x, y)
+                if okH and file and file ~= 0 and tw and tw > 0 then
+                    local t = zoneTex[i]
+                    if not t then t = canvas:CreateTexture(nil, "ARTWORK", nil, 1) zoneTex[i] = t end
+                    t:SetParent(canvas)
+                    t:SetTexture(file)
+                    t:SetTexCoord(0, px, 0, py)
+                    t:ClearAllPoints()
+                    t:SetPoint("TOPLEFT", canvas, "TOPLEFT", sx * W, -sy * H)
+                    t:SetSize(tw * W, th * H)
+                    t:SetBlendMode("ADD")
+                    t:SetVertexColor(col[1], col[2], col[3], 0.55)
+                    t:Show()
+                end
+                if db.worldmap.zoneLabels then
+                    local fs = zoneText[i]
+                    if not fs then
+                        fs = canvas:CreateFontString(nil, "OVERLAY")
+                        zoneText[i] = fs
+                    end
+                    fs:SetFont(font, math.max(8, math.min(16, W * 0.011)), "OUTLINE")
+                    fs:SetText(lo == hi and tostring(lo) or (lo .. "-" .. hi))
+                    fs:SetTextColor(col[1], col[2], col[3])
+                    fs:ClearAllPoints()
+                    fs:SetPoint("CENTER", canvas, "TOPLEFT", x * W, -y * H)
+                    fs:Show()
+                end
+            end
+        end
+    end
+end
+M.ZoneLevels = ZoneLevels
+
+local function Changed()
+    if ns.SafeApply then ns.SafeApply() end
+    if ns.QuestAreasRefresh then ns.QuestAreasRefresh() end
+    ZoneLevels()
+    if gearPanel then gearPanel:Refresh() end
+end
+
+local function BuildGear()
+    local sc = Scroll()
+    local gear = CreateFrame("Button", nil, sc)
+    gear:SetSize(22, 22)
+    gear:SetPoint("TOPRIGHT", sc, "TOPRIGHT", -6, -6)
+    gear:SetFrameLevel(sc:GetFrameLevel() + 2700)
+    gear.bg = gear:CreateTexture(nil, "BACKGROUND")
+    gear.bg:SetAllPoints()
+    gear.icon = gear:CreateTexture(nil, "ARTWORK")
+    gear.icon:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
+    gear.icon:SetPoint("TOPLEFT", 2, -2)
+    gear.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    gear.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    gear:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Map settings")
+        GameTooltip:AddLine("Quest areas, quest givers, coordinates and more. Everything else is in /ugly.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local P = CreateFrame("Frame", nil, sc)
+    P:SetPoint("TOPRIGHT", gear, "BOTTOMRIGHT", 0, -4)
+    P:SetWidth(230)
+    P:SetFrameLevel(gear:GetFrameLevel() + 5)
+    P:EnableMouse(true)
+    P:Hide()
+    P.edge = P:CreateTexture(nil, "BACKGROUND", nil, -2)
+    P.edge:SetAllPoints()
+    P.bg = P:CreateTexture(nil, "BACKGROUND", nil, -1)
+    P.bg:SetPoint("TOPLEFT", 1, -1)
+    P.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+    P.bg:SetColorTexture(0.03, 0.03, 0.05, 0.95)
+    P.rows = {}
+    local y = -8
+    for _, o in ipairs(OPTS) do
+        local r = CreateFrame("Button", nil, P)
+        r:SetPoint("TOPLEFT", 8, y)
+        r:SetSize(214, o[1] == "head" and 18 or 20)
+        r.o = o
+        r.text = r:CreateFontString(nil, "OVERLAY", o[1] == "head" and "GameFontNormalSmall" or "GameFontHighlightSmall")
+        r.text:SetPoint("LEFT", o[1] == "head" and 0 or 22, 0)
+        r.val = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.val:SetPoint("RIGHT", -2, 0)
+        if o[1] == "check" then
+            r.box = r:CreateTexture(nil, "ARTWORK")
+            r.box:SetSize(14, 14)
+            r.box:SetPoint("LEFT", 2, 0)
+            r.tick = r:CreateTexture(nil, "OVERLAY")
+            r.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+            r.tick:SetSize(20, 20)
+            r.tick:SetPoint("CENTER", r.box, "CENTER")
+        end
+        if o[1] ~= "head" then
+            r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+            r.hl:SetAllPoints()
+            r.hl:SetColorTexture(1, 1, 1, 0.08)
+            r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            r:SetScript("OnClick", function(self, btn)
+                local kind, path = o[1], o[3]
+                if kind == "check" then SetP(path, not GetP(path))
+                elseif kind == "cycle" then
+                    local cur, idx = GetP(path), 1
+                    for i, c in ipairs(o[4]) do if c == cur then idx = i end end
+                    SetP(path, o[4][idx % #o[4] + 1])
+                elseif kind == "step" then
+                    local d = (btn == "RightButton") and -o[4] or o[4]
+                    local v = math.floor(((GetP(path) or 0) + d) / o[4] + 0.5) * o[4]
+                    SetP(path, math.max(o[5], math.min(o[6], v)))
+                end
+                Changed()
+            end)
+            if o[1] == "step" then
+                r:SetScript("OnEnter", function(self)
+                    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                    GameTooltip:AddLine("Click: up   Right-click: down", 1, 1, 1)
+                    GameTooltip:Show()
+                end)
+                r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            end
+        end
+        P.rows[#P.rows + 1] = r
+        y = y - (o[1] == "head" and 20 or 21)
+    end
+    P.more = P:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    P.more:SetPoint("TOPLEFT", 8, y - 4)
+    P.more:SetText("More in /ugly > World Map and Quests")
+
+    function P:Refresh()
+        local r, g, b = ns.BorderRGB()
+        self.edge:SetColorTexture(r, g, b, 0.9)
+        gear.bg:SetColorTexture(r * 0.35, g * 0.35, b * 0.35, 1)
+        local yy = -8
+        for _, row in ipairs(self.rows) do
+            local o = row.o
+            local ok = not o.needs or (db[o.needs] and (not ns.ModuleLoaded or ns.ModuleLoaded(o.needs)))
+            row:SetShown(ok and true or false)
+            if ok then
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 8, yy)
+                yy = yy - (o[1] == "head" and 20 or 21)
+                if o[1] == "head" then
+                    row.text:SetText(o[2]:upper())
+                    row.text:SetTextColor(math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, b * 0.6 + 0.4))
+                else
+                    row.text:SetText(o[2])
+                    local v = GetP(o[3])
+                    if o[1] == "check" then
+                        row.box:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1)
+                        row.tick:SetShown(v and true or false)
+                        row.val:SetText("")
+                    elseif o[1] == "cycle" then
+                        row.val:SetText("|cffffd200" .. tostring(v) .. "|r")
+                    else
+                        row.val:SetText(("|cffffd200" .. (o[7] or "%d") .. "|r  |cff888888-/+|r"):format(v or 0))
+                    end
+                end
+            end
+        end
+        self.more:ClearAllPoints()
+        self.more:SetPoint("TOPLEFT", 8, yy - 4)
+        self:SetHeight(-yy + 24)
+    end
+    gear:SetScript("OnClick", function()
+        P:SetShown(not P:IsShown())
+        if P:IsShown() then P:Refresh() end
+    end)
+    gearPanel = P
+    M.gear = gear
+end
+
+local function Build()
+    if built or not WorldMapFrame then return end
+    built = true
+    WM = WorldMapFrame
+    local sc = Scroll()
+
+    -- bottom strip: coordinates + pin box
+    bar = CreateFrame("Frame", nil, sc)
+    bar:SetPoint("BOTTOMLEFT", sc, "BOTTOMLEFT", 0, 0)
+    bar:SetPoint("BOTTOMRIGHT", sc, "BOTTOMRIGHT", 0, 0)
+    bar:SetHeight(22)
+    bar:SetFrameLevel(sc:GetFrameLevel() + 2600)
+    bar.bg = bar:CreateTexture(nil, "BACKGROUND")
+    bar.bg:SetAllPoints()
+    bar.bg:SetColorTexture(0, 0, 0, 0.6)
+    bar.me = bar:CreateFontString(nil, "OVERLAY")
+    bar.me:SetFont(font, 12, "OUTLINE")
+    bar.me:SetPoint("LEFT", 10, 0)
+    bar.cur = bar:CreateFontString(nil, "OVERLAY")
+    bar.cur:SetFont(font, 12, "OUTLINE")
+    bar.cur:SetPoint("LEFT", bar.me, "RIGHT", 24, 0)
+    local acc = 0
+    bar:SetScript("OnUpdate", function(self, dt)
+        acc = acc + dt
+        if acc < 0.08 then return end
+        acc = 0
+        if db.worldmap.coords then
+            local r, g, b = ns.BorderRGB()
+            local hex = ("|cff%02x%02x%02x"):format(r * 255, g * 255, b * 255)
+            self.me:SetText(hex .. "You|r  " .. Coords(PlayerXY()))
+            local cx, cy = CursorXY()
+            self.cur:SetText(cx and (hex .. "Cursor|r  " .. Coords(cx, cy)) or "")
+        else
+            self.me:SetText("") self.cur:SetText("")
+        end
+        -- fade while moving
+        local W = db.worldmap
+        local want = 1
+        if W.enabled and W.fade and IsPlayerMoving and IsPlayerMoving() and not WM:IsMouseOver() then want = W.fadeAlpha end
+        local a = WM:GetAlpha()
+        if math.abs(a - want) > 0.01 then WM:SetAlpha(a + (want - a) * 0.35) end
+    end)
+
+    pinBox = CreateFrame("EditBox", nil, bar, "InputBoxTemplate")
+    pinBox:SetSize(70, 18)
+    pinBox:SetPoint("RIGHT", -10, 0)
+    pinBox:SetAutoFocus(false)
+    pinBox:SetFontObject("GameFontHighlightSmall")
+    pinBox.label = bar:CreateFontString(nil, "OVERLAY")
+    pinBox.label:SetFont(font, 11, "OUTLINE")
+    pinBox.label:SetPoint("RIGHT", pinBox, "LEFT", -8, 0)
+    pinBox.label:SetText("Pin at x y")
+    pinBox:SetScript("OnEnterPressed", function(self) DropPin(self:GetText()) self:SetText("") self:ClearFocus() end)
+    pinBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+    -- themed border (four 2px lines)
+    border = {}
+    for i = 1, 4 do border[i] = WM:CreateTexture(nil, "OVERLAY", nil, 7) end
+    border[1]:SetPoint("TOPLEFT", sc, -2, 2) border[1]:SetPoint("TOPRIGHT", sc, 2, 2) border[1]:SetHeight(2)
+    border[2]:SetPoint("BOTTOMLEFT", sc, -2, -2) border[2]:SetPoint("BOTTOMRIGHT", sc, 2, -2) border[2]:SetHeight(2)
+    border[3]:SetPoint("TOPLEFT", sc, -2, 2) border[3]:SetPoint("BOTTOMLEFT", sc, -2, -2) border[3]:SetWidth(2)
+    border[4]:SetPoint("TOPRIGHT", sc, 2, 2) border[4]:SetPoint("BOTTOMRIGHT", sc, 2, -2) border[4]:SetWidth(2)
+
+    -- moving
+    WM:HookScript("OnMouseDown", function(self, btn)
+        if btn == "LeftButton" and db.worldmap.enabled and db.worldmap.movable and not InCombatLockdown() then
+            local _, y = GetCursorPosition()
+            local top = self:GetTop() * self:GetEffectiveScale()
+            if top - y < 40 * self:GetEffectiveScale() then   -- title bar area only
+                self:SetMovable(true)
+                self:StartMoving()
+                self.uglyMoving = true
+            end
+        end
+    end)
+    WM:HookScript("OnMouseUp", function(self)
+        if self.uglyMoving then
+            self:StopMovingOrSizing()
+            self.uglyMoving = nil
+            local p, _, rp, x, y = self:GetPoint()
+            db.worldmap.point = { p, rp, x, y }
+        end
+    end)
+    WM:HookScript("OnShow", function() C_Timer.After(0, M.Place) C_Timer.After(0, ZoneLevels) end)
+    if WM.OnMapChanged then hooksecurefunc(WM, "OnMapChanged", function() C_Timer.After(0, ZoneLevels) end) end
+    local canvas = WM.ScrollContainer and WM.ScrollContainer.Child
+    if canvas then canvas:HookScript("OnSizeChanged", function() C_Timer.After(0, ZoneLevels) end) end
+    BuildGear()
+end
+
+function M.Place()
+    if not WM or InCombatLockdown() then return end
+    local W = db.worldmap
+    if W.enabled then
+        pcall(WM.SetScale, WM, W.scale)
+        if W.movable and W.point then
+            WM:ClearAllPoints()
+            WM:SetPoint(W.point[1], UIParent, W.point[2], W.point[3], W.point[4])
+        end
+    else
+        pcall(WM.SetScale, WM, 1)
+    end
+    local black = WM.BlackoutFrame
+    if type(black) == "table" and black.SetAlpha then black:SetAlpha((W.enabled and W.hideBlack) and 0 or 1) end
+end
+
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+ev:RegisterEvent("ADDON_LOADED")
+ev:RegisterEvent("PLAYER_LEVEL_UP")
+ev:SetScript("OnEvent", function(_, e)
+    if not db then return end
+    if e == "ADDON_LOADED" then if not built and WorldMapFrame then M.apply() end return end
+    if e == "PLAYER_LEVEL_UP" then C_Timer.After(0.5, ZoneLevels) return end
+    if e == "PLAYER_REGEN_DISABLED" and db.worldmap.enabled and db.worldmap.closeCombat and WM and WM:IsShown() then
+        pcall(HideUIPanel, WM)
+    end
+end)
+
+function M.apply()
+    db = ns.GetDB()
+    Build()
+    if not WM then return end
+    local W = db.worldmap
+    bar:SetShown(W.enabled)
+    bar.bg:SetShown(W.coords or W.pinBox)
+    pinBox:SetShown(W.pinBox)
+    pinBox.label:SetShown(W.pinBox)
+    local r, g, b = ns.BorderRGB()
+    for _, t in ipairs(border) do t:SetColorTexture(r, g, b, 0.95) t:SetShown(W.enabled and W.themed) end
+    if not W.enabled or not W.fade then WM:SetAlpha(1) end
+    if W.enabled and W.fade and PlayerMovementFrameFader and PlayerMovementFrameFader.RemoveFrame then
+        pcall(PlayerMovementFrameFader.RemoveFrame, WM)
+    end
+    if M.gear then M.gear:SetShown(W.enabled) end
+    if gearPanel and gearPanel:IsShown() then gearPanel:Refresh() end
+    M.Place()
+    ZoneLevels()
+end
+
+function M.resetPositions()
+    ns.GetDB().worldmap.point = nil
+end

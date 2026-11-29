@@ -1,0 +1,2835 @@
+-- UglyUI - settings window, keybind mode, minimap button
+
+local ADDON, ns = ...
+local P = ns.P
+
+---------------------------------------------------------------------------
+-- Keybind mode
+---------------------------------------------------------------------------
+local bindMode = false
+local target            -- { kind = "pad"|"mouse"|"setnext"|"setprev", index = n }
+local overlays = {}
+local hoverOverlay
+
+local MODIFIER_KEYS = {
+    LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true,
+    UNKNOWN = true, LMETA = true, RMETA = true,
+}
+local MOUSE_NAMES = {
+    LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3",
+    Button4 = "BUTTON4", Button5 = "BUTTON5",
+}
+
+local function CurrentMods()
+    local m = {}
+    if IsAltKeyDown() then m[#m + 1] = "ALT" end
+    if IsControlKeyDown() then m[#m + 1] = "CTRL" end
+    if IsShiftKeyDown() then m[#m + 1] = "SHIFT" end
+    return m
+end
+
+
+local function TargetLabel(t)
+    if not t then return "" end
+    if t.kind == "pad" then return "controller " .. ns.PAD_LAYOUT[t.index].name end
+    if t.kind == "mouse" then return "mouse " .. ns.MOUSE_LAYOUT[t.index].name end
+    if t.kind == "touch" then return "touch " .. (t.name or t.index) end
+    if t.kind == "setnext" then return "Next set" end
+    if t.kind == "panic" then return "PANIC button" end
+    return "Previous set"
+end
+
+local function CurrentBinding(t)
+    local db = ns.GetDB()
+    if t.kind == "pad" then
+        local k, pk = db.keys[t.index], db.padKeys[t.index]
+        return ("Keyboard: %s   Controller: %s"):format(k ~= "" and k or "-", pk ~= "" and pk or "-")
+    elseif t.kind == "mouse" then
+        local k = db.mouseKeys[t.index]
+        return "Bound to: " .. (k ~= "" and k or "-")
+    elseif t.kind == "touch" then
+        local k = db.touch.keys[t.index]
+        return "Bound to: " .. ((k and k ~= "") and k or "-")
+    end
+    return ""
+end
+
+local function Dedupe(key, keepList, keepIndex)
+    local db = ns.GetDB()
+    for _, list in ipairs({ db.keys, db.padKeys, db.mouseKeys, db.touch.keys }) do
+        for i, k in pairs(list) do
+            if k == key and not (list == keepList and i == keepIndex) then list[i] = "" end
+        end
+    end
+    if db.setNextKey == key and keepList ~= "setnext" then db.setNextKey = "" end
+    if db.setPrevKey == key and keepList ~= "setprev" then db.setPrevKey = "" end
+    if type(db.panic) == "table" and db.panic.key == key and keepList ~= "panic" then db.panic.key = "" end
+end
+
+local function ShowBindTooltip(owner)
+    if not owner or not target then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Bind: " .. TargetLabel(target), 1, 0.82, 0)
+    GameTooltip:AddLine(CurrentBinding(target), 1, 1, 1)
+    GameTooltip:AddLine("Press a key, scroll, or click (middle/4/5) to bind.", 0.7, 0.7, 0.7, true)
+    if target.kind == "touch" then
+        GameTooltip:AddLine("Touch buttons don't need keys, but you can bind one (modifiers included).", 0.7, 0.7, 0.7, true)
+    elseif target.kind == "pad" then
+        GameTooltip:AddLine("Modifiers are layers here, so bind the plain key. Controller buttons work too.", 0.7, 0.7, 0.7, true)
+    end
+    GameTooltip:AddLine("Right-click to clear.  Esc to finish.", 0.7, 0.7, 0.7)
+    GameTooltip:Show()
+end
+
+local function Assign(key, fromGamepad)
+    if not target or not key or key == "" then return end
+    local db = ns.GetDB()
+    local t = target
+    if t.kind == "pad" then
+        if fromGamepad then
+            Dedupe(key, db.padKeys, t.index)
+            db.padKeys[t.index] = key
+        else
+            Dedupe(key, db.keys, t.index)
+            db.keys[t.index] = key
+            if #CurrentMods() > 0 then
+                P("modifiers are your LT/RT layers, so " .. key .. " was bound on its own.")
+            end
+        end
+    elseif t.kind == "mouse" or t.kind == "touch" then
+        local list = (t.kind == "mouse") and db.mouseKeys or db.touch.keys
+        local full = ns.Combo(CurrentMods(), key)
+        Dedupe(full, list, t.index)
+        list[t.index] = full
+        key = full
+    else
+        local full = fromGamepad and key or ns.Combo(CurrentMods(), key)
+        Dedupe(full, t.kind, nil)
+        if t.kind == "setnext" then db.setNextKey = full
+        elseif t.kind == "panic" then ns.Sub("panic").key = full
+        else db.setPrevKey = full end
+        key = full
+    end
+    P(("%s bound to %s"):format(TargetLabel(t), key))
+    ns.SafeApply()
+    if t.kind == "setnext" or t.kind == "setprev" or t.kind == "panic" then
+        target = nil
+        if not overlays[1] or not overlays[1]:IsShown() then ns.ExitBindMode() end
+    else
+        ShowBindTooltip(hoverOverlay)
+    end
+end
+
+local function Clear(t)
+    local db = ns.GetDB()
+    if t.kind == "pad" then db.keys[t.index] = ""; db.padKeys[t.index] = ""
+    elseif t.kind == "mouse" then db.mouseKeys[t.index] = ""
+    elseif t.kind == "touch" then db.touch.keys[t.index] = "" end
+    P(TargetLabel(t) .. " unbound.")
+    ns.SafeApply()
+end
+
+local capture = CreateFrame("Frame", "UglyUIBindCapture", UIParent)
+capture:SetFrameStrata("TOOLTIP")
+capture:SetSize(1, 1)
+capture:SetPoint("TOP")
+capture:EnableKeyboard(true)
+capture:Hide()
+
+capture:SetScript("OnKeyDown", function(_, key)
+    if MODIFIER_KEYS[key] or key == "PRINTSCREEN" then return end
+    if key == "ESCAPE" then ns.ExitBindMode() return end
+    Assign(key, false)
+end)
+if capture.EnableGamePadButton then
+    pcall(capture.EnableGamePadButton, capture, true)
+    capture:SetScript("OnGamePadButtonDown", function(_, key)
+        if key == "PADMENU" or (key == "PADBACK" and not target) then ns.ExitBindMode() return end
+        Assign(key, true)
+    end)
+end
+
+local function MakeOverlay(b)
+    local o = CreateFrame("Button", nil, b)
+    o:SetAllPoints()
+    o:SetFrameLevel(b:GetFrameLevel() + 40)
+    o:RegisterForClicks("AnyUp")
+    o:EnableMouseWheel(true)
+    o.tex = o:CreateTexture(nil, "OVERLAY")
+    o.tex:SetAllPoints()
+    o.tex:SetColorTexture(0.2, 0.6, 1, 0.3)
+    o.t = { kind = b.kind, index = b.index, name = b.info and b.info.name }
+    o.std = b.kind == "std" or b.kind == "panic"
+    o.panic = b.kind == "panic"
+    o:SetScript("OnEnter", function(self)
+        if self.std then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if self.panic then
+                GameTooltip:AddLine("PANIC bar button", 1, 0.82, 0)
+                GameTooltip:AddLine("These are clicked, not keybound. The PANIC button itself can have a key (PANIC Bar tab).", 1, 1, 1, true)
+            else
+                GameTooltip:AddLine("Standard bar button", 1, 0.82, 0)
+                GameTooltip:AddLine("These use your normal WoW keybinds (Options > Keybindings > Action Bars).", 1, 1, 1, true)
+            end
+            GameTooltip:Show()
+            return
+        end
+        target = self.t; hoverOverlay = self; ShowBindTooltip(self)
+    end)
+    o:SetScript("OnLeave", function(self)
+        if target == self.t then target = nil end
+        if hoverOverlay == self then hoverOverlay = nil end
+        GameTooltip:Hide()
+    end)
+    o:SetScript("OnMouseWheel", function(self, delta)
+        if self.std then return end
+        Assign(delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN", false)
+    end)
+    o:SetScript("OnClick", function(self, btn)
+        if self.std then return end
+        if btn == "RightButton" and #CurrentMods() == 0 then Clear(self.t) ShowBindTooltip(self) return end
+        if btn == "LeftButton" and #CurrentMods() == 0 then return end
+        Assign(MOUSE_NAMES[btn] or btn, false)
+    end)
+    o:Hide()
+    return o
+end
+
+function ns.EnterBindMode(onlyTarget)
+    if InCombatLockdown() then P("can't change bindings in combat.") return end
+    bindMode = true
+    pcall(capture.SetPropagateKeyboardInput, capture, false)
+    capture:Show()
+    if onlyTarget then
+        target = onlyTarget
+        P("press a key for " .. TargetLabel(onlyTarget) .. " (Esc to cancel).")
+    else
+        for i = #overlays + 1, #ns.allButtons do overlays[i] = MakeOverlay(ns.allButtons[i]) end
+        for _, o in ipairs(overlays) do o:Show() end
+        P("keybind mode: hover a button and press a key, scroll or click. Esc when done.")
+    end
+    if ns.RefreshConfig then ns.RefreshConfig() end
+end
+
+function ns.ExitBindMode()
+    if not bindMode then return end
+    bindMode = false
+    target = nil
+    capture:Hide()
+    for _, o in ipairs(overlays) do o:Hide() end
+    GameTooltip:Hide()
+    if ns.RefreshConfig then ns.RefreshConfig() end
+end
+
+---------------------------------------------------------------------------
+-- Widgets (every one takes a tooltip). Keys can be dotted paths: "touch.scale"
+---------------------------------------------------------------------------
+local cfg
+local widgets = {}
+local function DB() return ns.GetDB() end
+
+local function Root(path)
+    if path:sub(1, 4) == "seq." then return ns.CurrentSequence().opts, path:sub(5) end
+    return DB(), path
+end
+
+local function Get(path)
+    local t
+    t, path = Root(path)
+    for part in path:gmatch("[^%.]+") do
+        if type(t) ~= "table" then return nil end
+        t = t[tonumber(part) or part]   -- "clicks.3.mod" -> clicks[3].mod
+    end
+    return t
+end
+
+local function Set(path, v)
+    local t
+    t, path = Root(path)
+    local parts = {}
+    for part in path:gmatch("[^%.]+") do parts[#parts + 1] = tonumber(part) or part end
+    for i = 1, #parts - 1 do t = t[parts[i]] end
+    t[parts[#parts]] = v
+end
+
+-- settings search: every labelled widget is noted with the page it's on while the pages are built
+local building, searchIndex = nil, {}
+local function Index(label, text, frame)
+    if building and type(label) == "string" and label ~= "" then
+        searchIndex[#searchIndex + 1] = { page = building, label = label, text = text or "", frame = frame }
+    end
+end
+
+local function Tip(frame, title, text)
+    Index(title, text, frame)
+    frame:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(title, 1, 0.82, 0)
+        if text then GameTooltip:AddLine(text, 1, 1, 1, true) end
+        GameTooltip:Show()
+    end)
+    frame:HookScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+-- Themed pieces get recolored with your border color whenever settings change.
+local themed = {}
+local function Paint(obj, kind)
+    themed[#themed + 1] = { obj, kind }
+    return obj
+end
+local function Repaint()
+    local r, g, b = ns.BorderRGB()
+    local lr, lg, lb = math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, b * 0.6 + 0.4)
+    for _, t in ipairs(themed) do
+        local o, k = t[1], t[2]
+        if k == "edge" then o:SetColorTexture(r, g, b, 0.9)
+        elseif k == "dim" then o:SetColorTexture(r, g, b, 0.45)
+        elseif k == "hl" then o:SetColorTexture(r, g, b, 0.22)
+        elseif k == "sel" then o:SetColorTexture(r, g, b, 0.18)
+        elseif k == "glow" then o:SetVertexColor(r, g, b, 0.35)
+        elseif k == "bolt" then o:SetVertexColor(lr, lg, lb, 0.55)
+        elseif k == "check" then o:SetVertexColor(lr, lg, lb, 1)
+        elseif k == "text" then o:SetTextColor(lr, lg, lb) end
+    end
+end
+
+local function Frame1px(f, bgA)
+    local e = Paint(f:CreateTexture(nil, "BACKGROUND", nil, -2), "dim")
+    e:SetAllPoints()
+    local bg = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+    bg:SetPoint("TOPLEFT", 1, -1)
+    bg:SetPoint("BOTTOMRIGHT", -1, 1)
+    bg:SetColorTexture(0.05, 0.05, 0.08, bgA or 0.95)
+    return e, bg
+end
+
+local function Checkbox(parent, x, y, label, path, tip)
+    local cb = CreateFrame("CheckButton", nil, parent)
+    cb:SetSize(18, 18)
+    cb:SetPoint("TOPLEFT", x + 3, y - 3)
+    Frame1px(cb)
+    local chk = Paint(cb:CreateTexture(nil, "ARTWORK"), "check")
+    chk:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    chk:SetPoint("TOPLEFT", -4, 4)
+    chk:SetPoint("BOTTOMRIGHT", 4, -4)
+    cb:SetCheckedTexture(chk)
+    local hl = Paint(cb:CreateTexture(nil, "HIGHLIGHT"), "hl")
+    hl:SetAllPoints()
+    local t = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    t:SetPoint("LEFT", cb, "RIGHT", 7, 0)
+    t:SetText(label)
+    cb:SetHitRectInsets(0, -math.min(220, t:GetStringWidth() + 8), -3, -3)
+    cb:SetScript("OnClick", function(self)
+        Set(path, self:GetChecked() and true or false)
+        ns.SafeApply()
+    end)
+    Tip(cb, label, tip)
+    cb.Refresh = function(self) self:SetChecked(Get(path) and true or false) end
+    widgets[#widgets + 1] = cb
+    return cb
+end
+
+local function PushButton(parent, x, y, w, label, onClick, tipTitle, tip)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, 22)
+    b:SetPoint("TOPLEFT", x, y)
+    Frame1px(b)
+    local hl = Paint(b:CreateTexture(nil, "HIGHLIGHT"), "hl")
+    hl:SetPoint("TOPLEFT", 1, -1)
+    hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("CENTER")
+    b:SetFontString(fs)
+    b:SetPushedTextOffset(1, -1)
+    b:SetText(label)
+    b:SetScript("OnClick", onClick)
+    if tipTitle then Tip(b, tipTitle, tip) end
+    return b
+end
+
+local function Heading(parent, x, y, text)
+    local t = Paint(parent:CreateFontString(nil, "OVERLAY", "GameFontNormal"), "text")
+    t:SetPoint("TOPLEFT", x, y)
+    t:SetText(text)
+    Index(text, "", t)
+    local line = Paint(parent:CreateTexture(nil, "ARTWORK"), "dim")
+    line:SetHeight(1)
+    line:SetPoint("LEFT", t, "RIGHT", 8, 0)
+    line:SetWidth(math.max(10, 236 - t:GetStringWidth() - 20))
+    return t
+end
+
+local function Note(parent, x, y, text)
+    local t = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    t:SetPoint("TOPLEFT", x, y)
+    t:SetPoint("RIGHT", parent, "RIGHT", -12, 0)
+    t:SetJustifyH("LEFT")
+    t:SetText(text)
+    return t
+end
+
+-- label: value  [-] [+]
+local function Stepper(parent, x, y, label, path, step, minV, maxV, fmt, tip)
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetSize(210, 22)
+    holder:SetPoint("TOPLEFT", x, y)
+    holder:EnableMouse(true)
+    local t = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    t:SetPoint("LEFT", 0, 0)
+    local function Change(d)
+        local v = (Get(path) or 0) + d
+        v = math.floor(v / step + 0.5) * step
+        Set(path, math.max(minV, math.min(maxV, v)))
+        ns.SafeApply()
+    end
+    local tipText = (tip and (tip .. "\n") or "") .. ("Range %s to %s."):format(minV, maxV)
+    PushButton(holder, 152, 0, 24, "-", function() Change(-step) end, label, tipText)
+    PushButton(holder, 180, 0, 24, "+", function() Change(step) end, label, tipText)
+    Tip(holder, label, tipText)
+    holder.Refresh = function() t:SetText(("%s: " .. (fmt or "%d")):format(label, Get(path) or 0)) end
+    widgets[#widgets + 1] = holder
+    return holder
+end
+
+-- label: value, with a bar you drag underneath (mouse wheel works too). Applies a moment after you stop.
+local function Slider(parent, x, y, label, path, step, minV, maxV, fmt, tip)
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetSize(210, 34)
+    holder:SetPoint("TOPLEFT", x, y)
+    local t = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    t:SetPoint("TOPLEFT", 0, 0)
+    local function Show(v) t:SetText(("%s: " .. (fmt or "%d")):format(label, v)) end
+    local s = CreateFrame("Slider", nil, holder)
+    s:SetOrientation("HORIZONTAL")
+    s:SetPoint("TOPLEFT", 3, -19)
+    s:SetSize(200, 8)
+    Frame1px(s)
+    local thumb = Paint(s:CreateTexture(nil, "OVERLAY"), "edge")
+    thumb:SetSize(8, 16)
+    s:SetThumbTexture(thumb)
+    s:SetMinMaxValues(minV, maxV)
+    s:SetValueStep(step)
+    if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
+    s:SetHitRectInsets(-4, -4, -6, -6)
+    s:EnableMouseWheel(true)
+    s:SetScript("OnMouseWheel", function(self, d) self:SetValue(self:GetValue() + d * step) end)
+    local quiet, pending
+    s:SetScript("OnValueChanged", function(_, v)
+        if quiet then return end
+        v = math.floor(v / step + 0.5) * step
+        Show(v)
+        if Get(path) == v then return end
+        Set(path, v)
+        if not pending then
+            pending = true
+            C_Timer.After(0.15, function() pending = false ns.SafeApply() end)
+        end
+    end)
+    local tipText = (tip and (tip .. "\n") or "") .. ("Range %s to %s. Drag, or use the mouse wheel."):format(minV, maxV)
+    Tip(s, label, tipText)
+    Tip(holder, label, tipText)
+    holder.Refresh = function()
+        local v = Get(path) or minV
+        quiet = true
+        s:SetValue(v)
+        quiet = false
+        Show(v)
+    end
+    widgets[#widgets + 1] = holder
+    return holder
+end
+
+local TextBox   -- text box widget: defined further down, declared here so earlier pages (Minimap) can use it
+
+local function Pretty(s)
+    return (tostring(s):gsub("^%l", string.upper))
+end
+
+-- cycles db[path] through a list of choices
+local function Choice(parent, x, y, w, label, path, choices, tip)
+    local b = PushButton(parent, x, y, w, "", function(_, mouse)
+        local cur, idx = Get(path), 1
+        for i, c in ipairs(choices) do if c == cur then idx = i end end
+        local dir = (mouse == "RightButton") and -1 or 1
+        Set(path, choices[(idx - 1 + dir) % #choices + 1])
+        ns.SafeApply()
+    end)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b.Refresh = function(self) self:SetText(label .. ": " .. Pretty(Get(path))) end
+    local list = {}
+    for _, c in ipairs(choices) do list[#list + 1] = Pretty(c) end
+    Tip(b, label, (tip and (tip .. "\n\n") or "") .. "Options: " .. table.concat(list, ", ")
+        .. "\nLeft-click: next   Right-click: previous")
+    widgets[#widgets + 1] = b
+    return b
+end
+
+local function Action(parent, x, y, w, getText, onClick, tipTitle, tip)
+    local b = PushButton(parent, x, y, w, "", function() onClick() ns.SafeApply() end, tipTitle, tip)
+    b.Refresh = function(self) self:SetText(getText()) end
+    widgets[#widgets + 1] = b
+    return b
+end
+
+local function Dynamic(fs, getText)
+    widgets[#widgets + 1] = { Refresh = function() fs:SetText(getText()) end }
+end
+
+local function NextMod(cur, other)
+    local order = { "SHIFT", "CTRL", "ALT" }
+    local idx = 1
+    for i, m in ipairs(order) do if m == cur then idx = i end end
+    for step = 1, 3 do
+        local m = order[(idx + step - 1) % 3 + 1]
+        if m ~= other then return m end
+    end
+    return cur
+end
+
+
+---------------------------------------------------------------------------
+-- Copy / paste box for profile and macro strings
+---------------------------------------------------------------------------
+local copyBox
+function ns.ShowCopyBox(label, text, onImport)
+    if not copyBox then
+        local f = CreateFrame("Frame", "UglyUICopyBox", UIParent)
+        f:SetSize(520, 260)
+        f:SetPoint("CENTER", 0, 60)
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:EnableMouse(true)
+        tinsert(UISpecialFrames, "UglyUICopyBox")
+        local edge = Paint(f:CreateTexture(nil, "BACKGROUND", nil, -2), "edge")
+        edge:SetAllPoints()
+        local bg = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+        bg:SetPoint("TOPLEFT", 2, -2)
+        bg:SetPoint("BOTTOMRIGHT", -2, 2)
+        bg:SetColorTexture(0.03, 0.03, 0.05, 0.97)
+        f.label = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f.label:SetPoint("TOPLEFT", 14, -12)
+        f.label:SetPoint("RIGHT", -14, 0)
+        f.label:SetJustifyH("LEFT")
+        local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+        sf:SetPoint("TOPLEFT", 14, -36)
+        sf:SetPoint("BOTTOMRIGHT", -34, 48)
+        Frame1px(sf, 0.5)
+        local eb = CreateFrame("EditBox", nil, sf)
+        eb:SetMultiLine(true)
+        eb:SetAutoFocus(false)
+        eb:SetFontObject("ChatFontNormal")
+        eb:SetWidth(460)
+        eb:SetScript("OnEscapePressed", function() f:Hide() end)
+        sf:SetScrollChild(eb)
+        f.edit = eb
+        f.import = PushButton(f, 14, -220, 150, "Import", function()
+            if f.onImport then f.onImport(eb:GetText()) end
+            f:Hide()
+        end, "Import", "Reads the pasted string. Nothing in it is ever run as code.")
+        f.close = PushButton(f, 356, -220, 150, "Close", function() f:Hide() end, "Close", "Esc also closes this box.")
+        copyBox = f
+    end
+    copyBox.label:SetText(label or "")
+    copyBox.onImport = onImport
+    copyBox.import:SetShown(onImport ~= nil)
+    copyBox.edit:SetText(text or "")
+    copyBox:Show()
+    copyBox.edit:SetFocus()
+    copyBox.edit:HighlightText()
+    Repaint()
+end
+
+---------------------------------------------------------------------------
+-- Pages
+---------------------------------------------------------------------------
+local L, R = 12, 262
+local PAGES = {}
+
+PAGES[#PAGES + 1] = { "General", function(p)
+    Heading(p, L, -6, "Status")
+    local status = Note(p, L, -24, "")
+    Dynamic(status, function()
+        local db = DB()
+        return "Controller bar: " .. ns.PadStatus()
+            .. "\nMouse bar: " .. (db.showMouse and "|cff55ff55on|r" or "off")
+            .. "    Touchpad: " .. (db.touch.show and "|cff55ff55on|r" or "off")
+            .. "    Ticker: " .. ((db.ticker and db.ticker.enabled) and "|cff55ff55on|r" or "off")
+            .. ("\nModules loaded: %d of %d  (Modules tab)"):format(ns.LoadedModuleCount())
+    end)
+
+    Heading(p, L, -62, "Bars")
+    Checkbox(p, L, -80, "Lock bars", "locked",
+        "Uncheck to show green movers on every bar and frame so you can drag them, and to drag spells on/off freely. "
+        .. "While locked, hold Alt to drag a spell off a button.")
+    Checkbox(p, L, -104, "Compact mode", "compact", "Smaller buttons, tighter spacing and fewer labels on the controller and mouse bars.")
+    Checkbox(p, L, -128, "Controller glyphs", "showGlyphs", "The little D-pad arrows, Y/B/X/A letters and mouse markers on each button.")
+    Checkbox(p, L, -152, "Key labels", "showKeys", "Show the bound key on each button (mouse: WU = wheel up, M3 = middle, c/a/s = Ctrl/Alt/Shift).")
+    Checkbox(p, L, -176, "Flash on press", "flashOnPress", "Briefly light up a button when it fires - handy to see which input your macro used.")
+    Checkbox(p, R, -140, "Hide 'not ready yet' errors", "quietNotReady",
+        "No red 'Spell is not ready yet' / 'Ability is not ready yet' text and no voice line when you mash a button on cooldown. Other errors still show.")
+    Checkbox(p, R, -164, "Hide 'not enough energy' too", "quietResource",
+        "Also hides 'Not enough energy / rage / mana', 'No combo points' and 'You have no target'.")
+
+    Heading(p, R, -62, "Out-of-combat fade")
+    Stepper(p, R, -80, "Faded opacity", "fadeAlpha", 0.05, 0, 1, "%.2f",
+        "How see-through bars become out of combat (each bar has its own 'Fade out of combat' box). Mouse over a bar to bring it back.")
+    PushButton(p, R, -108, 206, "Reset positions & size", function() ns.ResetPositions() end,
+        "Reset positions & size", "Puts every bar and frame back in its default spot and size.")
+
+    Heading(p, L, -214, "Keybinds")
+    local bindBtn = PushButton(p, L, -232, 206, "Keybind mode", function()
+        if cfg.bindActive then ns.ExitBindMode() else ns.EnterBindMode() end
+    end, "Keybind mode",
+        "Hover any button on any bar and press a key, scroll the wheel, or click middle/side mouse buttons. "
+        .. "Controller buttons work on the controller bar. Right-click a button to clear it, Esc to finish.")
+    bindBtn.Refresh = function(self) self:SetText(cfg.bindActive and "Done binding" or "Keybind mode") end
+    widgets[#widgets + 1] = bindBtn
+    Note(p, L, -262, "Drag spells and macros onto the bars (unlock the bars, or hold Alt). Mouse bar = action slots "
+        .. "109-120. Controller bar and touchpad share the same slots as Blizzard's controller UI, so all three show the same spells.")
+
+    local mm = Checkbox(p, L, -330, "Minimap button", "minimap.hide",
+        "Left-click opens settings, right-click locks/unlocks bars. /ugly also opens settings.")
+    mm:SetScript("OnClick", function(self)
+        DB().minimap.hide = not self:GetChecked()
+        ns.UpdateMinimapButton()
+    end)
+    mm.Refresh = function(self) self:SetChecked(not DB().minimap.hide) end
+    PushButton(p, R + 106, -330, 100, "Reset all", function() StaticPopup_Show("PADSTYLEBARS_RESET") end,
+        "Reset all", "Resets every UglyUI setting (saved profiles are kept). Spells on your bars are not touched.")
+
+    PushButton(p, L, -488, 206, "Run quick setup again", function() cfg:Hide() ns.ShowWelcome(true) end,
+        "Quick setup", "Walks through layout, theme, flair level, class helpers and macros again.")
+    PushButton(p, R, -488, 206, "Test the fanfare", function()
+        if ns.FanfareTest then ns.FanfareTest() else P("turn on the Fanfare module (Modules tab) first.") end
+    end,
+        "Test", "Shows a sample crit banner, sound, announcer line and victory screen.")
+    Heading(p, L, -370, "Quick layout")
+    local tips = {
+        controller = "Just the controller bar.", mouse = "Just the mouse-wheel bar.",
+        both = "Controller bar and mouse bar together.", touch = "Just the touchpad (sticks + touch buttons).",
+        standard = "Blizzard-style action bars drawn in your theme, using your normal keybinds.",
+        stdmouse = "Standard bars plus the mouse-wheel bar.",
+        none = "No action bars at all - not UglyUI's, not Blizzard's. For bank alts and crafters. Picking another layout brings Blizzard's back.",
+    }
+    for i, m in ipairs(ns.LAYOUT_MODES) do
+        local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
+        PushButton(p, L + col * 160, -390 - row * 28, 152, m.name, function() ns.ApplyLayoutMode(m.key) end,
+            m.name, tips[m.key] .. "\nOnly changes which bars are shown; fine-tune on each bar's tab.")
+    end
+end }
+
+PAGES[#PAGES + 1] = { "Themes", function(p)
+    Heading(p, L, -6, "Theme presets")
+    Note(p, L, -24, "One click restyles everything: colors, button shapes, underlays, screen-edge art and the XP bar. "
+        .. "Turn on Viewport and the XP bar to see the full effect.")
+    for i, th in ipairs(ns.THEMES) do
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        local b = PushButton(p, L + col * 250, -56 - row * 52, 238, "", function() ns.ApplyTheme(th.key) end, th.name, th.desc)
+        b:SetHeight(46)
+        local ic = CreateFrame("Frame", nil, b)
+        ic:SetSize(34, 34)
+        ic:SetPoint("LEFT", 6, 0)
+        local ring = ns.MaskedTex(ic, "ARTWORK", "circle")
+        ring:SetAllPoints()
+        local r, g, bl = ns.ColorRGB(th.color)
+        ring:SetColorTexture(r, g, bl, 1)
+        local icon = ns.MaskedTex(ic, "ARTWORK", "circle", 1)
+        ns.Inset(icon, ic, 2)
+        icon:SetTexture(th.icon)
+        local name = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        name:SetPoint("TOPLEFT", ic, "TOPRIGHT", 8, -2)
+        name:SetText(th.name)
+        name:SetTextColor(math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, bl * 0.6 + 0.4))
+        local sel = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        sel:SetPoint("BOTTOMLEFT", ic, "BOTTOMRIGHT", 8, 2)
+        widgets[#widgets + 1] = { Refresh = function() sel:SetText(DB().theme == th.key and "|cff55ff55current theme|r" or "click to apply") end }
+        local bfs = b:GetFontString() if bfs then bfs:SetText("") end
+    end
+    local below = -56 - math.ceil(#ns.THEMES / 2) * 52 - 6
+    Checkbox(p, L, below, "Themes change button shapes", "themeShapes",
+        "Off = themes only change colors, underlays, edge art and the XP bar, and leave your shapes alone.")
+    Note(p, L, below - 30, "After applying a theme you can still tweak anything on the other tabs. Save the result as a profile to keep it.")
+end }
+
+PAGES[#PAGES + 1] = { "Profiles", function(p)
+    Heading(p, L, -6, "Save current setup")
+    local box = CreateFrame("EditBox", nil, p)
+    box:SetSize(250, 24)
+    box:SetPoint("TOPLEFT", L, -26)
+    box:SetAutoFocus(false)
+    box:SetFontObject("GameFontHighlight")
+    box:SetTextInsets(6, 6, 0, 0)
+    Frame1px(box)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(self) ns.SaveProfile(self:GetText()) self:ClearFocus() end)
+    Tip(box, "Profile name", "Type a name, then press Enter or Save. Saving with an existing name overwrites it.")
+    PushButton(p, L + 258, -27, 90, "Save", function() ns.SaveProfile(box:GetText()) box:ClearFocus() end,
+        "Save profile", "Saves every UglyUI setting (layout, positions, theme, keybinds) under this name. "
+        .. "Profiles are shared by all your characters.")
+
+    Heading(p, L, -70, "Saved profiles")
+    local empty = Note(p, L, -92, "No profiles yet.")
+    local rows = {}
+    for i = 1, 10 do
+        local row = CreateFrame("Frame", nil, p)
+        row:SetSize(470, 26)
+        row:SetPoint("TOPLEFT", L, -88 - (i - 1) * 30)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.name:SetPoint("LEFT", 4, 0)
+        row.load = PushButton(row, 270, -2, 90, "Load", function() ns.LoadProfile(row.profile) end,
+            "Load profile", "Replaces your current settings with this profile. Save first if you want to keep what you have.")
+        row.del = PushButton(row, 366, -2, 90, "Delete", function()
+            StaticPopup_Show("PADSTYLEBARS_DELETE_PROFILE", row.profile, nil, row.profile)
+        end, "Delete profile", "Removes this saved profile (asks first).")
+        rows[i] = row
+    end
+    -- this character / import / export
+    local charBtn = PushButton(p, L, -398, 300, "", function(_, btn)
+        local names = ns.ProfileNames()
+        local cur = ns.GetCharProfile()
+        local idx = 0
+        for i, n in ipairs(names) do if n == cur then idx = i end end
+        idx = idx + ((btn == "RightButton") and -1 or 1)
+        if idx > #names then idx = 0 elseif idx < 0 then idx = #names end
+        ns.SetCharProfile(names[idx])
+    end, "Auto-load for this character",
+        "Pick a saved profile that loads every time you log in on this character. Left-click: next  Right-click: previous.")
+    charBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    widgets[#widgets + 1] = { Refresh = function()
+        charBtn:SetText("This character loads: " .. (ns.GetCharProfile() or "nothing (uses current)"))
+    end }
+    PushButton(p, L, -430, 180, "Export current setup", function()
+        ns.ShowCopyBox("Copy this string (Ctrl+C) and share it:", ns.ExportCurrentProfile())
+    end, "Export", "Turns your whole current setup into a text string you can share or keep somewhere safe.")
+    PushButton(p, L + 188, -430, 180, "Import a string...", function()
+        ns.ShowCopyBox("Paste an UglyUI profile or macro string (Ctrl+V), then Import:", "", ns.ImportString)
+    end, "Import", "Paste a profile string (saved as a new profile) or a macro sequence string (added to the Macros tab).")
+
+    Heading(p, L, -468, "This character's settings")
+    local modeBtn = PushButton(p, L, -488, 300, "", function()
+        local want = not ns.CharSettingsOn()
+        ns.SetCharSettings(want)
+        StaticPopup_Show("UGLYUI_RELOAD_SETTINGS", want and "This character will use its own settings (starting as a copy of the shared ones)."
+            or "This character will go back to the shared settings.")
+        ns.RefreshConfig()
+    end, "Shared or just this character",
+        "Shared: every character uses the same UglyUI setup. Just this character: this one gets its own copy to change freely. "
+        .. "Auction prices, every character's gold, quest givers you've met and high scores stay shared either way. Takes a reload.")
+    widgets[#widgets + 1] = { Refresh = function()
+        local on, live = ns.CharSettingsOn(), ns.CharSettingsLive()
+        modeBtn:SetText(("Using: %s%s"):format(on and "|cffffd200just this character|r" or "|cff4fe8ffshared by all characters|r",
+            on ~= live and "  |cffff8888(reload to switch)|r" or ""))
+    end }
+    PushButton(p, L + 308, -488, 160, "Forget this character's", function()
+        StaticPopup_Show("UGLYUI_FORGET_CHAR")
+    end, "Forget this character's settings", "Throws away this character's own settings and goes back to the shared ones (reloads).")
+
+    widgets[#widgets + 1] = { Refresh = function()
+        local names = ns.ProfileNames()
+        empty:SetShown(#names == 0)
+        for i, row in ipairs(rows) do
+            local n = names[i]
+            row.profile = n
+            row:SetShown(n ~= nil)
+            if n then row.name:SetText(n) end
+        end
+    end }
+end }
+
+PAGES[#PAGES + 1] = { "Standard Bars", function(p)
+    Heading(p, L, -6, "Standard action bars")
+    Checkbox(p, L, -24, "Use standard bars", "std.enabled",
+        "Blizzard's usual action bar layout rebuilt with UglyUI buttons: your shapes, borders, underlays and theme. "
+        .. "Same action slots as Blizzard's bars and your normal keybinds.")
+    Checkbox(p, L, -48, "Hide Blizzard's bars", "std.hideBlizzard", "Hide the default bars (and their art) that these replace.")
+    Checkbox(p, L, -72, "Fade out of combat", "std.fade", "Fade these bars out of combat (opacity on the General tab).")
+    Choice(p, L, -102, 206, "Button shape", "std.shape", ns.BUTTON_SHAPES, "Shape of the standard bar buttons.")
+    Stepper(p, L, -130, "Button size", "std.size", 2, 24, 70, nil, "Size of each button.")
+    Stepper(p, L, -156, "Spacing", "std.spacing", 1, 0, 20, nil, "Gap between buttons.")
+    Stepper(p, L, -182, "Buttons per row", "std.perRow", 1, 1, 12, nil, "12 = one long row, 6 = two rows, 4 = three rows...")
+    Stepper(p, L, -208, "Scale", "std.scale", 0.05, 0.4, 2.5, "%.2f", "Size of all the standard bars.")
+
+    Heading(p, R, -6, "Bars")
+    Checkbox(p, R, -24, "Main bar (slots 1-12)", "std.bars.main", "Pages like Blizzard's main bar (Shift+number keys, stances).")
+    Checkbox(p, R, -48, "Bottom left (61-72)", "std.bars.bottomLeft", "Blizzard's bottom left bar.")
+    Checkbox(p, R, -72, "Bottom right (49-60)", "std.bars.bottomRight", "Blizzard's bottom right bar.")
+    Checkbox(p, R, -96, "Right bar (25-36)", "std.bars.right", "Blizzard's right side bar.")
+    Checkbox(p, R, -120, "Right bar 2 (37-48)", "std.bars.right2", "Blizzard's second right side bar.")
+    Checkbox(p, R, -144, "Right bars vertical", "std.rightVertical", "Stack the right bars in a single column like Blizzard does.")
+    Note(p, L, -250, "Tip: the 'Standard' and 'Standard + Mouse' buttons on the General tab switch to this layout in one click.")
+end }
+
+PAGES[#PAGES + 1] = { "Controller", function(p)
+    Heading(p, L, -6, "Controller bar")
+    Checkbox(p, L, -24, "Show controller bar", "showPad", "The D-pad and face-button diamonds.")
+    Checkbox(p, L, -48, "Fade out of combat", "fadePad", "Fade this bar out of combat (opacity set on the General tab).")
+    Choice(p, L, -78, 206, "Shape", "padShape", ns.BUTTON_SHAPES, "Shape of the controller buttons.")
+    Stepper(p, L, -106, "Scale", "padScale", 0.05, 0.4, 2.5, "%.2f", "Size of the controller bar.")
+    Stepper(p, L, -132, "Spacing", "padSpacing", 1, -8, 30, nil, "Extra space between buttons and between the two clusters.")
+
+    Heading(p, R, -6, "Trigger layers")
+    Checkbox(p, R, -24, "LT layer", "padLayers.lt", "Holding your LT key swaps the bar to the LT layer. Off = that key does nothing to this bar.")
+    Checkbox(p, R, -48, "RT layer", "padLayers.rt", "Holding your RT key swaps the bar to the RT layer.")
+    Checkbox(p, R, -72, "LT + RT layer", "padLayers.both", "Holding both keys swaps to the LT+RT layer.")
+    Action(p, R, -102, 206, function() return "LT key: " .. DB().modLT end,
+        function() DB().modLT = NextMod(DB().modLT, DB().modRT) end,
+        "LT key", "The keyboard modifier that acts as the left trigger. Click to cycle Shift / Ctrl / Alt.")
+    Action(p, R, -128, 206, function() return "RT key: " .. DB().modRT end,
+        function() DB().modRT = NextMod(DB().modRT, DB().modLT) end,
+        "RT key", "The keyboard modifier that acts as the right trigger. Note Ctrl/Alt are also used by the mouse bar.")
+    Action(p, R, -154, 206, function()
+        return "Next set: " .. (DB().setNextKey ~= "" and DB().setNextKey or "none")
+    end, function() ns.EnterBindMode({ kind = "setnext" }) end,
+        "Next set key", "Click, then press a key (or controller button) to cycle to the next of the 3 bar sets.")
+    Action(p, R, -180, 206, function()
+        return "Prev set: " .. (DB().setPrevKey ~= "" and DB().setPrevKey or "none")
+    end, function() ns.EnterBindMode({ kind = "setprev" }) end,
+        "Previous set key", "Click, then press a key to cycle back to the previous bar set.")
+
+    Heading(p, L, -214, "Blizzard controller UI")
+    Checkbox(p, L, -232, "Override Blizzard's controller UI", "overrideGamepad",
+        "Hides Blizzard's controller action bar and binds your controller to this addon instead, so every button - "
+        .. "including unmodified face buttons - is yours. Triggers become your LT/RT layer keys.")
+    Checkbox(p, L, -256, "A jumps when its slot is empty", "jumpOnEmptyA",
+        "With the override on: A (base layer) is Jump until you put something in its slot.")
+    Checkbox(p, L, -280, "Hide this bar when controller UI is on", "autoHide",
+        "Without the override: hide this addon's controller bar while Blizzard's controller UI is active. "
+        .. "If your bar vanished for no reason, turn this off - the game can report the controller UI as on even when it isn't.")
+    if ns.PLAYER_CLASS == "ROGUE" then
+        Checkbox(p, R, -214, "Stealth layer", "stealthPage",
+            "While you're stealthed (and not holding a trigger key) the bar switches to a stealth layer that uses slots 73-80 - "
+            .. "the same slots as Blizzard's rogue stealth bar, so Ambush, Cheap Shot and friends you already put there show up.")
+    end
+    PushButton(p, L, -310, 206, "Detect controller UI slots", function() ns.Detect() end,
+        "Detect", "Scans Blizzard's controller UI and saves a report (after /reload) so the slot mapping can be matched exactly.")
+end }
+
+PAGES[#PAGES + 1] = { "Mouse", function(p)
+    Heading(p, L, -6, "Mouse bar")
+    Checkbox(p, L, -24, "Show mouse bar", "showMouse", "Wheel up / middle click / wheel down buttons. They take over those mouse inputs while shown.")
+    Checkbox(p, L, -48, "Fade out of combat", "fadeMouse", "Fade this bar out of combat (opacity set on the General tab).")
+    Stepper(p, L, -78, "Scale", "mouseScale", 0.05, 0.4, 2.5, "%.2f", "Size of the mouse bar.")
+    Stepper(p, L, -104, "Spacing", "mouseSpacing", 1, -2, 30, nil, "Extra space between buttons and columns.")
+    Choice(p, L, -134, 206, "Wheel buttons", "mouseStyle", ns.WHEEL_STYLES, "Shape of the wheel up / wheel down buttons.")
+    Choice(p, L, -160, 206, "Middle buttons", "midShape", ns.BUTTON_SHAPES, "Shape of the middle-click buttons.")
+
+    Heading(p, R, -6, "Modifier sets")
+    Checkbox(p, R, -24, "Plain (no modifier)", "mouseSets.plain", "The top/middle column: plain wheel up, middle click, wheel down.")
+    Checkbox(p, R, -48, "Ctrl set", "mouseSets.ctrl", "Lower-left column: Ctrl + wheel / middle click. Off = Ctrl+wheel goes back to normal.")
+    Checkbox(p, R, -72, "Alt set", "mouseSets.alt", "Lower-right column: Alt + wheel / middle click.")
+    Checkbox(p, R, -96, "Ctrl+Alt set", "mouseSets.ctrlalt", "Bottom column: Ctrl+Alt + wheel / middle click.")
+    Note(p, R, -128, "Turning a set off hides it and gives those mouse inputs back to the game (e.g. plain wheel = camera zoom).")
+end }
+
+PAGES[#PAGES + 1] = { "Touchpad", function(p)
+    Heading(p, L, -6, "Touchpad UI")
+    Checkbox(p, L, -24, "Show touchpad UI", "touch.show",
+        "Touchscreen layout: a movement stick bottom-left and a camera stick bottom-right, each with a clump "
+        .. "of action buttons on its inner side.")
+    Checkbox(p, L, -48, "Movement stick", "touch.moveStick",
+        "Hold a wedge to walk forward/back or strafe; let go to stop. The middle jumps.")
+    Checkbox(p, L, -72, "Camera stick", "touch.cameraStick",
+        "Press and drag on it to look around (like a phone game). Scroll on it, or use the +/- buttons, to zoom.")
+    Checkbox(p, L, -96, "Invert camera up/down", "touch.invertPitch", "Flip the camera stick's up/down direction.")
+    Checkbox(p, L, -120, "Tap the world to walk there", "touch.clickToMove",
+        "Turns on Blizzard's Click-to-Move while the touchpad is shown: tap the ground to walk to it. Restored when you turn it off.")
+    Checkbox(p, L, -144, "Fade out of combat", "touch.fade", "Fade the touchpad out of combat.")
+    Choice(p, L, -174, 206, "Button shape", "touch.arcShape", ns.BUTTON_SHAPES, "Shape of the touch action buttons.")
+
+    Stepper(p, R, -24, "Buttons per side", "touch.perSide", 1, 0, 10, nil,
+        "Action buttons next to each stick. The first 6 per side use their own slots (85-96). "
+        .. "Buttons 7-10 use slots 73-80, which controller Set 3 also uses.")
+    Stepper(p, R, -50, "Button size", "touch.btnSize", 2, 30, 80, nil, "Size of the touch action buttons.")
+    Stepper(p, R, -76, "Stick size", "touch.stickSize", 5, 40, 140, nil, "Radius of the two sticks.")
+    Stepper(p, R, -102, "Spacing", "touch.spacing", 1, -10, 40, nil, "Space between the stick and its buttons.")
+    Stepper(p, R, -128, "Camera speed", "touch.cameraSpeed", 0.1, 0.1, 3, "%.1f", "How fast the camera stick turns the view.")
+    Stepper(p, R, -154, "Scale", "touch.scale", 0.05, 0.4, 2.5, "%.2f", "Size of both sides.")
+
+    Note(p, L, -210, "Drag spells onto the touch buttons like any bar (unlock the bars, or hold Alt).\n\n"
+        .. "How the movement stick works: WoW doesn't let addons move your character directly, so while your finger "
+        .. "is on a wedge, a tap is bound to that movement key, and lifting your finger releases it.\n\n"
+        .. "Windows tip: turn off 'Press and hold to right-click' (Settings > Bluetooth & devices > Touch / Pen) "
+        .. "so holding a wedge isn't turned into a right-click.")
+end }
+
+PAGES[#PAGES + 1] = { "Style", function(p)
+    Heading(p, L, -6, "Border")
+    Stepper(p, L, -24, "Thickness", "borderSize", 1, 0, 8, nil, "Border width on every button, unit frame and the minimap.")
+    Choice(p, L, -52, 206, "Color", "borderColor", ns.BORDER_COLORS, "Border color everywhere. 'Class' uses your class color.")
+    Stepper(p, L, -80, "Opacity", "borderAlpha", 0.05, 0, 1, "%.2f", "How solid the borders are.")
+    Stepper(p, L, -106, "Icon padding", "iconInset", 1, 0, 8, nil, "Gap between the border and the spell icon.")
+
+    Heading(p, R, -6, "Underlay art")
+    Choice(p, R, -24, 206, "Underlay", "underlay", ns.UNDERLAYS,
+        "Art behind the buttons. Discs = solid plates behind each cluster/column. Shadow = soft dark shadow. "
+        .. "Glow = soft glow in your border color. Panel = one rounded panel behind each whole bar.")
+    Stepper(p, R, -52, "Underlay opacity", "underlayAlpha", 0.05, 0.05, 1, "%.2f", "How strong the underlay art is.")
+    Note(p, L, -150, "Shapes for each bar are on the Controller, Mouse and Touchpad tabs.")
+end }
+
+PAGES[#PAGES + 1] = { "Unit Frames", function(p)
+    Heading(p, L, -6, "Player / target frames")
+    Checkbox(p, L, -24, "Use UglyUI unit frames", "frames.enabled",
+        "Player, target, target-of-target and party frames drawn in the same style as your buttons (shape, border color).")
+    Checkbox(p, L, -48, "Hide Blizzard unit frames", "frames.hideBlizzard", "Hide the default player and target frames - even with UglyUI's frames off, so you can have none at all.")
+    Checkbox(p, L, -72, "Target frame", "frames.showTarget", "Show the target frame.")
+    Checkbox(p, L, -96, "Target of target", "frames.showToT", "Show a small target-of-target frame.")
+    Stepper(p, L, -126, "Scale", "frames.scale", 0.05, 0.5, 2.5, "%.2f", "Size of the player / target frames.")
+    Stepper(p, L, -152, "Bar width", "frames.barWidth", 10, 80, 300, nil, "Width of the health/power bars.")
+    Stepper(p, L, -178, "Bar height", "frames.barHeight", 1, 10, 32, nil,
+        "Height of the health bar (the power bar is a bit smaller). Taller bars fit bigger numbers.")
+    Checkbox(p, L, -204, "Combo points", "frames.comboPoints", "Rogues (and cat-form druids): combo point pips under your player frame.")
+
+    Heading(p, L, -240, "Party frames")
+    Checkbox(p, L, -258, "Party frames", "frames.showParty", "Your party members in the UglyUI style, stacked in a column.")
+    Checkbox(p, L, -282, "Hide Blizzard party frames", "frames.hideBlizzardParty",
+        "Hide WoW's own party frames (both the classic and the raid-style ones) while UglyUI's are on.")
+    Stepper(p, L, -310, "Party scale", "frames.partyScale", 0.05, 0.5, 2.5, "%.2f", "Size of the party frames.")
+    Choice(p, L, -340, 206, "Party layout", "frames.partyLayout", { "column", "row" },
+        "Column = stacked down the side. Row = side by side, nice centered under your character for healing.")
+    Checkbox(p, L, -368, "Show party frames to place them", "frames.partyPreview",
+        "Keeps the party frames up even when you're not in a group, so you can see and drag them (unlock the bars to drag). "
+        .. "Turn it off when they're where you want them.")
+    PushButton(p, L, -398, 206, "Healer row under me", function()
+        local F = ns.GetDB().frames
+        F.partyLayout = "row"
+        F.partyPoint = { "TOP", "CENTER", 0, -120 }
+        F.showParty = true
+        ns.SafeApply()
+        ns.P("party frames: in a row under your character. Unlock the bars to nudge them.")
+    end, "Healer row under me", "Puts the party frames in a row, centered just below your character, so you can heal without looking away.")
+
+    Heading(p, R, -6, "Look")
+    Choice(p, R, -24, 206, "Portrait shape", "frames.portraitShape", ns.BUTTON_SHAPES, "Shape of the portraits.")
+    Choice(p, R, -52, 206, "Health color", "frames.healthColor", ns.HEALTH_COLORS or { "gradient", "class", "green", "border" },
+        "Gradient = green when full, yellow at half, red when low (easiest to read at a glance). "
+        .. "Class = class color for players and red/yellow/green by reaction for NPCs. Border = your border color.")
+    Choice(p, R, -80, 206, "Health text", "frames.text", ns.TEXT_MODES, "What to write on the health bar. Both = number and percent.")
+    Choice(p, R, -108, 206, "Power text", "frames.powerText", ns.TEXT_MODES, "What to write on the mana / energy / rage bar (needs bar height 14+).")
+    Choice(p, R, -136, 206, "Bar background", "frames.barBack", ns.BAR_BACKS or { "grey", "dark", "tinted" },
+        "What the empty part of a bar looks like. Grey = clearly different from any fill color (easiest to read). "
+        .. "Dark = near black. Tinted = a dim shade of the bar's own color.")
+    Note(p, R, -170, "Your portrait ring pulses red when you drop under 25% health.\n\n"
+        .. "Unlock the bars (General tab) to drag the frames - the target and party frames stay visible while unlocked so you can place them. "
+        .. "Left-click a frame to target, right-click for the unit menu.")
+end }
+
+PAGES[#PAGES + 1] = { "Minimap", function(p)
+    Heading(p, L, -6, "Minimap style")
+    Checkbox(p, L, -24, "Style the minimap", "mmap.enabled", "Reshape the minimap and give it a border that matches your buttons.")
+    Choice(p, L, -54, 206, "Shape", "mmap.shape", ns.BUTTON_SHAPES, "Shape of the minimap itself.")
+    Checkbox(p, L, -82, "Border", "mmap.border", "Border ring in your border color/thickness (Style tab).")
+    Checkbox(p, L, -106, "Glow", "mmap.glow", "Soft glow behind the minimap in your border color.")
+    Checkbox(p, L, -130, "Hide clutter", "mmap.hideClutter", "Hide the default minimap border art and zoom buttons.")
+    Checkbox(p, L, -154, "Mouse wheel zoom", "mmap.wheelZoom", "Scroll over the minimap to zoom in and out.")
+    Checkbox(p, L, -222, "Hide the minimap", "mmap.hide", "No minimap at all (the whole minimap area, clock and buttons on it included). Works with the styling off too.")
+    Stepper(p, L, -184, "Scale", "mmap.scale", 0.05, 0.5, 2, "%.2f", "Size of the minimap.")
+    Note(p, R, -24, "Want the other minimap buttons out of the way? Turn on the Minimap button drawer module.")
+    Heading(p, R, -58, "Map overlay")
+    local n = Note(p, R, -76, "Like the old Diablo automap: a big see-through map over the middle of the screen. "
+        .. "Clicks go through it. Press the key again (or /umap) to put it back.")
+    n:SetPoint("RIGHT", p, "RIGHT", -12, 0)
+    Checkbox(p, R, -118, "Overlay on", "mmap.overlay", "Show the big see-through map now.")
+    Checkbox(p, R, -142, "Turns with you", "mmap.overlayRotate",
+        "The map rotates so up is the way you're facing - the same way the waypoint arrow points. Off: north is up.")
+    Checkbox(p, R, -166, "On by itself in dungeons", "mmap.overlayAuto", "Comes up when you enter a dungeon or raid and goes away when you leave.")
+    TextBox(p, R, -196, 120, "mmap.overlayKey", "Overlay key",
+        "Key that flips the overlay, e.g. CTRL-M, SHIFT-TAB or F5. Press Enter to apply. Leave empty for no key (use /umap).")
+    Choice(p, R, -226, 206, "Shape", "mmap.overlayShape", ns.BUTTON_SHAPES or { "circle", "square" }, "Shape of the overlay.")
+    Slider(p, R, -256, "Size", "mmap.overlaySize", 0.05, 0.3, 1.2, "%.2f", "How much of the screen height it covers.")
+    Slider(p, R, -296, "See-through", "mmap.overlayAlpha", 0.05, 0.05, 1, "%.2f", "0.05 = barely there, 1 = solid.")
+    Slider(p, R, -336, "See-through in fights", "mmap.overlayCombatAlpha", 0.05, 0, 1, "%.2f",
+        "How solid it is while you're fighting. 0 = gone while you fight.")
+    Slider(p, R, -376, "Zoom", "mmap.overlayZoom", 1, 0, 5, nil, "0 = zoomed all the way out, 5 = all the way in.")
+    Stepper(p, R, -418, "Left / right", "mmap.overlayX", 10, -800, 800, nil, "Move it left or right of the middle of the screen.")
+    Stepper(p, R, -444, "Up / down", "mmap.overlayY", 10, -400, 400, nil, "Move it above or below the middle of the screen.")
+end }
+
+PAGES[#PAGES + 1] = { "Viewport", function(p)
+    Heading(p, L, -6, "Screen edge lighting")
+    Checkbox(p, L, -24, "Enable", "viewport.enabled", "A subtle neon glow and/or line around the edges of your screen.")
+    Choice(p, L, -54, 206, "Style", "viewport.style", ns.VIEWPORT_STYLES, "Glow = soft light fading inward. Line = thin neon edge. Both = both.")
+    Choice(p, L, -80, 206, "Color", "viewport.color", ns.VIEWPORT_COLORS, "'Border' follows your button border color.")
+    Stepper(p, L, -108, "Glow size", "viewport.glowSize", 5, 10, 300, nil, "How far the glow reaches into the screen.")
+    Stepper(p, L, -134, "Line size", "viewport.lineSize", 1, 1, 8, nil, "Thickness of the neon edge line.")
+    Stepper(p, L, -160, "Opacity", "viewport.alpha", 0.05, 0.05, 1, "%.2f", "Overall strength.")
+
+    Checkbox(p, R, -24, "Pulse", "viewport.pulse", "Slow breathing pulse.")
+    Checkbox(p, R, -48, "Lightning crackle", "viewport.crackle", "Every few seconds the neon line flickers like a spark.")
+    Checkbox(p, R, -72, "Combat tint", "viewport.combatTint", "Edges shift toward red while you're in combat.")
+    Checkbox(p, R, -96, "Low health warning", "viewport.lowHealth", "Edges pulse red when you drop under 35% health.")
+
+    Heading(p, R, -130, "Edge art")
+    Choice(p, R, -150, 206, "Art", "viewport.art", ns.EDGE_ART,
+        "Static art on the screen edges and corners: lightning bolts, vines, flames, icicles, smoke or light rays. "
+        .. "Themes set this for you.")
+    Checkbox(p, R, -176, "Along the edges", "viewport.bolts", "Show the art along the top, bottom and side edges.")
+    Checkbox(p, R, -200, "In the corners", "viewport.corners", "Show the art reaching in from the four corners.")
+    Stepper(p, R, -228, "Bolts per edge", "viewport.boltCount", 1, 1, 4, nil, "Lightning only: how many bolts sit along each edge.")
+    Stepper(p, R, -254, "Art size", "viewport.boltSize", 0.1, 0.4, 2.5, "%.1f", "Size of the edge and corner art.")
+    Checkbox(p, R, -316, "Live auction price ticker", "viewport.liveTicker",
+        "Wall Street art only: a tape along the bottom shows your real auction prices - how much each item moved since your "
+        .. "previous scan - and your gold this session, instead of the made-up quotes. The candlestick chart moves to the top.")
+    Stepper(p, R, -280, "Art opacity", "viewport.boltAlpha", 0.05, 0.05, 1, "%.2f",
+        "How strong the art is. 'Lightning crackle' makes a random piece flash every few seconds.")
+end }
+
+PAGES[#PAGES + 1] = { "Ticker", function(p)
+    Heading(p, L, -6, "Combat ticker")
+    Checkbox(p, L, -24, "Enable ticker", "ticker.enabled",
+        "A scrolling news-ticker strip showing what you actually cast - great for checking that macros fire what you expect.")
+    Choice(p, L, -54, 206, "Position", "ticker.position", { "bottom", "top" }, "Screen edge the ticker sits on.")
+    Stepper(p, L, -82, "Offset", "ticker.offset", 2, 0, 400, nil, "Distance from that screen edge.")
+    Stepper(p, L, -108, "Height", "ticker.height", 1, 14, 40, nil, "Height of the strip.")
+    Stepper(p, L, -134, "Font size", "ticker.fontSize", 1, 8, 24, nil, "Text size.")
+    Stepper(p, L, -160, "Speed", "ticker.speed", 5, 20, 300, nil, "Scroll speed (it speeds up by itself when lots is happening).")
+    Stepper(p, L, -186, "Background", "ticker.bgAlpha", 0.05, 0, 1, "%.2f", "Background opacity.")
+    Choice(p, L, -214, 206, "Line color", "ticker.lineColor", ns.VIEWPORT_COLORS, "Color of the strip's edge lines and separators.")
+
+    Heading(p, R, -6, "Show")
+    Checkbox(p, R, -24, "Spells cast", "ticker.showCasts", "Every spell that successfully goes off.")
+    Checkbox(p, R, -48, "Failed / interrupted casts", "ticker.showFailed",
+        "Casts that failed or got interrupted (repeats within 1s are skipped). Uncheck to hide them.")
+    Checkbox(p, R, -72, "Which button fired it", "ticker.showSource",
+        "Prefix with the input that triggered the cast, e.g. [Ctrl + Wheel Up]. Works for this addon's buttons.")
+    Checkbox(p, R, -96, "Hide 'Auto Attack' casts", "ticker.ignoreAuto", "Skip the Auto Attack / Shoot entry when you start attacking.")
+    Checkbox(p, R, -120, "Auto attack on / off", "ticker.showAutoToggle", "Show when auto attack starts and stops.")
+    Checkbox(p, R, -144, "Melee swings", "ticker.showSwings", "Your auto-attack swings landing on your target, with damage and crits.")
+    Checkbox(p, R, -168, "All hits on your target", "ticker.showTargetHits",
+        "Every hit your target takes (spells too). Note: in groups this includes other players' hits.")
+    Checkbox(p, R, -192, "Heals on you", "ticker.showHealsTaken", "Heals landing on you.")
+    Checkbox(p, R, -216, "Icons", "ticker.showIcons", "Spell icons next to each entry.")
+    Checkbox(p, L, -244, "Timestamps", "ticker.showTime", "Clock time on each entry.")
+    Checkbox(p, L, -268, "Pause on mouseover", "ticker.pauseHover", "Hover the ticker to freeze it so you can read it.")
+    PushButton(p, R, -248, 206, "Send test messages", function() ns.TickerTest() end,
+        "Test", "Pushes a few sample entries so you can see the style.")
+end }
+
+PAGES[#PAGES + 1] = { "XP Bar", function(p)
+    Heading(p, L, -6, "Lightning XP bar")
+    Checkbox(p, L, -24, "Enable", "xp.enabled",
+        "An energy tube you fill up as you earn XP: glowing fill, lightning crawling through it, a crackling spark at "
+        .. "the front, rested XP as a dim charge ahead, and a surge flash when you gain XP. At max level it shows your watched reputation.")
+    Checkbox(p, L, -48, "Hide Blizzard XP bar", "xp.hideBlizzard", "Hide the default experience/reputation bars while this is on.")
+    Checkbox(p, L, -72, "Full screen width", "xp.fullWidth", "Stretch across the whole screen (height still follows where you drag it).")
+    Stepper(p, L, -102, "Width", "xp.width", 20, 200, 2000, nil, "Bar width when not full screen width.")
+    Stepper(p, L, -128, "Height", "xp.height", 1, 6, 40, nil, "Bar thickness.")
+    Stepper(p, L, -154, "Segments", "xp.segments", 1, 1, 20, nil, "Tick marks dividing the bar (10 = every 10%).")
+    Choice(p, L, -184, 206, "Energy color", "xp.color", ns.VIEWPORT_COLORS, "Color of the energy fill. 'Border' follows your theme color.")
+    Choice(p, L, -210, 206, "Rested color", "xp.restedColor", ns.VIEWPORT_COLORS, "Color of the rested XP charge.")
+
+    Heading(p, R, -6, "Effects")
+    Checkbox(p, R, -24, "Art in the fill", "xp.lightning", "Animated art crawling through the filled part (lightning, flames, vines...).")
+    Checkbox(p, R, -48, "Leading spark", "xp.spark", "A crackling spark at the front edge of the fill.")
+    Checkbox(p, R, -72, "Animate", "xp.animate", "Pulsing energy, moving lightning, and the fill sliding up smoothly as you gain XP.")
+    Choice(p, R, -102, 206, "Text", "xp.text", ns.XP_TEXT, "Full = current / needed (percent) plus rested. Percent = just the percent.")
+    Checkbox(p, R, -130, "Text only on mouseover", "xp.textOnHover", "Keep the bar clean and show numbers when you hover it.")
+    Choice(p, R, -160, 206, "Fill art", "xp.art", ns.EDGE_ART, "Which art crawls through the fill. Themes set this for you.")
+    Note(p, L, -250, "Unlock the bars (General tab) to drag the XP bar where you want it.")
+end }
+
+TextBox = function(parent, x, y, w, path, label, tip)   -- declared above the pages that use it
+    local box = CreateFrame("EditBox", nil, parent)
+    box:SetSize(w, 22)
+    box:SetPoint("TOPLEFT", x, y)
+    box:SetAutoFocus(false)
+    box:SetFontObject("GameFontHighlightSmall")
+    box:SetTextInsets(6, 6, 0, 0)
+    Frame1px(box)
+    local function Commit(self)
+        Set(path, self:GetText())
+        self:ClearFocus()
+        ns.SafeApply()
+    end
+    box:SetScript("OnEnterPressed", Commit)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() ns.RefreshConfig() end)
+    box:SetScript("OnEditFocusLost", function(self) if self.dirty then Commit(self) end end)
+    box:SetScript("OnTextChanged", function(self, user) if user then self.dirty = true end end)
+    Tip(box, label, tip)
+    box.Refresh = function(self) if not self:HasFocus() then self:SetText(Get(path) or "") self.dirty = false end end
+    widgets[#widgets + 1] = box
+    return box
+end
+
+PAGES[#PAGES + 1] = { "Macros", function(p)
+    Heading(p, L, -6, "Macro sequence editor")
+    local seqBtn = PushButton(p, L, -26, 250, "", function(_, btn)
+        local m = ns.MacroDB()
+        local d = (btn == "RightButton") and -1 or 1
+        m.current = (m.current - 1 + d) % #m.list + 1
+        ns.RefreshConfig()
+    end, "Sequence", "Left-click: next sequence.  Right-click: previous.")
+    seqBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    widgets[#widgets + 1] = { Refresh = function()
+        local m = ns.MacroDB()
+        seqBtn:SetText(("Sequence %d/%d:  %s"):format(m.current, #m.list, m.list[m.current].name or "?"))
+    end }
+    PushButton(p, L + 258, -26, 70, "New", function() ns.NewSequence() ns.RefreshConfig() end,
+        "New sequence", "Start a new, empty sequence.")
+    PushButton(p, L + 334, -26, 70, "Delete", function() ns.DeleteSequence() ns.RefreshConfig() end,
+        "Delete sequence", "Delete this sequence from the editor (the WoW macro it saved is left alone).")
+    PushButton(p, L + 410, -26, 45, "Share", function()
+        ns.ShowCopyBox("Copy this macro sequence string (Ctrl+C):", ns.ExportString("M", ns.CurrentSequence()))
+    end, "Share", "Export this sequence as a string a friend can import (Profiles tab > Import, or the Import button here).")
+    PushButton(p, L + 461, -26, 50, "Import", function()
+        ns.ShowCopyBox("Paste a macro sequence string (Ctrl+V), then Import:", "", ns.ImportString)
+    end, "Import", "Paste a shared macro sequence string.")
+
+    local name = CreateFrame("EditBox", nil, p)
+    name:SetSize(150, 22)
+    name:SetPoint("TOPLEFT", L, -56)
+    name:SetAutoFocus(false)
+    name:SetMaxLetters(16)
+    name:SetFontObject("GameFontHighlightSmall")
+    name:SetTextInsets(6, 6, 0, 0)
+    Frame1px(name)
+    name:SetScript("OnTextChanged", function(self, user) if user then ns.CurrentSequence().name = self:GetText() end end)
+    name:SetScript("OnEnterPressed", function(self) self:ClearFocus() ns.RefreshConfig() end)
+    name:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    Tip(name, "Macro name", "Up to 16 letters. This is the name of the WoW macro it saves as.")
+    widgets[#widgets + 1] = { Refresh = function() if not name:HasFocus() then name:SetText(ns.CurrentSequence().name or "") end end }
+    PushButton(p, L + 158, -56, 100, "Save macro", function() ns.SaveSequenceMacro(ns.CurrentSequence()) end,
+        "Save macro", "Creates or updates a real WoW macro with this name (character-specific unless you untick that).")
+    PushButton(p, L + 264, -56, 90, "Pick up", function() ns.PickupSequenceMacro(ns.CurrentSequence()) end,
+        "Pick up", "Saves, then puts the macro on your cursor so you can drop it on any button.")
+    PushButton(p, L + 360, -56, 140, "Put on a button...", function() ns.AssignSequenceMacro(ns.CurrentSequence()) end,
+        "Put on a button", "Saves, then highlights every UglyUI button - click one to put the macro there.")
+
+    -- the sequence "action bar"
+    local slots = {}
+    local dragFrom
+    local function Seq() return ns.CurrentSequence() end
+    local function Drop(self)
+        local e = ns.CursorEntry()
+        if not e then return end
+        local s = Seq()
+        if dragFrom and dragFrom.seq == s and GetTime() - dragFrom.t < 15 then
+            table.remove(s.spells, dragFrom.i)
+        end
+        dragFrom = nil
+        table.insert(s.spells, math.min(self.i, #s.spells + 1), e)
+        while #s.spells > ns.MACRO_SLOTS do table.remove(s.spells) end
+        ClearCursor()
+        ns.RefreshConfig()
+    end
+    for i = 1, ns.MACRO_SLOTS do
+        local b = CreateFrame("Button", nil, p)
+        b.i = i
+        b:SetSize(36, 36)
+        b:SetPoint("TOPLEFT", L + (i - 1) * 41, -92)
+        Frame1px(b, 0.9)
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetPoint("TOPLEFT", 2, -2)
+        b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+        b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        b.num = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        b.num:SetPoint("TOPLEFT", 3, -2)
+        b.num:SetText(i)
+        local hl = Paint(b:CreateTexture(nil, "HIGHLIGHT"), "hl")
+        hl:SetAllPoints()
+        b:RegisterForClicks("AnyUp")
+        b:RegisterForDrag("LeftButton")
+        b:SetScript("OnReceiveDrag", Drop)
+        b:SetScript("OnClick", function(self, btn)
+            if GetCursorInfo() then Drop(self) return end
+            if btn == "RightButton" and Seq().spells[self.i] then
+                table.remove(Seq().spells, self.i)
+                ns.RefreshConfig()
+            end
+        end)
+        b:SetScript("OnDragStart", function(self)
+            local e = Seq().spells[self.i]
+            if e then dragFrom = { seq = Seq(), i = self.i, t = GetTime() } ns.PickupEntry(e) end
+        end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            local e = Seq().spells[self.i]
+            if e and e.kind == "item" then GameTooltip:SetItemByID(e.id)
+            elseif e then GameTooltip:SetSpellByID(e.id)
+            else GameTooltip:AddLine("Step " .. self.i, 1, 0.82, 0) GameTooltip:AddLine("Drag a spell or item here from your spellbook or bags.", 1, 1, 1, true) end
+            if e then GameTooltip:AddLine("Drag to move  -  Right-click to remove", 0.6, 0.8, 1) end
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        slots[i] = b
+    end
+    widgets[#widgets + 1] = { Refresh = function()
+        local s = Seq()
+        for i, b in ipairs(slots) do
+            local d = ns.EntryData(s.spells[i])
+            b.icon:SetTexture(d and d.icon or nil)
+            b.num:SetShown(not d)
+        end
+    end }
+    Note(p, L, -134, "Drag spells from your spellbook (or items from your bags) onto the slots in the order you want them cast. "
+        .. "Drop on a filled slot to insert before it.")
+
+    -- options
+    local C2, C3 = L + 170, L + 340
+    Checkbox(p, L, -160, "#showtooltip", "seq.showtooltip", "Button shows the icon and tooltip of the spell that's next in the sequence.")
+    Checkbox(p, L, -184, "/startattack", "seq.startattack", "Start auto attack on every press (melee/Enhancement).")
+    Checkbox(p, L, -208, "Target nearest enemy", "seq.targetNearest", "If you have no living enemy targeted, grab the nearest one first (/targetenemy).")
+    Checkbox(p, C2, -160, "/stopcasting first", "seq.stopcasting", "Cancels whatever you're casting so this press goes through immediately.")
+    Checkbox(p, C2, -184, "Use trinket 1", "seq.trinket1", "Adds /use 13 - fires your top trinket whenever it's ready.")
+    Checkbox(p, C2, -208, "Use trinket 2", "seq.trinket2", "Adds /use 14 - fires your bottom trinket whenever it's ready.")
+    Checkbox(p, C3, -160, "Specific spell ranks", "seq.ranks", "Write e.g. Lightning Bolt(Rank 4) instead of always using your highest rank. Uses more characters.")
+    Checkbox(p, C3, -184, "Character macro", "seq.perChar", "Save as a character-specific macro (off = shared by your whole account).")
+    Checkbox(p, C3, -208, "Shift resets", "seq.resetShift", "Holding Shift while pressing restarts the sequence from step 1.")
+    Choice(p, L, -238, 160, "Target", "seq.target", ns.MACRO_TARGETS,
+        "Who the sequence casts on. Target / Mouseover then target / Enemies only / Self / Focus then target.")
+    Checkbox(p, C2, -238, "Reset on new target", "seq.resetTarget", "Start over from step 1 when you change target.")
+    Checkbox(p, C3, -238, "Reset after combat", "seq.resetCombat", "Start over from step 1 when combat ends.")
+    Stepper(p, L, -266, "Reset after (sec)", "seq.resetSecs", 1, 0, 60, nil,
+        "Start over if you haven't pressed the button for this many seconds. 0 = off.")
+
+    -- plan
+    Heading(p, L, -300, "Sequence plan")
+    local count = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    count:SetPoint("TOPRIGHT", p, "TOPRIGHT", -14, -302)
+    local sf = CreateFrame("ScrollFrame", nil, p)
+    sf:SetPoint("TOPLEFT", L, -320)
+    sf:SetPoint("BOTTOMRIGHT", -12, 6)
+    Frame1px(sf, 0.6)
+    local child = CreateFrame("Frame", nil, sf)
+    child:SetSize(480, 10)
+    sf:SetScrollChild(child)
+    local text = child:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    text:SetPoint("TOPLEFT", 8, -6)
+    text:SetWidth(470)
+    text:SetJustifyH("LEFT")
+    text:SetSpacing(3)
+    sf:EnableMouseWheel(true)
+    sf:SetScript("OnMouseWheel", function(self, d)
+        local max = math.max(0, child:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - d * 30)))
+    end)
+    widgets[#widgets + 1] = { Refresh = function()
+        local plan, len, nwarn = ns.AnalyzeSequence(ns.CurrentSequence())
+        text:SetText(plan)
+        child:SetHeight(text:GetStringHeight() + 14)
+        local col = len > 255 and "|cffff5555" or (len > 220 and "|cffffcc00" or "|cff55ff55")
+        count:SetText(("%s%d|r / 255 characters   %s"):format(col, len,
+            nwarn > 0 and ("|cffff9999" .. nwarn .. " warning" .. (nwarn > 1 and "s" or "") .. "|r") or "|cff55ff55no warnings|r"))
+    end }
+end }
+
+-- small cycle button: shows just the value (no "label:"), names from a display map
+local function MiniChoice(parent, x, y, w, path, choices, names, tipTitle, tip)
+    local b = PushButton(parent, x, y, w, "", function(_, mouse)
+        local cur, idx = Get(path), 1
+        for i, c in ipairs(choices) do if c == cur then idx = i end end
+        local dir = (mouse == "RightButton") and -1 or 1
+        Set(path, choices[(idx - 1 + dir) % #choices + 1])
+        ns.SafeApply()
+    end)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b.Refresh = function(self) local v = Get(path) self:SetText(names[v] or Pretty(v)) end
+    Tip(b, tipTitle, (tip and (tip .. "\n\n") or "") .. "Left-click: next   Right-click: previous")
+    widgets[#widgets + 1] = b
+    return b
+end
+
+local CLICK_INPUTS = { "left", "right", "middle", "button4", "button5", "wheelup", "wheeldown", "key" }
+local CLICK_INPUT_NAMES = { left = "Left click", right = "Right click", middle = "Middle click", button4 = "Button 4",
+    button5 = "Button 5", wheelup = "Wheel up", wheeldown = "Wheel down", key = "Key (hover)" }
+local CLICK_MODS = { "none", "shift", "ctrl", "alt" }
+local CLICK_MOD_NAMES = { none = "-", shift = "Shift", ctrl = "Ctrl", alt = "Alt" }
+local CLICK_ACTIONS = { "none", "target", "menu", "spell", "macro" }
+local CLICK_ACTION_NAMES = { none = "Nothing", target = "Target", menu = "Unit menu", spell = "Cast spell", macro = "Macro" }
+
+PAGES[#PAGES + 1] = { "Click Casting", function(p)
+    Heading(p, L, -6, "Click casting on unit frames")
+    Note(p, L, -24, "Choose what each click does on UglyUI's player, target and party frames - heal someone without "
+        .. "targeting them first. 'Key (hover)', Wheel up and Wheel down work while your mouse is over a frame: type the key "
+        .. "(like 1, Q or F) in the small box. Everything works in combat. Changes apply out of combat.")
+    local y0 = -74
+    local cols = { L, L + 104, L + 164, L + 214, L + 306, L + 336 }
+    for i, h in ipairs({ "Input", "Mod", "Key", "Action", "Tgt", "Spell / macro" }) do
+        local t = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        t:SetPoint("TOPLEFT", cols[i] + 2, y0)
+        t:SetText(h)
+    end
+    for i = 1, (ns.CLICK_ROWS or 10) do
+        local y = y0 - 16 - (i - 1) * 26
+        local base = "frames.clicks." .. i .. "."
+        MiniChoice(p, cols[1], y, 100, base .. "input", CLICK_INPUTS, CLICK_INPUT_NAMES, "Input",
+            "Which mouse button or key. Wheel and Key only fire while your mouse is over a frame.")
+        MiniChoice(p, cols[2], y, 56, base .. "mod", CLICK_MODS, CLICK_MOD_NAMES, "Modifier",
+            "Hold Shift, Ctrl or Alt with it. '-' = no modifier.")
+        local kb = TextBox(p, cols[3], y, 46, base .. "key", "Key",
+            "For 'Key (hover)': the key to press while hovering a frame, e.g. 1, Q, F or NUMPAD1. Leave empty otherwise.")
+        kb:SetMaxLetters(16)
+        MiniChoice(p, cols[4], y, 88, base .. "action", CLICK_ACTIONS, CLICK_ACTION_NAMES, "Action",
+            "Target = target that unit. Unit menu = the right-click menu. Cast spell = cast on that unit. "
+            .. "Macro = run a macro on it.")
+        Checkbox(p, cols[5], y, "", base .. "tgt",
+            "Also target that unit when you click (or press the key). Untick to cast on them without changing your target.")
+        TextBox(p, cols[6], y, 184, base .. "value", "Spell or macro",
+            "Cast spell: the spell name (highest rank is used, or e.g. Healing Wave(Rank 3)).\n"
+            .. "Macro: the name of one of your macros, or macro text starting with / - write @unit for the frame's unit, "
+            .. "e.g. /cast [@unit] Healing Wave. Use \\n for a new line. Press Enter to apply.")
+    end
+    local by = y0 - 16 - (ns.CLICK_ROWS or 10) * 26 - 8
+    PushButton(p, L, by, 160, "Target + menu (default)", function() if ns.ApplyClickPreset then ns.ApplyClickPreset("basic") end end,
+        "Default", "Left click targets, right click opens the unit menu. Replaces all rows.")
+    PushButton(p, L + 168, by, 160, "Shaman healer setup", function() if ns.ApplyClickPreset then ns.ApplyClickPreset("shaman") end end,
+        "Shaman healer setup", "Left: Healing Wave. Shift-left: Lesser Healing Wave. Ctrl-left: Chain Heal. Alt-left: target. "
+        .. "Right: unit menu. Middle: Cure Poison. Shift-middle: Cure Disease. Spells you haven't learned yet just do nothing. "
+        .. "Replaces all rows.")
+    Note(p, L, by - 32, "Tip: your own [@mouseover] macros also work on these frames - hover a frame and press the macro's key.")
+end }
+
+PAGES[#PAGES + 1] = { "Bags", function(p)
+    Heading(p, L, -6, "Bags")
+    Note(p, L, -24, "All your bags in one window, opened with your normal bag key. Your bag slots sit across the top: "
+        .. "drag a new bag onto one to equip it, hover one to light up its slots. Hover your gold to see every character's.")
+    Checkbox(p, L, -62, "UglyUI bags", "bags.enabled", "Off = Blizzard's bags come back (after a /reload).")
+    Checkbox(p, L, -86, "Show bag slots", "bags.showSlots", "The row of bag slots at the top (also the 'Bags' button on the window).")
+    Stepper(p, L, -116, "Columns", "bags.columns", 1, 6, 24, nil, "How many slots wide the window is.")
+    Stepper(p, L, -142, "Scale", "bags.scale", 0.05, 0.6, 1.6, "%.2f", "Size of the bag window.")
+    Checkbox(p, R, -300, "Mark quest items", "bags.questIcons",
+        "A yellow ! on items that start a quest, and a gold ? with a gold glow on quest items.")
+    Heading(p, L, -176, "Almost-full warning")
+    Checkbox(p, L, -196, "Warn when bags are almost full", "bags.warn",
+        "A small warning in the lower right. Click it to open your bags, Shift+drag to move it.")
+    Stepper(p, L, -226, "Warn at free slots", "bags.warnAt", 1, 0, 20, nil, "Show the warning when this many slots (or fewer) are left.")
+    PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
+    Note(p, R, -94, "Also: |cffffd200/ubags|r\n\nSearch dims everything that doesn't match. Sort uses the game's own sorting.\n\n"
+        .. "Special bags (ammo, herb, soul bags...) don't count toward the almost-full warning.\n\n"
+        .. "The bank still uses Blizzard's window for now.")
+end }
+
+PAGES[#PAGES + 1] = { "Treasurer", function(p)
+    Heading(p, L, -6, "Treasurer")
+    Note(p, L, -24, "Open the auction house and a Treasurer panel shows up next to it: scan your bags, see what each item "
+        .. "is worth at auction vs a vendor, and post the good stuff with one click per auction.")
+    Checkbox(p, L, -62, "Treasurer", "treasurer.enabled", "Turn the whole thing on or off.")
+    Checkbox(p, L, -86, "Sell gray junk at vendors", "treasurer.sellJunk", "Every gray item in your bags is sold when you open a vendor.")
+    Checkbox(p, L, -110, "Auction price in tooltips", "treasurer.tooltip", "Adds the last scanned auction price (and how old it is) to item tooltips.")
+    Checkbox(p, R, -300, "Post through Blizzard's Sell tab", "treasurer.sellTab",
+        "New auction house: 'Load next' puts the item in Blizzard's Sell tab with your price filled in, and you press its Post button. "
+        .. "Off = UglyUI posts directly (on Forever that stops working after the first post).")
+    Stepper(p, L, -140, "Undercut by (copper)", "treasurer.undercut", 1, 0, 100, nil,
+        "How far under the cheapest listing your auctions go, per item.")
+    Stepper(p, R, -330, "Seconds between posts", "treasurer.postGap", 0.5, 0.5, 60, "%.1f",
+        "The auction house locks you out for a long while if you post (or search) too fast. Raise this if you still hit it.")
+    Stepper(p, L, -166, "Auction if it beats vendor by %", "treasurer.minGain", 5, 0, 200, nil,
+        "Only call something 'AUCTION' when it makes at least this much more than vendoring it (after the auction house's 5% cut).")
+    Checkbox(p, L, -192, "Try items nobody's selling", "treasurer.tryEmpty",
+        "Post items with no listings above vendor price. If one comes back unsold it tries cheaper next time (3x, 2x, 1.5x vendor), "
+        .. "and after 3 misses it says vendor it. When one sells, that price is remembered.")
+    Stepper(p, L, -218, "First try at x vendor", "treasurer.tryMult", 0.5, 1.5, 10, "%.1f", "Starting price for items nobody's selling.")
+    Heading(p, L, -252, "Bank alt (mailbox)")
+    Checkbox(p, L, -272, "Also mail trade goods my recipes don't use", "treasurer.sendTrade",
+        "Besides what's worth auctioning, the mailbox button also sends cloth, herbs, ore and other trade goods none of your recipes need.")
+    PushButton(p, L, -302, 206, "Pick a different bank alt", function()
+        local t = ns.GetDB().treasurer
+        if t and t.bankAlt then t.bankAlt[GetRealmName and GetRealmName() or ""] = nil end
+        ns.P("next time you open a mailbox, pick your bank alt from the list.")
+    end, "Bank alt", "Forget the bank alt for this realm; the mailbox will ask again.")
+    Heading(p, L, -336, "Auction house window")
+    Choice(p, L, -356, 206, "Treasurer shows as", "treasurer.dock", { "tab", "side" },
+        "Tab = a Treasurer tab inside the auction house window, next to Buy / Sell / Auctions. Side = a panel beside the window.")
+    Checkbox(p, L, -384, "Open on the Treasurer tab", "treasurer.openTab", "The auction house opens straight to the Treasurer tab (click Buy for Blizzard's view).")
+    Checkbox(p, L, -432, "Auto repair at vendors", "treasurer.autoRepair",
+        "Repairs all your gear whenever you open a vendor that can repair, and says what it cost in chat.")
+    Checkbox(p, L, -408, "Theme the auction house", "treasurer.skinAH",
+        "Dark backdrop, borders in your color and clean tabs on the auction house window. Turning it off fully needs a /reload.")
+    Note(p, R, -62, "How to use it:\n1. Open the auction house.\n2. Click |cffffd200Scan my bags|r (one search per item - a minute or less).\n"
+        .. "3. Click |cffffd200Post next|r once per auction, or click any green AUCTION row.\n4. Vendor whatever's marked vendor.\n\n"
+        .. "Prices are shared by all your characters and the crafting helper uses them for your materials. "
+        .. "They count as old after a week - scan again every day or two.\n\nAlso: |cffffd200/uah|r reopens the panel at the auction house.")
+end }
+
+PAGES[#PAGES + 1] = { "Talents", function(p)
+    Heading(p, L, -6, "Talents")
+    Checkbox(p, L, -24, "UglyUI talents", "talents.enabled", "All three trees in one themed window, with a planner and a suggested next point.")
+    Checkbox(p, L, -48, "Open instead of Blizzard's", "talents.replace", "Your talent key (N) opens this window. Off = Blizzard's window, with the suggested point glowing on it.")
+    Checkbox(p, L, -72, "Suggest my next point", "talents.suggest", "The next point of your build glows and says NEXT.")
+    Checkbox(p, L, -96, "Remind me to spend points", "talents.remind", "A chat line (with the suggestion) when you level up with points to spend.")
+    Checkbox(p, L, -120, "Click twice to learn", "talents.confirm", "Talents cost gold to unlearn, so the first click only arms it.")
+    PushButton(p, L, -152, 206, "Open talents", function() if ns.ToggleTalents then ns.ToggleTalents(true) end end,
+        "Open", "Opens the talent window. Also: N, or /ugly talents.")
+    Note(p, R, -24, "|cffffd200Planner|r: switch it on in the window, then left-click talents to plan points and right-click to take them back - "
+        .. "nothing is spent. 'Learn plan' spends your free points on the plan in order.\n\n"
+        .. "|cffffd200Builds|r: click the Build button to pick one (Shaman: Enhancement / Elemental / Restoration leveling, Rogue: Combat swords). "
+        .. "'Save plan as my build' makes your own plan the one the suggestions follow.\n\n"
+        .. "The built-in builds are popular leveling paths, not the only right answer - plan your own any time.")
+end }
+
+PAGES[#PAGES + 1] = { "Gear", function(p)
+    -- notes on the left stop at the stat weights column instead of running under it
+    local function NoteL(...) local t = Note(...) t:SetPoint("RIGHT", p, "LEFT", R - 14, 0) return t end
+    local class = ns.GEAR_CLASS or select(2, UnitClass("player"))
+    local base = "gear.byClass." .. class
+    Heading(p, L, -6, "Gear & upgrades")
+    NoteL(p, L, -24, "Scores every piece of gear with the stat weights below and compares it to what you wear: "
+        .. "green arrow = upgrade, red = downgrade, yellow = upgrade once you're high enough level.")
+    Checkbox(p, L, -74, "Gear scoring", "gear.enabled", "Turn the whole thing on or off.")
+    Checkbox(p, L, -98, "Arrows on bag items", "gear.arrows", "Green / red / yellow arrow in the corner of gear in your bags.")
+    Checkbox(p, L, -122, "Upgrade line in tooltips", "gear.tooltip", "Adds '+12% upgrade for Enhancement' (and the scores) to item tooltips.")
+    Checkbox(p, L, -146, "Pick out the best quest reward", "gear.quest",
+        "When you turn in a quest with a choice of rewards, marks the biggest upgrade - or the one that sells for most if none are.")
+    Stepper(p, L, -176, "Ignore changes under %", "gear.minPct", 1, 0, 20, nil, "Smaller differences than this count as 'about the same'.")
+    Choice(p, L, -208, 206, "Spec", base .. ".spec", ns.GEAR_SPECS or { "Default" },
+        "Which weights to use. Picking a spec loads its starting weights (your edits below are for the current spec).")
+    PushButton(p, L, -238, 206, "Reset weights to the preset", function() if ns.GearResetWeights then ns.GearResetWeights() end end,
+        "Reset", "Put this spec's weights back to UglyUI's starting values.")
+    NoteL(p, L, -270, "Weights are 'how much is one point worth'. Crit and hit are per 1%. Weapon DPS only counts on weapons. "
+        .. "Set a stat to 0 to ignore it.")
+    local y = -6
+    Heading(p, R, y, "Stat weights")
+    y = y - 22
+    for _, s in ipairs(ns.GEAR_STATS or {}) do
+        local maxV = (s[1] == "CRIT" or s[1] == "HIT") and 30 or (s[1] == "DPS" and 20 or 5)
+        local step = (s[1] == "CRIT" or s[1] == "HIT" or s[1] == "DPS") and 0.5 or 0.05
+        Stepper(p, R, y, s[2], base .. ".w." .. s[1], step, 0, maxV, "%.2f", "Worth of one point of " .. s[2]:lower() .. ".")
+        y = y - 26
+    end
+    Heading(p, L, -326, "Gear check")
+    Checkbox(p, L, -348, "GS and UglyScore on players", "gear.scoreTip",
+        "Adds a player's GS and UglyScore to their tooltip. Inspects them by itself out of combat.")
+    Checkbox(p, L, -372, "Gear check next to the inspect window", "gear.scoreInspect",
+        "When you inspect someone: the dungeons and raids around their level, with the GS needed on the left and the UglyScore needed on the right.")
+    NoteL(p, L, -402, "UglyScore is UglyUI's own: it works out the player's spec and scores how well their gear suits it. "
+        .. "/ucheck shows the gear check for your target, or yourself.")
+end }
+
+PAGES[#PAGES + 1] = { "Crafting", function(p)
+    Heading(p, L, -6, "Ugly crafting")
+    Note(p, L, -24, "Open any profession (Cooking and First Aid too) and a helper pops up next to it: it plans the cheapest "
+        .. "way to level from what's in your bags, using the real skill-up odds, and gives you a Craft button. "
+        .. "'Cost' is what you use up, minus what the result sells back for, per skill point.")
+    Checkbox(p, L, -76, "Crafting helper", "craft.enabled", "Turn the whole helper on or off.")
+    Checkbox(p, L, -100, "Side panel: open with every profession", "craft.autoShow",
+        "Only when it shows as a side panel (below). As a tab, use 'Open on the Ugly crafting tab' instead.")
+    Checkbox(p, L, -124, "Only orange and yellow", "craft.skipGreen", "Never suggest green recipes (they only sometimes give a point).")
+    Checkbox(p, L, -148, "Count what crafts sell for", "craft.countSell",
+        "Take off what the thing you make sells to a vendor for. Turn off if you keep what you make instead of vendoring it.")
+    Checkbox(p, L, -172, "Vendor shopping tips", "craft.buyHelp",
+        "Say when buying cheap vendor reagents (thread, salt, spices...) would let you level cheaper, and buy them with one click at a vendor that sells them.")
+    Checkbox(p, L, -196, "Count my bank too", "craft.includeBank",
+        "Also count what's in your bank when working out what you can make. You still need it in your bags to craft.")
+    Checkbox(p, L, -220, "Leftovers panel at vendors", "craft.leftovers",
+        "Next to the vendor window: a button that puts your armor kits on unenchanted gear (one per click), and one "
+        .. "that sells the gear and kits you crafted for skill points. Never sells materials, food, bandages, potions, "
+        .. "possible upgrades, or anything you /ucraft keep.")
+    Stepper(p, L, -250, "Most per 'Craft all'", "craft.maxBatch", 5, 5, 100, nil,
+        "The most 'Craft all' makes in one go. It also stops early when another recipe becomes the better choice.")
+    Stepper(p, L, -276, "Options listed", "craft.listSize", 1, 2, 12, nil, "How many other options the helper lists.")
+    Stepper(p, L, -302, "Scale", "craft.scale", 0.05, 0.6, 1.6, "%.2f", "Size of the helper window.")
+    Heading(p, L, -338, "Profession window")
+    Choice(p, L, -358, 206, "Helper shows as", "craft.dock", { "tab", "side" },
+        "Tab = an 'Ugly crafting' tab on the profession window, above its profession tabs. Side = a separate panel beside the window.")
+    Checkbox(p, L, -386, "Open on the Ugly crafting tab", "craft.openTab", "Profession windows open straight to the helper (click the recipes tab for Blizzard's list).")
+    Checkbox(p, L, -410, "Theme the profession window", "craft.skin",
+        "Dark backdrop and borders in your color on the profession window. Turning it off fully needs a /reload.")
+    PushButton(p, R, -76, 206, "Open the helper", function() if ns.ShowCraftHelper then ns.ShowCraftHelper(true) end end,
+        "Open", "Shows the helper. Open a profession first so it has something to look at.")
+    Note(p, R, -108, "Ways to open it:\n- the UglyUI crest next to each profession in your professions book\n"
+        .. "- the 'Ugly crafting' tab on the right of the profession window\n- |cffffd200/ucraft|r or |cffffd200/ugly craft|r\n\n"
+        .. "Click any recipe in its list to craft that one instead.\n\n"
+        .. "Odds marked 'estimate' are for recipes it doesn't know the skill numbers of yet - it learns them as you level. "
+        .. "Vendor prices are learned whenever you open a vendor.")
+end }
+
+-- Helpers: a General tab plus one tab per spec of your class. The Helpers module says what goes on each
+-- tab (ns.HelperPage); this lays it out in two columns.
+local function HelperItems(p, items)
+    local y = { L = -6, R = -6 }
+    local function Small(x, yy, text)
+        local t = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        t:SetPoint("TOPLEFT", x, yy)
+        t:SetWidth(236)
+        t:SetJustifyH("LEFT")
+        t:SetText(text or "")
+        return t
+    end
+    for _, it in ipairs(items) do
+        local col = it.col == "R" and "R" or "L"
+        local x = col == "R" and R or L
+        local k = it[1]
+        if k == "head" then
+            if y[col] ~= -6 then y[col] = y[col] - 10 end
+            Heading(p, x, y[col], it[2])
+            y[col] = y[col] - 22
+        elseif k == "check" then
+            Checkbox(p, x, y[col], it[2], it[3], it[4])
+            y[col] = y[col] - 24
+        elseif k == "step" then
+            Stepper(p, x, y[col], it[2], it[3], it[4], it[5], it[6], it[7], it[8])
+            y[col] = y[col] - 28
+        elseif k == "choice" then
+            Choice(p, x, y[col], 206, it[2], it[3], it[4], it[5])
+            y[col] = y[col] - 28
+        elseif k == "text" then
+            Small(x, y[col] - 2, it[2])
+            TextBox(p, x, y[col] - 16, 236, it[3], it[2], it[4])
+            y[col] = y[col] - 46
+        elseif k == "note" then
+            Small(x, y[col] - 2, it[2])
+            y[col] = y[col] - (it[3] or 28)
+        elseif k == "dyn" then
+            Dynamic(Small(x, y[col] - 2), it[2])
+            y[col] = y[col] - 20
+        end
+    end
+end
+
+PAGES[#PAGES + 1] = { "Helpers", function(p)
+    if not (ns.HelperTabs and ns.HelperPage) then
+        Heading(p, L, -6, "Helpers")
+        Note(p, L, -26, "Switch the Helpers module on (Modules tab) to set up its timers, trackers and reminders.")
+        return
+    end
+    local names, frames, btns = ns.HelperTabs(), {}, {}
+    local function Select(i)
+        for j, f in ipairs(frames) do f:SetShown(j == i) end
+        for j, b in ipairs(btns) do
+            b.bar:SetShown(j == i)
+            local on = j == i
+            b:GetFontString():SetTextColor(on and 1 or 0.7, on and 1 or 0.7, on and 1 or 0.75)
+        end
+    end
+    local w = math.min(120, math.floor((500 - (#names - 1) * 4) / #names))
+    for i, name in ipairs(names) do
+        local b = PushButton(p, L + (i - 1) * (w + 4), -2, w, name, function() Select(i) end,
+            name, i == 1 and "Helpers every character gets, and which spec's helpers run." or ("Helpers for " .. name .. "."))
+        b.bar = Paint(b:CreateTexture(nil, "OVERLAY"), "edge")
+        b.bar:SetHeight(2)
+        b.bar:SetPoint("BOTTOMLEFT", 1, 1)
+        b.bar:SetPoint("BOTTOMRIGHT", -1, 1)
+        btns[i] = b
+        local f = CreateFrame("Frame", nil, p)
+        f:SetPoint("TOPLEFT", 0, -34)
+        f:SetPoint("BOTTOMRIGHT")
+        frames[i] = f
+        local ok, items = pcall(ns.HelperPage, name)
+        if ok and type(items) == "table" then HelperItems(f, items) end
+    end
+    local cur = ns.HelperActiveSpec and ns.HelperActiveSpec()
+    local pick = 1
+    for i, n in ipairs(names) do if n == cur then pick = i end end
+    Select(pick)
+end }
+
+
+PAGES[#PAGES + 1] = { "Damage Meter", function(p)
+    Heading(p, L, -6, "Damage meter")
+    Note(p, L, -24, "Damage, healing and more for you and your group, from the game's own fight totals. "
+        .. "Drag its header to move it. /umeter shows or hides it, /umeter reset clears it.")
+    Checkbox(p, L, -62, "Meter window", "meter.shown", "Show or hide the meter window (same as /umeter).")
+    Checkbox(p, L, -86, "Mini meters under unit frames", "meter.mini",
+        "A small bar under your frame and each party frame with just that person's number (what the meter is showing). "
+        .. "Needs UglyUI's unit frames. Party frames get spaced out to fit.")
+    Checkbox(p, L, -110, "Window only in fights and groups", "meter.hideOOC", "Hide the window while you're solo and out of combat.")
+    Checkbox(p, L, -134, "Per second next to totals", "meter.perSecond", "DPS / HPS next to the damage and healing totals.")
+    Choice(p, L, -164, 206, "Showing", "meter.mode", ns.METER_MODES or { "damage" }, "What the meter (and the mini meters) show. Also: click the left button on the meter.")
+    Choice(p, L, -192, 206, "Fight", "meter.session", ns.METER_SESSIONS or { "current", "overall" },
+        "Current fight or everything since the last reset. Earlier fights: click the fight button on the meter.")
+    Heading(p, R, -6, "Size")
+    Stepper(p, R, -24, "Rows", "meter.rows", 1, 3, 25, nil, "How many people it lists.")
+    Stepper(p, R, -50, "Width", "meter.width", 10, 160, 500, nil, "Width of the meter.")
+    Stepper(p, R, -76, "Row height", "meter.rowHeight", 1, 12, 32, nil, "Height of each bar.")
+    Stepper(p, R, -102, "Scale", "meter.scale", 0.05, 0.5, 2, "%.2f", "Size of the whole meter.")
+    Stepper(p, R, -128, "Background", "meter.alpha", 0.05, 0, 1, "%.2f", "How solid the background is.")
+    Note(p, R, -162, "In dungeons the game sometimes hands over numbers as 'secret' values: they still show, "
+        .. "but can't be shortened (so you may see full numbers there).")
+end }
+
+
+PAGES[#PAGES + 1] = { "Fanfare", function(p)
+    Heading(p, L, -6, "Victory & level-up")
+    Checkbox(p, L, -24, "Battle summary", "fun.summary.enabled",
+        "A JRPG-style victory window at the side of the screen after each fight: time, damage, kills, EXP, gold, loot, best combo, score and rank. Fades on its own.")
+    Choice(p, L, -50, 206, "Summary side", "fun.summary.side", ns.SUMMARY_SIDES, "Which side of the screen the summary slides in on.")
+    Stepper(p, L, -78, "Show for (sec)", "fun.summary.secs", 1, 3, 60, nil, "How long before it fades (mouse over it to keep it).")
+    Stepper(p, L, -104, "Min fight (sec)", "fun.summary.minFight", 1, 0, 60, nil, "Skip the summary for fights shorter than this (unless you killed something).")
+    -- only does something with the battle summary on and the Game Over screen off: dimmed otherwise
+    local defeat = Checkbox(p, L, -130, "Show defeat screens", "fun.summary.showDefeat",
+        "Also show a battle summary when you die. Only used when Battle summary is on and the Game Over screen "
+        .. "(right) is off - Game Over replaces it and shows that fight on its own card.")
+    local defeatRefresh = defeat.Refresh
+    defeat.Refresh = function(self)
+        defeatRefresh(self)
+        local used = Get("fun.summary.enabled") and not Get("fun.gameover.enabled")
+        self:SetAlpha(used and 1 or 0.4)
+    end
+    Checkbox(p, L, -154, "Level-up toast", "fun.levelup.enabled", "A JRPG-style window with your new level and stat gains.")
+    Choice(p, L, -182, 206, "Window style", "fun.windowStyle", ns.WINDOW_STYLES, "Ugly = stage-clear card with your theme's edge art, rank badge and counting stat tiles.  Theme = plain window in your colors.  JRPG = classic blue RPG window.")
+
+    Heading(p, L, -218, "Score & combos")
+    Checkbox(p, L, -236, "Score & combos", "fun.score.enabled",
+        "Just for fun: every cast, hit, crit and kill scores points, chained actions build a combo multiplier, and your best session score is saved per character.")
+    Checkbox(p, L, -260, "Arcade score display", "fun.score.hud", "SCORE / COMBO / HI-SCORE readout at the top of the screen (unlock to move it).")
+    Stepper(p, L, -288, "Combo window (sec)", "fun.score.comboWindow", 0.5, 1, 10, "%.1f", "How long you can pause between actions before the combo drops.")
+    PushButton(p, L, -316, 206, "Reset session score", function() ns.ResetSessionScore() end,
+        "Reset", "Start this session's score over (your saved high score stays).")
+
+    Heading(p, R, -6, "Crits")
+    Checkbox(p, R, -24, "Crit banner", "fun.crit.banner", "Big 'SHOCKING!' / 'WALLOP!' style text when you land a critical hit.")
+    Checkbox(p, R, -48, "Crit sound", "fun.crit.sound", "Chiptune stinger on crits.")
+    Note(p, R, -84, "Sounds and the announcer voice are on the Sound & Voice tab.")
+
+    Heading(p, R, -120, "Game over")
+    Checkbox(p, R, -138, "Game Over screen", "fun.gameover.enabled",
+        "When you die: an arcade GAME OVER screen with your score, then CONTINUE (take a rez, use Reincarnation / soulstone, or release) or QUIT (exit the game). Also shows CONTINUE? when you reach your body as a ghost. Replaces the defeat summary.")
+    Heading(p, R, -200, "Level-up window")
+    Stepper(p, R, -218, "Stays for (sec)", "fun.levelup.secs", 5, 5, 120, nil,
+        "How long the level-up window stays. It waits while you're in a fight, and hovering it keeps it up. /ugly levelup brings the last one back.")
+    PushButton(p, R, -164, 206, "Preview game over", function() ns.GameOverTest() end, "Preview", "Show the Game Over screen now (buttons just close it).")
+    Note(p, L, -390, "/ugly fanfare shows a sample crit and victory screen.")
+end }
+
+PAGES[#PAGES + 1] = { "Sound & Voice", function(p)
+    Heading(p, L, -6, "Sounds")
+    Checkbox(p, L, -24, "Sound pack", "fun.sounds.enabled", "UglyUI's own retro sounds. Pick which events below.")
+    Checkbox(p, L, -48, "Procs", "fun.sounds.procs", "When a tracked proc lights up.")
+    Checkbox(p, L + 110, -48, "Warnings", "fun.sounds.warnings", "The ping when your imbue / poison is missing or running low. Off by default.")
+    Checkbox(p, L, -72, "Combos", "fun.sounds.combos", "Combo milestones and new high score.")
+    Checkbox(p, L + 110, -72, "Victory", "fun.sounds.victory", "End-of-fight jingle.")
+    Checkbox(p, L, -96, "Level up", "fun.sounds.levelup", "Level-up fanfare.")
+    Checkbox(p, L + 110, -96, "Clicks", "fun.sounds.clicks", "A tiny blip on every UglyUI button press (busy!).")
+
+    Heading(p, L, -132, "Announcer voice")
+    Checkbox(p, L, -150, "Announcer", "fun.voice.enabled",
+        "Arcade announcer lines (CRITICAL!, SUPER COMBO!, VICTORY!, LEVEL UP!) spoken with WoW's built-in text-to-speech voice.")
+    Checkbox(p, L, -174, "Crits", "fun.voice.crits", "Call out crits.")
+    Checkbox(p, L + 110, -174, "Combos", "fun.voice.combos", "Call out combo milestones.")
+    Checkbox(p, L, -198, "Victory", "fun.voice.victory", "Victory / Perfect!")
+    Checkbox(p, L + 110, -198, "Level up", "fun.voice.levelup", "Level up!")
+    Stepper(p, L, -226, "Volume", "fun.voice.volume", 10, 0, 100, nil, "Announcer volume.")
+    Stepper(p, L, -252, "Speed", "fun.voice.rate", 1, -10, 10, nil, "Speaking speed (0 = normal, higher = faster).")
+    Stepper(p, L, -278, "Voice", "fun.voice.voice", 1, 1, 10, nil, "Which of your system's text-to-speech voices to use.")
+    PushButton(p, L, -308, 206, "Test announcer", function() ns.Say("Super combo!") end, "Test", "Speak a sample line.")
+    Note(p, R, -24, "Sounds play for UglyUI events only: procs and imbue warnings from the class helpers, combos, victories "
+        .. "and level-ups from the Fanfare module, and button clicks. Hazard alarms and whispers have their own sound switches "
+        .. "on their tabs.\n\nThe announcer uses WoW's built-in text-to-speech voices from your computer.")
+end }
+
+
+
+PAGES[#PAGES + 1] = { "Modules", function(p)
+    Heading(p, L, -6, "Optional modules")
+    Note(p, L, -24, "UglyUI is a light core (bars, themes, profiles, settings) plus these optional modules. A module that's off "
+        .. "doesn't load at all - no code, no frames, no events. Turning one on loads it right away; turning one off finishes "
+        .. "after a /reload. Hover a module for what it does.")
+    local cols = { L, R }
+    local y = { -66, -66 }
+    local byCat = {}
+    for _, m in ipairs(ns.MODULE_LIST) do
+        local c = m.cat or "look"
+        byCat[c] = byCat[c] or {}
+        table.insert(byCat[c], m)
+    end
+    -- fill the shorter column with each category
+    for _, cat in ipairs(ns.MODULE_CATS or {}) do
+        local list = byCat[cat.key]
+        if list then
+            local ci = (y[1] >= y[2]) and 1 or 2
+            local x = cols[ci]
+            Heading(p, x, y[ci], cat.name)
+            y[ci] = y[ci] - 20
+            for _, m in ipairs(list) do
+                local yy = y[ci]
+                local ic = p:CreateTexture(nil, "ARTWORK")
+                ic:SetTexture(m.icon)
+                ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                ic:SetSize(18, 18)
+                ic:SetPoint("TOPLEFT", x, yy - 2)
+                local cb = Checkbox(p, x + 22, yy, m.name, "modules." .. m.key,
+                    m.desc .. "\n\nLoads the " .. m.addon .. " folder. Off = not loaded at all.")
+                cb:SetScript("OnClick", function(self)
+                    ns.SetModule(m.key, self:GetChecked() and true or false)
+                    ns.RefreshConfig()
+                end)
+                local st = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                st:SetPoint("TOPLEFT", x + 182, yy - 5)
+                st:SetJustifyH("LEFT")
+                Dynamic(st, function()
+                    local on, loaded = ns.ModuleOn(m.key), ns.ModuleLoaded(m.key)
+                    if on and loaded then return "|cff55ff55on|r"
+                    elseif on then return "|cffff5555failed|r"
+                    elseif loaded then return "|cffffcc00reload|r" end
+                    return "|cff777777off|r"
+                end)
+                y[ci] = y[ci] - 24
+            end
+            y[ci] = y[ci] - 10
+        end
+    end
+    local by = math.min(y[1], y[2]) - 4
+    PushButton(p, L, by, 150, "Everything on", function()
+        for _, m in ipairs(ns.MODULE_LIST) do if not ns.ModuleOn(m.key) then ns.SetModule(m.key, true) end end
+        ns.RefreshConfig()
+    end, "Everything on", "Load every module.")
+    PushButton(p, L + 160, by, 150, "Lightweight", function()
+        local keep = { drawer = true, hazards = true, arrow = true, chat = true, panic = true }
+        for _, m in ipairs(ns.MODULE_LIST) do
+            if ns.ModuleOn(m.key) ~= (keep[m.key] or false) then ns.SetModule(m.key, keep[m.key] or false) end
+        end
+        ns.RefreshConfig()
+    end, "Lightweight", "Just the core plus the handy everyday modules: PANIC bar, minimap drawer, hazard alarms, waypoint arrow and whisper windows.")
+    local rl = PushButton(p, L + 320, by, 170, "Reload UI", function() ReloadUI() end, "Reload UI",
+        "Reloads the interface so modules you turned off are fully unloaded.")
+    rl.Refresh = function(self) self:SetText(ns.needReload and "|cffffcc00Reload to finish|r" or "Reload UI") end
+    widgets[#widgets + 1] = rl
+end }
+
+PAGES[#PAGES + 1] = { "PANIC Bar", function(p)
+    Heading(p, L, -6, "PANIC bar")
+    Checkbox(p, L, -24, "PANIC button", "panic.enabled",
+        "The PANIC button in the corner. Click it (works in combat) to open or close your emergency bar.")
+    Stepper(p, L, -54, "Buttons", "panic.count", 1, 1, 12, nil, "How many buttons the bar has.")
+    Stepper(p, L, -80, "Button size", "panic.size", 2, 24, 64, nil, "Size of the bar's buttons.")
+    Stepper(p, L, -106, "Scale", "panic.scale", 0.05, 0.5, 2.5, "%.2f", "Size of the PANIC button and bar.")
+    Choice(p, L, -134, 206, "Opens to the", "panic.direction", ns.PANIC_DIRECTIONS or { "right", "up", "left" },
+        "Which way the bar slides out from the PANIC button.")
+    Checkbox(p, L, -162, "Open on mouse-over", "panic.hoverOpen", "Also open the bar when your mouse touches the PANIC button (it closes when you move away). "
+        .. "Click the button to keep it open; click again to close it.")
+    Action(p, L, -190, 206, function()
+        local k = Get("panic.key")
+        return "Keybind: " .. ((k and k ~= "") and k or "none")
+    end, function()
+        if ns.EnterBindMode then ns.EnterBindMode({ kind = "panic" }) end
+    end, "PANIC keybind", "Click, then press a key to open/close the PANIC bar with it.")
+    PushButton(p, L + 212, -190, 40, "Clear", function() ns.Sub("panic").key = "" ns.SafeApply() end,
+        "Clear keybind", "Removes the PANIC keybind.")
+
+    Heading(p, L, -226, "Low health")
+    Stepper(p, L, -244, "Low health at %", "panic.lowHP", 5, 5, 60, nil, "What counts as 'panic time'.")
+    Checkbox(p, L, -270, "Pulse the button", "panic.glow", "The PANIC button glows and pulses red while you're under that health.")
+    Checkbox(p, L, -294, "Open by itself (out of combat)", "panic.autoOpen",
+        "Opens the bar when you're low out of combat, or the moment a fight ends while you're low. "
+        .. "WoW doesn't let addons open bars by themselves during combat - that's what the pulse is for.")
+    Checkbox(p, L, -318, "Alarm sound", "panic.alertSound", "A short alarm when you drop under the low health line.")
+    Checkbox(p, L, -342, "Big PANIC! banner", "panic.banner", "Flashes PANIC! in the middle of the screen when you drop low.")
+
+    Heading(p, R, -6, "Filling it")
+    PushButton(p, R, -24, 206, "Fill empty slots for me", function() if ns.PanicFill then ns.PanicFill() end end,
+        "Fill for me", "Puts your hearthstone, best healthstone, potions and bandages from your bags, plus class escapes "
+        .. "(Vanish, Evasion, Sprint / Astral Recall, Healing Wave...) into the empty slots. Never replaces anything.")
+    Note(p, R, -56, "Or drag anything onto the buttons - spells, items, macros, mage food and water, mounts. "
+        .. "While the bars are locked, hold Alt to drag something off.")
+    local slots = Note(p, R, -110, "")
+    Dynamic(slots, function()
+        local range, from = "?", nil
+        if ns.PanicSlots then range, from = ns.PanicSlots() end
+        return ("Uses action slots |cffffd200%s|r%s."):format(range,
+            (from and from ~= "custom") and " (Blizzard's extra bar slots, which nothing else in UglyUI uses)" or "")
+    end)
+    Choice(p, R, -150, 206, "First slot", "panic.start", { 0, 169, 157, 145, 37, 49, 61, 25, 13 },
+        "0 = automatic (recommended). Only change this if the PANIC bar shares slots with something you use. "
+        .. "Each choice is the first of 12 slots in a row.")
+end }
+
+PAGES[#PAGES + 1] = { "Debug", function(p)
+    Heading(p, L, -6, "Debug log")
+    local cb = Checkbox(p, L, -24, "Debug mode", "debugDummy",
+        "While on: Lua errors are logged quietly instead of popping up, the 'interface is experiencing a lot of errors' nag "
+        .. "and the 'blocked from an action only available to the Blizzard UI' popup are held back, and every problem is "
+        .. "written to the log with where you were. Turn it on before a dungeon run.")
+    cb:SetScript("OnClick", function(self) ns.SetDebug(self:GetChecked() and true or false) end)
+    cb.Refresh = function(self) self:SetChecked(ns.DebugEnabled and ns.DebugEnabled() or false) end
+    local count = Note(p, L, -52, "")
+    Dynamic(count, function()
+        local errs, ours = 0, 0
+        if ns.DebugCount then errs, ours = ns.DebugCount() end
+        return ("Logged: |cffffd200%d|r problem%s, |cffffd200%d|r mention UglyUI."):format(errs, errs == 1 and "" or "s", ours)
+    end)
+    PushButton(p, L, -76, 206, "Show the log", function() if ns.ShowDebugLog then ns.ShowDebugLog() end end,
+        "Show the log", "Opens the log in a box. Ctrl+A then Ctrl+C copies it.")
+    PushButton(p, L, -104, 206, "Save the log to disk", function() if ns.SaveDebugLog then ns.SaveDebugLog() end end,
+        "Save to disk", "Reloads your UI, which makes WoW write the log into your SavedVariables file right away "
+        .. "(otherwise that only happens when you log out).")
+    PushButton(p, L, -132, 206, "Clear the log", function() if ns.ClearDebugLog then ns.ClearDebugLog() end end,
+        "Clear", "Empties the log. Do this before a new test run.")
+    Note(p, R, -24, "How to send a log:\n\n1. Tick Debug mode (or type |cffffd200/ugly debug|r).\n2. Play - run the dungeon.\n"
+        .. "3. Type |cffffd200/ugly log save|r (or the button). The log is written to disk and can be read from there.\n"
+        .. "   Or: |cffffd200/ugly log|r, Ctrl+A, Ctrl+C and paste it.\n\n"
+        .. "The log is also saved to your SavedVariables file when you log out or /reload:\n"
+        .. "|cffaaaaaaWorld of Warcraft\\_forever_\\WTF\\Account\\<account>\\SavedVariables\\UglyUI.lua|r\n\n"
+        .. "Repeated errors are counted instead of listed over and over. Debug mode stays on until you turn it off.")
+end }
+
+PAGES[#PAGES + 1] = { "Button Drawer", function(p)
+    Heading(p, L, -6, "Minimap button drawer")
+    Checkbox(p, L, -24, "Collect minimap buttons", "drawer.enabled",
+        "Gathers the other minimap buttons into one drawer. Hover the UglyUI minimap button to open it.")
+    Choice(p, L, -54, 206, "Opens to the", "drawer.side", ns.DRAWER_SIDES or { "left", "right", "below" },
+        "Which side of the UglyUI button the drawer pops out on.")
+    Stepper(p, L, -82, "Buttons per row", "drawer.perRow", 1, 2, 10, nil, "How many buttons sit in each row of the drawer.")
+    local cnt = Note(p, L, -116, "")
+    Dynamic(cnt, function() return ("Buttons in the drawer right now: |cffffd200%d|r"):format(ns.DrawerCount and ns.DrawerCount() or 0) end)
+    PushButton(p, L, -140, 206, "Open the drawer", function()
+        if ns.OpenDrawer and ns.minimapButton then ns.OpenDrawer(ns.minimapButton) end
+    end, "Open", "Pops the drawer open next to the UglyUI minimap button.")
+    Note(p, R, -24, "Buttons are picked up a few seconds after you log in, so slow-loading ones are caught too. "
+        .. "Blizzard's own minimap buttons (tracking, calendar, clock, queue) are left where they are.\n\n"
+        .. "Turned the drawer off and a button didn't come back? Type /reload.")
+end }
+
+PAGES[#PAGES + 1] = { "Chat", function(p)
+    Heading(p, L, -6, "Whisper windows")
+    Checkbox(p, L, -24, "Whisper windows", "chat.enabled",
+        "Every whisper conversation (including Battle.net friends) gets its own small chat window you can move, resize and minimize.")
+    Checkbox(p, L, -48, "Hide whispers from main chat", "chat.hideFromChat", "Whispers only show in their window, keeping your main chat clean.")
+    Checkbox(p, L, -72, "Sound on new whisper", "chat.sound", "A soft chime when a new whisper arrives.")
+    Checkbox(p, L, -96, "Timestamps", "chat.showTime", "Clock time on each line.")
+    Checkbox(p, L, -120, "Keep history", "chat.history", "Remember recent messages per person between sessions (saved for this character).")
+    Stepper(p, L, -150, "History lines", "chat.maxHistory", 10, 20, 300, nil, "How many lines to keep per conversation.")
+    Stepper(p, L, -176, "Font size", "chat.fontSize", 1, 9, 20, nil, "Text size in the windows.")
+    Stepper(p, L, -202, "Width", "chat.width", 10, 240, 700, nil, "Default width for new windows.")
+    Stepper(p, L, -228, "Height", "chat.height", 10, 160, 600, nil, "Default height for new windows.")
+    PushButton(p, R, -24, 206, "Open a test window", function()
+        if ns.OpenWhisper then ns.OpenWhisper(UnitName("player")) end
+    end, "Test", "Opens a window for yourself so you can see the style.")
+    Note(p, R, -56, "Window buttons: invite to group, add friend, who, ignore, clear, minimize and close. Minimized "
+        .. "conversations sit in the dock and light up when someone writes.\n\nType |cffffd200/uw name|r to start a conversation.")
+end }
+
+PAGES[#PAGES + 1] = { "Hazards", function(p)
+    Heading(p, L, -6, "Hazard alarms")
+    Checkbox(p, L, -24, "Hazard alarms", "hazard.enabled",
+        "Warns you when you're standing in something bad or taking a dangerous burst of damage.")
+    Checkbox(p, L, -48, "Alarm sounds", "hazard.sound", "A loud alarm for 'GET OUT!' and a lower one for heavy damage.")
+    Checkbox(p, L, -72, "Screen flash", "hazard.flash", "Red flash around the screen edges with the warning text.")
+    Checkbox(p, L, -96, "Breath & fatigue", "hazard.breath", "Warns when you're running out of air or swimming into fatigue.")
+    Stepper(p, L, -126, "Ticks to alarm", "hazard.ticks", 1, 2, 6, nil,
+        "How many magic/elemental damage ticks within 3 seconds count as 'standing in something'.")
+    Stepper(p, L, -152, "Heavy hit %", "hazard.spikePct", 5, 10, 60, nil,
+        "Percent of your health lost within 1.5 seconds that sets off the heavy damage alarm.")
+    Note(p, L, -186, "Extra debuffs to warn about (comma separated):")
+    TextBox(p, L, -202, 230, "hazard.debuffs", "Extra debuffs", "Debuff names separated by commas. Press Enter to apply.")
+    PushButton(p, R, -24, 206, "Test the alarm", function() if ns.HazardTest then ns.HazardTest() end end,
+        "Test", "Plays the alarm and flash.")
+    Note(p, R, -56, "Addons can't read the combat log in WoW Forever, so hazards are spotted from the damage you take: "
+        .. "repeated fire/nature/frost/shadow ticks mean you're standing in something. It won't know about a big hit "
+        .. "before it lands.")
+end }
+
+PAGES[#PAGES + 1] = { "Nameplates", function(p)
+    Heading(p, L, -6, "Themed nameplates")
+    Checkbox(p, L, -24, "Themed nameplates", "plates.enabled",
+        "Health bars over enemies drawn in your theme: border color, energy fill, target glow. Turn nameplates on in WoW (V key).")
+    Checkbox(p, L, -48, "Friendly units too", "plates.friendly", "Also restyle friendly nameplates.")
+    Checkbox(p, L, -72, "Names", "plates.showName", "Name above the bar.")
+    Checkbox(p, L, -96, "Levels", "plates.showLevel", "Level beside the bar.")
+    Checkbox(p, L, -120, "Health percent", "plates.healthText", "Percent on the bar.")
+    Checkbox(p, L, -144, "Target glow", "plates.targetGlow", "Glow and a white border on your current target.")
+    Stepper(p, L, -174, "Width", "plates.width", 5, 60, 220, nil, "Bar width.")
+    Stepper(p, L, -200, "Height", "plates.height", 1, 4, 24, nil, "Bar height.")
+    Stepper(p, L, -226, "Scale", "plates.scale", 0.05, 0.5, 2, "%.2f", "Overall size.")
+
+    Heading(p, R, -6, "Quest highlights")
+    Checkbox(p, R, -24, "Quest mob icons", "plates.questIcons", "A quest marker next to enemies you still need for a quest.")
+    Checkbox(p, R, -48, "Quest sparkle", "plates.questGlow", "A pulsing gold sparkle on those quest markers.")
+    Checkbox(p, R, -72, "Cursor sparkle", "plates.cursorFX",
+        "When your mouse finds something with quest progress (a mob or a clickable quest object), it sparkles with a quest marker.")
+    Checkbox(p, R, -96, "Cursor chime", "plates.cursorSound", "A little chime with the cursor sparkle.")
+    Note(p, R, -130, "WoW doesn't let addons see quest objects lying in the world, so they light up when your mouse "
+        .. "passes over them instead. Quest mobs are marked on their nameplates.")
+end }
+
+PAGES[#PAGES + 1] = { "Combat Text", function(p)
+    Heading(p, L, -6, "Floating combat text")
+    Checkbox(p, L, -24, "Floating combat text", "fct.enabled",
+        "Damage you deal pops off your target (above its nameplate when it has one). Damage and heals you take float up beside you.")
+    for i, k in ipairs(ns.FCT_PRESETS or { "minimal", "basic", "extravagant" }) do
+        local tips = { minimal = "Just your damage, small, added up into one number for fast hits.",
+                       basic = "Your damage in school colors, plus damage, heals and misses on you.",
+                       extravagant = "Big numbers, crit pops with screen shake, spell icons and exclamation marks." }
+        local b = PushButton(p, L + (i - 1) * 82, -52, 78, k:gsub("^%l", string.upper), function()
+            if ns.ApplyFCTPreset then ns.ApplyFCTPreset(k) end
+        end, k:gsub("^%l", string.upper), tips[k])
+        b.Refresh = function(self) self:SetAlpha(Get("fct.preset") == k and 1 or 0.6) end
+        widgets[#widgets + 1] = b
+    end
+    Checkbox(p, L, -84, "Your damage", "fct.outgoing", "Numbers for damage you deal.")
+    Checkbox(p, L, -108, "Damage taken", "fct.incoming", "Numbers for damage you take.")
+    Checkbox(p, L, -132, "Heals on you", "fct.heals", "Numbers for heals you receive.")
+    Checkbox(p, L, -156, "Misses", "fct.misses", "Miss / Dodge / Parry / Resist.")
+    Checkbox(p, L, -180, "School colors", "fct.schoolColors", "Fire orange, nature green, frost blue and so on.")
+    Checkbox(p, R, -84, "Crit shake", "fct.shake", "Crits jitter when they pop.")
+    Checkbox(p, R, -108, "Spell icons", "fct.icons", "The spell's icon next to the number.")
+    Checkbox(p, R, -132, "Merge fast hits", "fct.merge", "Hits landing within a moment are added into one number.")
+    Stepper(p, R, -162, "Font size", "fct.fontSize", 1, 10, 40, nil, "Size of the numbers.")
+    Stepper(p, R, -188, "Crit size", "fct.critScale", 0.1, 1, 3, "%.1f", "How much bigger crits are.")
+    Checkbox(p, L, -214, "Turn off Blizzard's combat text", "fct.hideBlizzard",
+        "Switches off WoW's own floating numbers so you don't see everything twice. Turning this back off restores your old setting.")
+    PushButton(p, R, -214, 206, "Show sample numbers", function() if ns.CombatTextTest then ns.CombatTextTest() end end,
+        "Test", "Pops a few sample numbers (target something to see them on its nameplate).")
+    Note(p, L, -250, "Unlock the bars (General tab) to move where your own numbers appear. Damage on your target is "
+        .. "counted as yours when you're solo, or right after you cast or auto-attack in a group.")
+end }
+
+PAGES[#PAGES + 1] = { "Waypoint", function(p)
+    Heading(p, L, -6, "Waypoint arrow")
+    Checkbox(p, L, -24, "Waypoint arrow", "arrow.enabled", "A floating arrow pointing where you need to go.")
+    Checkbox(p, L, -48, "Point at quests", "arrow.autoQuest",
+        "With no map pin, point at the quest you're tracking, or else the nearest quest objective on your map.")
+    Checkbox(p, L, -72, "Distance", "arrow.showDistance", "Yards to go under the arrow.")
+    Checkbox(p, L, -96, "Destination name", "arrow.showTitle", "The quest name (or 'Map pin') under the distance.")
+    Checkbox(p, L, -120, "Clear pin on arrival", "arrow.clearOnArrive", "Removes your map pin when you reach it.")
+    Checkbox(p, L, -206, "Point at my corpse", "arrow.corpse", "While you're a ghost, the arrow points at your body before anything else.")
+    Stepper(p, L, -150, "Arrive within (yds)", "arrow.arriveYards", 1, 3, 40, nil, "How close counts as 'arrived'.")
+    Stepper(p, L, -176, "Scale", "arrow.scale", 0.05, 0.5, 2.5, "%.2f", "Size of the arrow.")
+    Note(p, R, -24, "Order of priority:\n1. Your corpse, while you're a ghost\n2. Your map pin (ctrl-click the world map, or |cffffd200/uway 45 62|r)\n"
+        .. "3. The quest you're tracking\n4. The closest quest objective on your map\n\n"
+        .. "The arrow goes green when you're facing the right way and red when it's behind you. Right-click it to clear the pin. "
+        .. "Unlock the bars to drag it.\n\nQuest locations come from the game's own quest map data, so quests without a map "
+        .. "marker can't be pointed at.")
+end }
+
+PAGES[#PAGES + 1] = { "Quests", function(p)
+    Heading(p, L, -6, "Quest tracker")
+    Checkbox(p, L, -24, "Quest tracker", "quests.enabled", "UglyUI's quest tracker.")
+    Checkbox(p, L, -48, "Hide Blizzard's tracker", "quests.hideBlizz", "Takes Blizzard's objective tracker off the screen.")
+    Choice(p, L, -80, 206, "Show", "quests.show", { "all", "zone" }, "Every quest, or just the zone you're in (plus the one the arrow points at).")
+    Checkbox(p, L, -110, "Point the arrow at new quests", "quests.autoArrow", "When you accept a quest, the waypoint arrow points at it.")
+    Checkbox(p, L, -134, "Progress bars", "quests.bars", "A thin bar under objectives like 'Kobolds slain: 3/8'.")
+    Checkbox(p, L, -158, "Quest levels", "quests.levels", "[12] in front of quest names.")
+    Checkbox(p, L, -182, "Finished quests first", "quests.doneFirst", "Quests ready to turn in go to the top of their zone.")
+    Checkbox(p, L, -206, "Flash progress", "quests.flash", "An objective lights up green when it moves forward.")
+    Stepper(p, L, -236, "Width", "quests.width", 10, 180, 420, nil, "How wide the tracker is.")
+    Stepper(p, L, -262, "Text size", "quests.fontSize", 1, 9, 18, nil, "Size of the tracker text.")
+    Stepper(p, L, -288, "Max height", "quests.maxHeight", 20, 150, 900, nil, "Taller than this and the rest is summed up as '+ N more'.")
+    Stepper(p, L, -314, "Background", "quests.bgAlpha", 0.05, 0, 1, "%.2f", "How dark the tracker's background is.")
+    PushButton(p, L, -344, 206, "Show hidden quests again", function() if ns.QuestsUnhideAll then ns.QuestsUnhideAll() end end,
+        "Unhide", "Bring back every quest you hid from the tracker.")
+    Heading(p, R, -6, "On the world map")
+    Checkbox(p, R, -24, "Blue quest areas", "quests.areas", "Soft blue areas where each quest's objectives are. There's also a toggle on the map itself.")
+    Checkbox(p, R, -48, "Gold turn-in spots", "quests.turnIns", "Finished quests show where to turn them in, in gold.")
+    Stepper(p, R, -78, "Area size (% of map)", "quests.areaSize", 1, 2, 20, nil, "How big the blue areas are.")
+    Stepper(p, R, -104, "Area strength", "quests.areaAlpha", 0.05, 0.1, 0.9, "%.2f", "How strong the blue is.")
+    Choice(p, R, -134, 206, "Areas for", "quests.mapShow", { "all", "arrow" },
+        "All = every quest in your log. Arrow = only the quest the waypoint arrow points at.")
+    Heading(p, R, -166, "Quest givers on the map")
+    Checkbox(p, R, -184, "Show quest givers", "quests.givers", "A '!' where you can pick up quests you don't have yet. Click one to drop a map pin there.")
+    Stepper(p, R, -212, "Levels under me", "quests.giverBelow", 1, 0, 60, nil, "Show quests down to this many levels below yours (grey ones are trivial).")
+    Stepper(p, R, -238, "Levels over me", "quests.giverAbove", 1, 0, 10, nil, "Show quests up to this many levels above yours.")
+    Checkbox(p, R, -264, "From the game's data", "quests.giversGame", "Available quests the game itself knows about on that map (if WoW Forever provides it).")
+    Checkbox(p, R, -288, "Ones my characters met", "quests.giversSeen",
+        "Every quest giver any of your characters takes a quest from is remembered, so your alts see them on their map.")
+    Heading(p, R, -320, "Quest windows")
+    Checkbox(p, R, -338, "Style quest windows", "quests.skin", "Quest and NPC chat windows in UglyUI's look instead of parchment. /reload to undo.")
+    Checkbox(p, R, -362, "Auto-accept quests", "quests.autoAccept",
+        "Takes quests from NPCs without clicking Accept. Hold Shift while talking to the NPC to do it by hand.")
+    Checkbox(p, R, -386, "Also grey quests", "quests.autoTrivial", "Auto-accept low level (grey) quests too. Off keeps your log free for quests worth XP.")
+    Checkbox(p, R, -410, "Auto turn-in quests", "quests.autoTurnIn",
+        "Hands in finished quests without clicking. Stops when there's a reward to choose. Hold Shift to do it by hand.")
+    Note(p, L, -380, "In the tracker:\n|cffffd200Click|r a quest - the waypoint arrow points at it (click again to stop)\n"
+        .. "|cffffd200Shift-click|r - quest log   |cffffd200Ctrl-click|r - world map\n|cffffd200Right-click|r - menu: share, hide, abandon...\n"
+        .. "Click the title to fold it, right-click it to switch between all quests and this zone. Click a zone to fold it.\n\n"
+        .. "On the map, click a quest's dot to point the arrow there.\n\nQuest spots come from the game's own quest map data. "
+        .. "Quests the game has no map spot for show in the tracker but not on the map. |cffffd200/uq|r folds the tracker, "
+        .. "|cffffd200/uq probe|r says what quest data the game gives for the map you're on.")
+end }
+
+PAGES[#PAGES + 1] = { "World Map", function(p)
+    Heading(p, L, -6, "World map")
+    Checkbox(p, L, -24, "World map tweaks", "worldmap.enabled", "Turn all of these on or off.")
+    Stepper(p, L, -54, "Map size", "worldmap.scale", 0.05, 0.5, 1.5, "%.2f", "Scale of the world map window.")
+    Checkbox(p, L, -80, "See-through while moving", "worldmap.fade", "The map fades while you walk with it open (hover it to make it solid).")
+    Stepper(p, L, -110, "Faded to", "worldmap.fadeAlpha", 0.05, 0.1, 1, "%.2f", "How see-through it gets while you move.")
+    Checkbox(p, L, -136, "Coordinates", "worldmap.coords", "Your coordinates and the cursor's along the bottom of the map.")
+    Checkbox(p, L, -160, "Map pin box", "worldmap.pinBox", "Type '45 62' in the box on the map and a pin drops there - the waypoint arrow follows it.")
+    Checkbox(p, L, -184, "Themed border", "worldmap.themed", "A border around the map in your UglyUI color.")
+    Checkbox(p, L, -208, "Movable", "worldmap.movable", "Drag the map by its top edge. It remembers where you put it.")
+    Checkbox(p, L, -232, "Close the map when a fight starts", "worldmap.closeCombat", "Gets the map out of the way the moment you enter combat.")
+    Checkbox(p, L, -256, "No black backdrop", "worldmap.hideBlack", "Lose the black screen behind the full-size map.")
+    Checkbox(p, R, -150, "Color zones by level", "worldmap.zoneLevels",
+        "On continent maps: green = your level, orange = next up, red = way too high, grey = below you.")
+    Checkbox(p, R, -174, "Level ranges on zones", "worldmap.zoneLabels", "Writes each zone's level range on it, in the same color.")
+    Stepper(p, R, -202, "'Next' within (levels)", "worldmap.zoneAhead", 1, 1, 10, nil,
+        "Zones starting up to this many levels above you are orange; higher than that are red.")
+    PushButton(p, L, -288, 206, "Put the map back", function()
+        ns.GetDB().worldmap.point = nil
+        ns.P("the map goes back to its normal spot the next time you open it (or /reload).")
+    end, "Reset", "Forget where you dragged the map to.")
+    Note(p, R, -24, "Quest areas on the map (and their toggle) are on the |cffffd200Quests|r page.\n\n"
+        .. "Ctrl-click anywhere on the map also drops a pin, and the waypoint arrow points at whichever you set last: "
+        .. "a map pin or a quest you clicked in the tracker.")
+end }
+
+PAGES[#PAGES + 1] = { "Buffs", function(p)
+    Heading(p, L, -6, "Buffs & debuffs")
+    Checkbox(p, L, -24, "UglyUI buffs", "buffs.enabled", "Big, easy to read buff and debuff icons.")
+    Checkbox(p, L, -48, "Hide Blizzard's buffs", "buffs.hideBlizz", "Take the default buff icons off the screen - even with UglyUI's buffs off, so you can have none at all.")
+    Checkbox(p, L, -72, "Debuffs too", "buffs.debuffs", "A second row for debuffs, edged in their dispel color (magic blue, poison green...).")
+    Checkbox(p, L, -96, "Timers", "buffs.timers", "Time left under each icon: white, then yellow under a minute, red under 10 seconds.")
+    Checkbox(p, L, -120, "Blink before they run out", "buffs.blink", "Icons pulse and glow in their last 5 seconds.")
+    Stepper(p, L, -150, "Size", "buffs.scale", 0.05, 0.6, 2, "%.2f", "How big the icons are.")
+    Stepper(p, L, -176, "Icons per row", "buffs.perRow", 1, 4, 20, nil, "How many icons before starting a new row.")
+    Stepper(p, L, -202, "Timer text size", "buffs.timerSize", 1, 9, 20, nil, "Size of the countdown text.")
+    Choice(p, L, -234, 206, "Shape", "buffs.shape", ns.BUTTON_SHAPES, "Icon shape (same shapes as your buttons).")
+    Note(p, R, -24, "Right-click a buff to cancel it - that works in combat too.\n\nYour weapon imbues (Windfury, Flametongue, "
+        .. "Rockbiter, rogue poisons...) show in the row with a purple edge.\n\nUnlock the bars (/ugly) to drag the buffs somewhere else. "
+        .. "Size and layout changes wait until you're out of combat.")
+end }
+
+PAGES[#PAGES + 1] = { "Chat Pane", function(p)
+    Heading(p, L, -6, "Main chat")
+    Checkbox(p, L, -24, "Themed chat", "chatpane.enabled", "Restyle the main chat windows.")
+    Stepper(p, L, -54, "Text size", "chatpane.fontSize", 1, 9, 22, nil, "Size of chat text.")
+    Checkbox(p, L, -80, "Outlined text", "chatpane.outline", "Outline instead of a drop shadow - easier to read over bright places.")
+    Stepper(p, L, -110, "Background", "chatpane.bgAlpha", 0.05, 0, 1, "%.2f", "How dark UglyUI's backdrop is. 0 = see-through (then the game's own chat window opacity setting applies).")
+    Checkbox(p, L, -136, "Short channel names", "chatpane.shortNames", "[1] instead of [1. General - Elwynn Forest], [G] guild, [P] party, [R] raid...")
+    Checkbox(p, L, -160, "Timestamps", "chatpane.timestamps", "The time in front of each new line.")
+    Checkbox(p, L, -184, "Hide chat buttons", "chatpane.hideButtons", "The scroll buttons, menu and channel buttons. Mouse wheel still scrolls.")
+    Checkbox(p, L, -208, "Clean tabs", "chatpane.tabs", "Plain text tabs with a colored line under the one you're on.")
+    Checkbox(p, L, -232, "Themed input box", "chatpane.editBox", "A dark input box with a border in your color.")
+    Checkbox(p, L, -256, "Input box above the chat", "chatpane.editTop", "Put the input box on top of the chat instead of under it.")
+    Checkbox(p, L, -280, "Copy button", "chatpane.copy", "A note icon in the chat's corner (hover the chat) that opens its text so you can copy links and names.")
+    Checkbox(p, L, -304, "Shift-scroll to jump", "chatpane.fastScroll", "Shift + mouse wheel jumps to the top or bottom of the chat.")
+    Note(p, R, -24, "Whisper windows have their own page (|cffffd200Chat|r).\n\nThe combat log tab keeps its full channel names. "
+        .. "Some changes (like turning this off) look best after a /reload.")
+end }
+
+PAGES[#PAGES + 1] = { "Friends", function(p)
+    Heading(p, L, -6, "Friends list")
+    Checkbox(p, L, -24, "Themed friends list", "friends.enabled", "Restyle the friends window in your theme.")
+    Checkbox(p, L, -48, "Class colored names", "friends.classColors", "Online friends' names in their class color.")
+    Checkbox(p, L, -72, "Level / class / zone line", "friends.infoLine", "'Lv 23 Shaman - Westfall' under each online friend (character name too for Battle.net friends).")
+    Checkbox(p, L, -96, "Clean tabs", "friends.tabs", "Plain tabs with a colored line on the one you're on.")
+    Stepper(p, L, -126, "Background", "friends.bgAlpha", 0.05, 0.3, 1, "%.2f", "How solid the window's backdrop is.")
+    Stepper(p, L, -152, "Size", "friends.scale", 0.05, 0.7, 1.5, "%.2f", "Size of the friends window.")
+    Note(p, R, -24, "Open it with |cffffd200O|r (or the social button). Green dot = online, grey = offline. "
+        .. "The count in the corner is everyone online out of everyone on your list, Battle.net friends included.\n\n"
+        .. "Turning this off looks best after a /reload.")
+end }
+
+PAGES[#PAGES + 1] = { "Blizzard UI", function(p)
+    Heading(p, L, -6, "Hide Blizzard UI pieces")
+    Checkbox(p, L, -24, "Main action bar", "hideMainBar", "The default bottom action bar (its spells stay in their slots).")
+    Checkbox(p, L, -48, "Bottom left / right bars", "hideBottomBars", "The extra bars above the main bar.")
+    Checkbox(p, L, -72, "Side (right) bars", "hideSideBars", "The vertical bars on the right edge.")
+    Checkbox(p, L, -96, "Bar art", "hideArt", "Gryphons, end caps, background art and page arrows.")
+    Checkbox(p, L, -120, "Micro menu", "hideMicroMenu", "Character, spellbook, talents etc. buttons. Their keybinds still work.")
+    Checkbox(p, L, -144, "Bag bar", "hideBags", "Bag slots and backpack button. B still opens your bags.")
+    Checkbox(p, L, -168, "XP / reputation bars", "hideXPBar", "The experience and reputation bars.")
+    Note(p, L, -204, "Hidden pieces keep working through keybinds. Changes apply out of combat. "
+        .. "If something doesn't come back after unchecking it, /reload restores the default UI. "
+        .. "Unit frames and minimap have their own tabs.")
+end }
+
+-- scrolling text panel used by Help and About
+local function ScrollText(p, top, text)
+    local sf = CreateFrame("ScrollFrame", nil, p)
+    sf:SetPoint("TOPLEFT", L, top)
+    sf:SetPoint("BOTTOMRIGHT", -12, 8)
+    Frame1px(sf, 0.5)
+    local child = CreateFrame("Frame", nil, sf)
+    child:SetSize(490, 10)
+    sf:SetScrollChild(child)
+    local fs = child:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("TOPLEFT", 10, -8)
+    fs:SetWidth(470)
+    fs:SetJustifyH("LEFT")
+    fs:SetSpacing(3)
+    fs:SetText(text)
+    child:SetHeight(fs:GetStringHeight() + 20)
+    sf:EnableMouseWheel(true)
+    sf:SetScript("OnMouseWheel", function(self, d)
+        local max = math.max(0, child:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - d * 40)))
+    end)
+    sf:SetScript("OnShow", function() child:SetHeight(fs:GetStringHeight() + 20) end)
+    return sf
+end
+
+local function Q(q) return "|cffffd200" .. q .. "|r\n" end
+local HELP = table.concat({
+    "|cff4fe8ffGETTING AROUND|r",
+    Q("How do I open the settings?") .. "Type /ugly (or /uglyui), click the UglyUI minimap button, pick UglyUI from the Esc menu, or open Options > AddOns > UglyUI.",
+    Q("How do I move bars and frames?") .. "Unlock: right-click the minimap button, untick 'Lock bars' on the General tab, or open Blizzard's Edit Mode. Green movers appear on everything - drag them. Closing the settings (or Edit Mode) locks everything again.",
+    Q("How do I put spells on the bars?") .. "Drag them from your spellbook. While the bars are locked, hold Alt to drag a spell off a button. Each layout has its own slots: the mouse bar uses 109-120, the touch buttons 85-96, the controller bar shares slots with Blizzard's controller UI, and the Standard bars use Blizzard's normal bar slots.",
+    Q("How do I set keybinds?") .. "General tab > Keybind mode. Hover any button and press a key, scroll the wheel, or click a middle/side mouse button. Right-click clears it, Esc finishes. Standard bars use your normal WoW keybinds instead.",
+    Q("How do I redo the first-time setup?") .. "General tab > Run quick setup again, or type /ugly setup.",
+    " ",
+    "|cff4fe8ffTHE LAYOUTS|r",
+    Q("Mouse UI") .. "Spells on wheel up, middle click and wheel down. Hold Ctrl, Alt or Ctrl+Alt for three more sets. Each set can be turned off on the Mouse tab - turning off the plain set gives the wheel back to camera zoom.",
+    Q("Pad UI") .. "Controller-style D-pad and face-button diamonds. By default keys 1-7 fire them and Shift / Ctrl switch to the LT / RT layers (both = LT+RT). With a real controller, tick 'Override Blizzard's controller UI' on the Controller tab to make every button - even unmodified face buttons - yours.",
+    Q("Touch UI") .. "Left stick moves you (hold a wedge, middle jumps). Right stick: press and drag to look around, scroll or +/- to zoom. Tap buttons sit beside each stick. On Windows, turn off 'Press and hold to right-click' in Touch settings.",
+    Q("Standard") .. "Blizzard's usual bar layout redrawn in your theme, with your normal keybinds and page switching.",
+    " ",
+    "|cff4fe8ffFEATURES|r",
+    Q("Themes") .. "Themes tab: one click restyles colors, shapes, underlays, the screen-edge art and the XP bar. Tweak anything after on the other tabs.",
+    Q("Combat ticker") .. "A scrolling strip of what you actually cast, tagged with the button or wheel input that fired it - great for checking macros.",
+    Q("Macro sequences") .. "Macros tab: drag spells into the little bar, tick options, read the plan and warnings underneath, then 'Put on a button'. Share sequences as strings.",
+    Q("Class helpers") .. "Helpers tab: totem timers (right-click to dismiss), weapon imbue tracker (click to reapply), buffs & procs with a shield reminder, and a combat HUD.",
+    Q("Fanfare") .. "Victory summaries, level-up toasts, crit banners, combos, a high score, retro sounds and an optional announcer voice. /ugly fanfare shows a sample.",
+    Q("Profiles") .. "Profiles tab: save and load whole setups, give each character its own, and share setups as copy-paste strings.",
+    Q("Modules") .. "Modules tab (/ugly modules): every feature below the core is its own module. Off means it doesn't load at all, so UglyUI stays light. Each module is a small UglyUI_ folder next to UglyUI in your AddOns folder - keep them all installed and just switch them here.",
+    Q("Whisper windows") .. "Each whisper conversation gets its own window with buttons to invite, add friend, who, ignore, clear, minimize and close. Minimized chats wait in the dock. /uw name starts one.",
+    Q("Hazard alarms") .. "'GET OUT!' when repeated magic or elemental damage ticks hit you (standing in fire, poison, void zones), 'HEAVY DAMAGE!' on big bursts, plus breath and fatigue warnings and your own debuff list.",
+    Q("Minimap button drawer") .. "All the other minimap buttons tucked into one drawer. Hover the UglyUI button on the minimap to open it.",
+    Q("Nameplates & quest sparkles") .. "Enemy health bars in your theme, with a quest marker and sparkle on mobs you still need. When your mouse passes over anything with quest progress - a mob or a clickable quest object - it sparkles and chimes.",
+    Q("Combat text") .. "Floating numbers with Minimal, Basic and Extravagant presets. Can switch off Blizzard's own numbers so you don't see double.",
+    Q("Waypoint arrow") .. "Points at your map pin, else your tracked quest, else the closest quest objective. /uway 45 62 pins a spot on your current map.",
+    Q("PANIC bar") .. "The red PANIC button in the corner opens a bar for the stuff you don't keep on your main bars - hearthstone, healthstone, potions, food and water, escapes. Click it (works in combat) or give it a keybind. It pulses when your health is low, and opens by itself when you're low out of combat.",
+    " ",
+    "|cff4fe8ffTROUBLESHOOTING|r",
+    Q("A bar disappeared") .. "Check the status line on the General tab or type /ugly status. 'Reset positions & size' brings everything back on screen.",
+    Q("Blizzard's bars didn't come back after unticking them") .. "Type /reload.",
+    Q("A module says it couldn't load") .. "Make sure its UglyUI_ folder is in Interface\\AddOns next to UglyUI, that it's ticked in the AddOns list on the character screen, and (if the game calls it out of date) tick 'Load out of date AddOns'.",
+    Q("I turned a module off but it's still there") .. "Modules finish unloading after a /reload - the Modules tab has a button for it.",
+    Q("My scroll wheel stopped zooming the camera") .. "The mouse bar uses it. Mouse tab > untick the Plain set, or turn the mouse bar off.",
+    Q("I saw an error in chat") .. "UglyUI prints errors with the name of the part that failed instead of breaking everything. Copy the line and send it to Ugly Shammy.",
+    Q("Errors keep popping up / I want to send a bug report") .. "Debug tab (or /ugly debug): errors are logged quietly instead of popping up. Afterwards /ugly log shows the log to copy.",
+    Q("Something says 'blocked'") .. "WoW stopped an action that isn't allowed in combat or for addons. Changes made in combat are applied when combat ends.",
+}, "\n\n")
+
+PAGES[#PAGES + 1] = { "Help / FAQ", function(p)
+    Heading(p, L, -6, "Help & FAQ")
+    ScrollText(p, -26, HELP)
+end }
+
+PAGES[#PAGES + 1] = { "About", function(p)
+    local art = p:CreateTexture(nil, "ARTWORK")
+    art:SetTexture(ns.MEDIA .. "LogoScene.tga")
+    art:SetSize(512, 256)
+    art:SetPoint("TOP", 0, -4)
+    local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local okV, ver = pcall(getMeta, ADDON, "Version")
+    local about = table.concat({
+        "|cffffd200UglyUI|r  " .. (okV and ver and ("v" .. ver) or "") .. "   -   |cff4fe8ffawesome UI, ugly name|r",
+        "Made by |cffff4fd8Ugly Shammy|r, an Enhancement Shaman in WoW Forever who wanted bars that fit the way he actually plays - mouse wheel, controller, touchscreen, or plain old keyboard.",
+        "Vibe coded with Claude. Splash art made with ChatGPT. Original sounds, art and announcer lines.",
+        "|cffbcd0ffSlash commands|r:  /ugly  -  /ugly setup  -  /ugly modules  -  /ugly status  -  /ugly version  -  /ugly fanfare  -  /ugly help  -  /uw name  -  /uway x y",
+        "|cffbcd0ffUpdates|r: the CurseForge app, or " .. (ns.UPDATE_URL or "curseforge.com/wow/addons/uglyui") .. ". UglyUI also tells you in chat when someone in your guild or group has a newer version.   |cffbcd0ffSource|r: " .. (ns.SOURCE_URL or "github.com/GRiDDiM/uglyui"),
+        "Found a bug or have an idea? Send it to Ugly Shammy in game, or open an issue on GitHub.",
+    }, "\n\n")
+    local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("TOPLEFT", art, "BOTTOMLEFT", 0, -12)
+    fs:SetPoint("RIGHT", -12, 0)
+    fs:SetJustifyH("LEFT")
+    fs:SetSpacing(4)
+    fs:SetText(about)
+end }
+
+-- tab order, and which module each optional tab belongs to (hidden while that module isn't loaded)
+-- sidebar groups (each is a collapsible section)
+local PAGE_GROUPS = {
+    { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
+    { name = "Action bars",    pages = { "Standard Bars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
+    { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
+    { name = "Map, info & tools", pages = { "Bags", "Treasurer", "Gear", "Talents", "Crafting", "Quests", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
+    { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice" } },
+    { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
+}
+local PAGE_ORDER, PAGE_GROUP = {}, {}
+for gi, g in ipairs(PAGE_GROUPS) do
+    for _, n in ipairs(g.pages) do PAGE_ORDER[#PAGE_ORDER + 1] = n PAGE_GROUP[n] = gi end
+end
+local PAGE_MODULE = {
+    ["Unit Frames"] = "frames", ["Nameplates"] = "plates", ["Minimap"] = "minimap", ["Button Drawer"] = "drawer",
+    ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
+    ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
+    ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Treasurer"] = "treasurer",
+    ["Quests"] = "quests", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
+}
+do
+    local rank = {}
+    for i, n in ipairs(PAGE_ORDER) do rank[n] = i end
+    table.sort(PAGES, function(a, b) return (rank[a[1]] or 99) < (rank[b[1]] or 99) end)
+end
+local function PageAvailable(def)
+    local mod = PAGE_MODULE[def[1]]
+    return not mod or ns.ModuleLoaded(mod)
+end
+
+---------------------------------------------------------------------------
+-- Blizzard menus: Esc game menu button, Options > AddOns page, addon compartment
+---------------------------------------------------------------------------
+function UglyUI_OnAddonCompartmentClick() ns.ToggleConfig() end
+
+-- The Esc-menu button gets dressed up so it stands out: two-tone name, the uUI crest, a border in
+-- your theme color and a slow glow. All of it lives on our own overlay frame that's laid on top of
+-- Blizzard's button, so nothing on the button itself is changed (it's a pooled Blizzard button).
+local MENU_LABEL = "|cffff4fd8Ugly|r|cff4fe8ffUI|r"
+local menuDecor
+local function MenuDecor()
+    if menuDecor then return menuDecor end
+    local d = CreateFrame("Frame")
+    d:EnableMouse(false)
+    d.glow = d:CreateTexture(nil, "BACKGROUND")
+    d.glow:SetTexture(ns.SOFT)
+    d.glow:SetBlendMode("ADD")
+    d.glow:SetPoint("TOPLEFT", -22, 14)
+    d.glow:SetPoint("BOTTOMRIGHT", 22, -14)
+    d.edges = {}
+    for i, pts in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
+                           { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }) do
+        local e = d:CreateTexture(nil, "OVERLAY")
+        e:SetPoint(pts[1], -1, 1)
+        e:SetPoint(pts[2], 1, -1)
+        if pts[3] then e:SetHeight(1) else e:SetWidth(1) end
+        d.edges[i] = e
+    end
+    -- the two vertical edges need their own offsets so the box closes neatly
+    d.edges[1]:ClearAllPoints() d.edges[1]:SetPoint("TOPLEFT", -1, 1) d.edges[1]:SetPoint("TOPRIGHT", 1, 1)
+    d.edges[2]:ClearAllPoints() d.edges[2]:SetPoint("BOTTOMLEFT", -1, -1) d.edges[2]:SetPoint("BOTTOMRIGHT", 1, -1)
+    d.edges[3]:ClearAllPoints() d.edges[3]:SetPoint("TOPLEFT", -1, 1) d.edges[3]:SetPoint("BOTTOMLEFT", -1, -1)
+    d.edges[4]:ClearAllPoints() d.edges[4]:SetPoint("TOPRIGHT", 1, 1) d.edges[4]:SetPoint("BOTTOMRIGHT", 1, -1)
+    d.icon = d:CreateTexture(nil, "OVERLAY")
+    d.icon:SetTexture(ns.MEDIA .. "MinimapIcon.tga")
+    d.icon:SetSize(20, 20)
+    d.icon:SetPoint("LEFT", 6, 0)
+    d.icon2 = d:CreateTexture(nil, "OVERLAY")
+    d.icon2:SetTexture(ns.MEDIA .. "MinimapIcon.tga")
+    d.icon2:SetSize(20, 20)
+    d.icon2:SetPoint("RIGHT", -6, 0)
+    local t = 0
+    d:SetScript("OnUpdate", function(self, dt)
+        t = t + dt
+        local r, g, b = ns.BorderRGB()
+        local a = 0.14 + 0.1 * math.sin(t * 2.5)   -- drawn on top of the button, so keep it soft
+        self.glow:SetVertexColor(r, g, b, a)
+        for _, e in ipairs(self.edges) do e:SetColorTexture(r, g, b, 0.95) end
+    end)
+    menuDecor = d
+    return d
+end
+
+local function DecorateMenuButton(btn)
+    local d = MenuDecor()
+    if not btn then d:Hide() return end
+    d:SetParent(btn)
+    d:ClearAllPoints()
+    d:SetAllPoints(btn)
+    d:SetFrameLevel(btn:GetFrameLevel() + 2)
+    d:Show()
+end
+
+function ns.AddBlizzardMenus()
+    -- Esc menu
+    if GameMenuFrame then
+        if GameMenuFrame.AddButton and GameMenuFrame.InitButtons then
+            hooksecurefunc(GameMenuFrame, "InitButtons", function(menu)
+                local added = menu:AddButton(MENU_LABEL, function()
+                    HideUIPanel(GameMenuFrame)
+                    ns.ToggleConfig()
+                end)
+                -- find our (pooled) button each time the menu is built
+                local found = (type(added) == "table" and added.GetText) and added or nil
+                if not found and menu.buttonPool and menu.buttonPool.EnumerateActive then
+                    pcall(function()
+                        for b in menu.buttonPool:EnumerateActive() do
+                            if b.GetText and b:GetText() == MENU_LABEL then found = b end
+                        end
+                    end)
+                end
+                pcall(DecorateMenuButton, found)
+                -- move it to the top of the list: the menu stacks its buttons by layoutIndex
+                if found then
+                    pcall(function()
+                        local lowest
+                        for b in menu.buttonPool:EnumerateActive() do
+                            if b ~= found and b.layoutIndex and (not lowest or b.layoutIndex < lowest) then lowest = b.layoutIndex end
+                        end
+                        if lowest then
+                            found.layoutIndex = lowest - 1
+                            if menu.MarkDirty then menu:MarkDirty() elseif menu.Layout then menu:Layout() end
+                        end
+                    end)
+                end
+            end)
+        elseif GameMenuButtonAddons or GameMenuButtonMacros then
+            local anchor = GameMenuButtonAddons or GameMenuButtonMacros
+            local b = CreateFrame("Button", "GameMenuButtonUglyUI", GameMenuFrame, "GameMenuButtonTemplate")
+            b:SetText(MENU_LABEL)
+            b:SetScript("OnClick", function() HideUIPanel(GameMenuFrame) ns.ToggleConfig() end)
+            pcall(DecorateMenuButton, b)
+            -- older menu: put ours where the first button was, and hang that one below ours
+            local first = GameMenuButtonHelp
+            local moved = false
+            GameMenuFrame:HookScript("OnShow", function(self)
+                if not moved and first and first:GetPoint() then
+                    local p1, rel, p2, x, y = first:GetPoint()
+                    b:ClearAllPoints()
+                    b:SetPoint(p1, rel, p2, x, y)
+                    first:ClearAllPoints()
+                    first:SetPoint("TOP", b, "BOTTOM", 0, -1)
+                    moved = true
+                elseif not first then
+                    b:ClearAllPoints()
+                    b:SetPoint("TOP", anchor, "BOTTOM", 0, -1)
+                end
+                self:SetHeight(self:GetHeight() + b:GetHeight() + 2)
+            end)
+        end
+    end
+    -- Options > AddOns page
+    local panel = CreateFrame("Frame")
+    panel.name = "UglyUI"
+    local logo = panel:CreateTexture(nil, "ARTWORK")
+    logo:SetTexture(ns.MEDIA .. "LogoScene.tga")
+    logo:SetSize(512, 256)
+    logo:SetPoint("TOPLEFT", 16, -16)
+    local open = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    open:SetSize(220, 28)
+    open:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", 0, -12)
+    open:SetText("Open UglyUI settings")
+    open:SetScript("OnClick", function()
+        if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+        if InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() then HideUIPanel(InterfaceOptionsFrame) end
+        ns.ToggleConfig()
+    end)
+    local setup = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    setup:SetSize(220, 28)
+    setup:SetPoint("LEFT", open, "RIGHT", 8, 0)
+    setup:SetText("Run quick setup")
+    setup:SetScript("OnClick", function()
+        if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+        if InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() then HideUIPanel(InterfaceOptionsFrame) end
+        ns.ShowWelcome(true)
+    end)
+    local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    hint:SetPoint("TOPLEFT", open, "BOTTOMLEFT", 0, -12)
+    hint:SetText("Tip: type /ugly any time to open the settings.")
+    if Settings and Settings.RegisterCanvasLayoutCategory then
+        local cat = Settings.RegisterCanvasLayoutCategory(panel, "UglyUI")
+        Settings.RegisterAddOnCategory(cat)
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(panel)
+    end
+end
+
+
+
+---------------------------------------------------------------------------
+-- Window
+---------------------------------------------------------------------------
+local TAB_ICONS = {
+    ["Damage Meter"] = "Interface\\Icons\\Ability_DualWield",
+    ["General"]     = "Interface\\Icons\\INV_Misc_Gear_01",
+    ["Themes"]      = "Interface\\Icons\\INV_Misc_Gem_Variety_01",
+    ["Profiles"]    = "Interface\\Icons\\INV_Misc_Book_09",
+    ["Standard Bars"] = "Interface\\Icons\\INV_Misc_Bag_08",
+    ["Controller"]  = "Interface\\Icons\\INV_Gizmo_01",
+    ["Mouse"]       = "Interface\\Icons\\Spell_Nature_Lightning",
+    ["Touchpad"]    = "Interface\\Icons\\Ability_Hunter_Pathfinding",
+    ["Style"]       = "Interface\\Icons\\INV_Misc_Gem_Sapphire_02",
+    ["Unit Frames"] = "Interface\\Icons\\INV_Misc_Head_Human_01",
+    ["Minimap"]     = "Interface\\Icons\\INV_Misc_Map_01",
+    ["Viewport"]    = "Interface\\Icons\\Spell_Nature_LightningShield",
+    ["Ticker"]      = "Interface\\Icons\\INV_Scroll_03",
+    ["XP Bar"]      = "Interface\\Icons\\Spell_Lightning_LightningBolt01",
+    ["Macros"]      = "Interface\\Icons\\INV_Misc_Book_11",
+    ["Helpers"]     = "Interface\\Icons\\Spell_Nature_StoneSkinTotem",
+    ["Fanfare"]     = "Interface\\Icons\\INV_Misc_Horn_01",
+    ["Help / FAQ"]  = "Interface\\Icons\\INV_Misc_QuestionMark",
+    ["About"]       = "Interface\\Icons\\Spell_Nature_LightningShield",
+    ["Blizzard UI"] = "Interface\\Icons\\Ability_Stealth",
+    ["Modules"]     = "Interface\\Icons\\INV_Misc_EngGizmos_20",
+    ["Nameplates"]  = "Interface\\Icons\\Ability_Warrior_BattleShout",
+    ["Button Drawer"] = "Interface\\Icons\\INV_Misc_Bag_10",
+    ["Combat Text"] = "Interface\\Icons\\Ability_Warrior_Revenge",
+    ["Hazards"]     = "Interface\\Icons\\Spell_Fire_Fire",
+    ["Waypoint"]    = "Interface\\Icons\\INV_Misc_Spyglass_02",
+    ["Chat"]        = "Interface\\Icons\\INV_Letter_15",
+    ["Sound & Voice"] = "Interface\\Icons\\INV_Misc_Drum_01",
+    ["PANIC Bar"]   = "Interface\\Icons\\INV_Misc_Bomb_04",
+    ["Click Casting"] = "Interface\\Icons\\Spell_Nature_MagicImmunity",
+    ["Crafting"]    = "Interface\\Icons\\Trade_LeatherWorking",
+    ["Gear"]        = "Interface\\Icons\\INV_Chest_Chain_05",
+    ["Bags"]        = "Interface\\Icons\\INV_Misc_Bag_08",
+    ["Treasurer"]   = "Interface\\Icons\\INV_Misc_Coin_02",
+    ["Quests"]      = "Interface\\Icons\\INV_Misc_Book_08",
+    ["World Map"]   = "Interface\\Icons\\INV_Misc_Map02",
+    ["Buffs"]       = "Interface\\Icons\\Spell_Holy_WordFortitude",
+    ["Chat Pane"]   = "Interface\\Icons\\INV_Letter_02",
+    ["Friends"]     = "Interface\\Icons\\INV_Misc_GroupNeedMore",
+    ["Debug"]       = "Interface\\Icons\\INV_Misc_Wrench_01",
+    ["Talents"]     = "Interface\\Icons\\Ability_Marksmanship",
+}
+
+local function RoundIcon(parent, size, icon)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(size, size)
+    local ring = Paint(ns.MaskedTex(f, "ARTWORK", "circle"), "edge")
+    ring:SetAllPoints()
+    local ic = ns.MaskedTex(f, "ARTWORK", "circle", 1)
+    ns.Inset(ic, f, 2)
+    ic:SetTexture(icon)
+    ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.icon = ic
+    return f
+end
+
+local function BuildConfig()
+    cfg = CreateFrame("Frame", "UglyUIConfig", UIParent)
+    cfg:SetSize(710, 680)
+    cfg:SetPoint("CENTER")
+    cfg:SetFrameStrata("DIALOG")
+    cfg:SetMovable(true)
+    cfg:EnableMouse(true)
+    cfg:SetClampedToScreen(true)
+    tinsert(UISpecialFrames, "UglyUIConfig")
+
+    -- body: soft outer glow, neon edge, dark glass
+    local glow = Paint(cfg:CreateTexture(nil, "BACKGROUND", nil, -8), "glow")
+    glow:SetTexture(ns.SOFT)
+    glow:SetBlendMode("ADD")
+    glow:SetPoint("TOPLEFT", -60, 60)
+    glow:SetPoint("BOTTOMRIGHT", 60, -60)
+    local edge = Paint(cfg:CreateTexture(nil, "BACKGROUND", nil, -6), "edge")
+    edge:SetAllPoints()
+    local body = cfg:CreateTexture(nil, "BACKGROUND", nil, -5)
+    body:SetPoint("TOPLEFT", 2, -2)
+    body:SetPoint("BOTTOMRIGHT", -2, 2)
+    body:SetColorTexture(0.025, 0.025, 0.04, 0.97)
+
+    -- header with a lightning strip along its bottom edge
+    local header = CreateFrame("Frame", nil, cfg)
+    header:SetPoint("TOPLEFT", 2, -2)
+    header:SetPoint("TOPRIGHT", -2, -2)
+    header:SetHeight(44)
+    header:EnableMouse(true)
+    header:RegisterForDrag("LeftButton")
+    header:SetScript("OnDragStart", function() cfg:StartMoving() end)
+    header:SetScript("OnDragStop", function() cfg:StopMovingOrSizing() end)
+    local hbg = header:CreateTexture(nil, "BACKGROUND")
+    hbg:SetAllPoints()
+    hbg:SetColorTexture(0.06, 0.06, 0.1, 0.95)
+    local hline = Paint(header:CreateTexture(nil, "BORDER"), "edge")
+    hline:SetHeight(1)
+    hline:SetPoint("BOTTOMLEFT")
+    hline:SetPoint("BOTTOMRIGHT")
+    local bolt = Paint(header:CreateTexture(nil, "ARTWORK"), "bolt")
+    bolt:SetTexture(ns.MEDIA .. "BoltH2.tga")
+    bolt:SetBlendMode("ADD")
+    bolt:SetPoint("LEFT", header, "BOTTOMLEFT", 150, 0)
+    bolt:SetPoint("RIGHT", header, "BOTTOMRIGHT", -20, 0)
+    bolt:SetHeight(26)
+
+    local logo = RoundIcon(cfg, 58, "Interface\\Icons\\Spell_Nature_LightningShield")
+    logo:SetPoint("TOPLEFT", -12, 14)
+    logo:SetFrameLevel(header:GetFrameLevel() + 5)
+    local title = header:CreateTexture(nil, "ARTWORK", nil, 2)
+    title:SetTexture(ns.MEDIA .. "LogoText.tga")
+    title:SetSize(176, 44)
+    title:SetPoint("LEFT", 40, 0)
+    local sub = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    sub:SetPoint("LEFT", title, "RIGHT", 8, 0)
+    local ver = header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    ver:SetPoint("RIGHT", -40, 0)
+    local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local okV, v = pcall(getMeta, ADDON, "Version")
+    ver:SetText(okV and v and ("v" .. v) or "")
+
+    local close = CreateFrame("Button", nil, header)
+    close:SetSize(24, 24)
+    close:SetPoint("RIGHT", -8, 0)
+    Frame1px(close)
+    local x = close:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    x:SetPoint("CENTER", 0.5, 0)
+    x:SetText("X")
+    local chl = close:CreateTexture(nil, "HIGHLIGHT")
+    chl:SetAllPoints()
+    chl:SetColorTexture(1, 0.2, 0.2, 0.3)
+    close:SetScript("OnClick", function() cfg:Hide() end)
+    Tip(close, "Close", "Esc also closes this window.")
+
+    -- sidebar with icon tabs
+    local side = CreateFrame("Frame", nil, cfg)
+    side:SetPoint("TOPLEFT", 2, -46)
+    side:SetPoint("BOTTOMLEFT", 2, 2)
+    side:SetWidth(152)
+    local sbg = side:CreateTexture(nil, "BACKGROUND")
+    sbg:SetAllPoints()
+    sbg:SetColorTexture(0.045, 0.045, 0.07, 0.95)
+    local sline = Paint(side:CreateTexture(nil, "BORDER"), "dim")
+    sline:SetWidth(1)
+    sline:SetPoint("TOPRIGHT")
+    sline:SetPoint("BOTTOMRIGHT")
+
+    local pages, tabs = {}, {}
+    local openGroup = 1
+    local LayoutTabs
+    local function ShowPage(n)
+        if not PageAvailable(PAGES[n]) then n = 1 end
+        local g = PAGE_GROUP[PAGES[n][1]] or 1
+        if g ~= openGroup then openGroup = g if LayoutTabs then LayoutTabs() end end
+        for i, pg in ipairs(pages) do pg:SetShown(i == n) end
+        for i, t in ipairs(tabs) do
+            t.sel:SetShown(i == n)
+            t.bar:SetShown(i == n)
+            t.label:SetTextColor(i == n and 1 or 0.75, i == n and 1 or 0.75, i == n and 1 or 0.78)
+            t.ic:SetAlpha(i == n and 1 or 0.7)
+        end
+        sub:SetText("|cff888888-|r  " .. PAGES[n][1])
+    end
+    local function BuildPage(i)
+        local pg, def = pages[i], PAGES[i]
+        if pg.built or not PageAvailable(def) then return end
+        pg.built = true
+        building = i
+        local ok, err = pcall(def[2], pg)
+        building = nil
+        if not ok then P("settings page '" .. def[1] .. "' error: " .. tostring(err)) end
+    end
+    for i, def in ipairs(PAGES) do
+        local t = CreateFrame("Button", nil, side)
+        t:SetSize(148, 21)
+        t.sel = Paint(t:CreateTexture(nil, "BACKGROUND"), "sel")
+        t.sel:SetAllPoints()
+        t.bar = Paint(t:CreateTexture(nil, "BORDER"), "edge")
+        t.bar:SetWidth(3)
+        t.bar:SetPoint("TOPLEFT")
+        t.bar:SetPoint("BOTTOMLEFT")
+        local hl = Paint(t:CreateTexture(nil, "HIGHLIGHT"), "hl")
+        hl:SetAllPoints()
+        t.ic = RoundIcon(t, 18, TAB_ICONS[def[1]] or "Interface\\Icons\\INV_Misc_QuestionMark")
+        t.ic:SetPoint("LEFT", 10, 0)
+        t.label = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        t.label:SetPoint("LEFT", t.ic, "RIGHT", 7, 0)
+        t.label:SetText(def[1])
+        t:SetScript("OnClick", function() ShowPage(i) end)
+        tabs[i] = t
+
+        local pg = CreateFrame("Frame", nil, cfg)
+        pg:SetPoint("TOPLEFT", 166, -58)
+        pg:SetPoint("BOTTOMRIGHT", -10, 10)
+        pages[i] = pg
+        BuildPage(i)
+    end
+    -- group headers: click one to open that section (one open at a time keeps the list short)
+    local headers = {}
+    for gi, g in ipairs(PAGE_GROUPS) do
+        local h = CreateFrame("Button", nil, side)
+        h:SetSize(148, 20)
+        local hbg2 = h:CreateTexture(nil, "BACKGROUND")
+        hbg2:SetAllPoints()
+        hbg2:SetColorTexture(0.08, 0.08, 0.12, 0.9)
+        local hhl = Paint(h:CreateTexture(nil, "HIGHLIGHT"), "hl")
+        hhl:SetAllPoints()
+        h.arrow = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        h.arrow:SetPoint("LEFT", 8, 0)
+        h.label = Paint(h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), "text")
+        h.label:SetPoint("LEFT", 22, 0)
+        h.label:SetText(g.name:upper())
+        h:SetScript("OnClick", function()
+            openGroup = gi
+            LayoutTabs()
+            -- jump to the first page in the section
+            for i, def in ipairs(PAGES) do
+                if PAGE_GROUP[def[1]] == gi and PageAvailable(def) then ShowPage(i) break end
+            end
+        end)
+        headers[gi] = h
+    end
+    -- show tabs only for loaded modules; build pages for modules switched on since
+    LayoutTabs = function()
+        local y = -6
+        for gi, h in ipairs(headers) do
+            local count = 0
+            for i in ipairs(tabs) do
+                if PAGE_GROUP[PAGES[i][1]] == gi and PageAvailable(PAGES[i]) then count = count + 1 end
+            end
+            h:SetShown(count > 0)
+            if count > 0 then
+                h:ClearAllPoints()
+                h:SetPoint("TOPLEFT", 2, y)
+                h.arrow:SetText(gi == openGroup and "-" or "+")
+                y = y - 22
+            end
+            for i, t in ipairs(tabs) do
+                if PAGE_GROUP[PAGES[i][1]] == gi then
+                    local avail = PageAvailable(PAGES[i])
+                    if avail then BuildPage(i) end
+                    local show = avail and gi == openGroup
+                    t:SetShown(show)
+                    if show then
+                        t:ClearAllPoints()
+                        t:SetPoint("TOPLEFT", 2, y)
+                        y = y - 22
+                    end
+                end
+            end
+            if gi == openGroup and count > 0 then y = y - 4 end
+        end
+        -- pages not in any group (shouldn't happen) go at the end
+        for i, t in ipairs(tabs) do
+            if not PAGE_GROUP[PAGES[i][1]] then t:Hide() end
+        end
+    end
+    cfg.LayoutTabs = LayoutTabs
+    LayoutTabs()
+
+    cfg:SetScript("OnHide", function()
+        ns.ExitBindMode()
+        -- closing settings puts the bars back to locked (leaves move mode)
+        if not DB().locked then
+            DB().locked = true
+            DB().editModeUnlocked = nil
+            ns.SafeApply()
+        end
+    end)
+    -- search box in the header
+    local search = CreateFrame("EditBox", "UglyUIConfigSearch", header)
+    search:SetSize(190, 22)
+    search:SetPoint("RIGHT", ver, "LEFT", -12, 0)
+    search:SetAutoFocus(false)
+    search:SetFontObject("GameFontHighlightSmall")
+    search:SetTextInsets(22, 6, 0, 0)
+    Frame1px(search)
+    local mag = search:CreateTexture(nil, "OVERLAY")
+    mag:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+    mag:SetSize(14, 14)
+    mag:SetPoint("LEFT", 5, -1)
+    local hint = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("LEFT", 22, 0)
+    hint:SetText("Search settings...")
+    Tip(search, "Search settings", "Type part of a setting's name or what it does. Enter jumps to the first match.")
+    local results = CreateFrame("Frame", nil, cfg)
+    results:SetPoint("TOPRIGHT", search, "BOTTOMRIGHT", 0, -2)
+    results:SetWidth(330)
+    results:SetFrameLevel(cfg:GetFrameLevel() + 60)
+    results:EnableMouse(true)
+    Frame1px(results, 0.98)
+    results:Hide()
+    results.rows = {}
+    local flash = CreateFrame("Frame", nil, cfg)
+    flash:SetFrameLevel(cfg:GetFrameLevel() + 50)
+    flash.t = Paint(flash:CreateTexture(nil, "OVERLAY"), "hl")
+    flash.t:SetAllPoints()
+    flash:Hide()
+    flash:SetScript("OnUpdate", function(self, dt)
+        self.left = (self.left or 0) - dt
+        self:SetAlpha(math.max(0, self.left / 1.6) * (0.6 + 0.4 * math.sin(self.left * 12)))
+        if self.left <= 0 then self:Hide() end
+    end)
+    local function Go(hit)
+        results:Hide()
+        search:ClearFocus()
+        ShowPage(hit.page)
+        if hit.frame then
+            flash:ClearAllPoints()
+            flash:SetPoint("TOPLEFT", hit.frame, "TOPLEFT", -4, 4)
+            flash:SetPoint("BOTTOMRIGHT", hit.frame, "BOTTOMRIGHT", 4, -4)
+            if hit.frame.GetWidth and hit.frame:GetWidth() < 40 then flash:SetPoint("RIGHT", hit.frame, "RIGHT", 200, 0) end
+            flash.left = 1.6
+            flash:Show()
+        end
+    end
+    local function Find(q)
+        local words = {}
+        for w in q:lower():gmatch("%S+") do words[#words + 1] = w end
+        local hits, seen = {}, {}
+        if #words == 0 then return hits end
+        for _, e in ipairs(searchIndex) do
+            local pageName = PAGES[e.page] and PAGES[e.page][1] or ""
+            if PageAvailable(PAGES[e.page]) then
+                local hay = (e.label .. " " .. pageName .. " " .. e.text):lower()
+                local ok = true
+                for _, w in ipairs(words) do if not hay:find(w, 1, true) then ok = false break end end
+                local key = e.page .. "|" .. e.label
+                if ok and not seen[key] then
+                    seen[key] = true
+                    local lab = e.label:lower()
+                    local score = (lab:find(words[1], 1, true) == 1 and 0) or (lab:find(words[1], 1, true) and 1)
+                        or (pageName:lower():find(words[1], 1, true) and 2) or 3
+                    hits[#hits + 1] = { page = e.page, label = e.label, pageName = pageName, frame = e.frame, score = score }
+                end
+            end
+        end
+        -- page names themselves
+        for i, def in ipairs(PAGES) do
+            if PageAvailable(def) and def[1]:lower():find(words[1], 1, true) and not seen[i .. "|" .. def[1]] then
+                hits[#hits + 1] = { page = i, label = def[1], pageName = "page", score = -1 }
+            end
+        end
+        table.sort(hits, function(a, b) if a.score ~= b.score then return a.score < b.score end return a.label < b.label end)
+        return hits
+    end
+    local function ShowResults()
+        local q = search:GetText() or ""
+        hint:SetShown(q == "" and not search:HasFocus())
+        local hits = Find(q)
+        results.hits = hits
+        if q == "" then results:Hide() return end
+        local n = math.min(#hits, 14)
+        for i = 1, math.max(n, 1) do
+            local r = results.rows[i]
+            if not r then
+                r = CreateFrame("Button", nil, results)
+                r:SetHeight(20)
+                r:SetPoint("TOPLEFT", 3, -3 - (i - 1) * 20)
+                r:SetPoint("RIGHT", -3, 0)
+                local h = Paint(r:CreateTexture(nil, "HIGHLIGHT"), "hl")
+                h:SetAllPoints()
+                r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                r.text:SetPoint("LEFT", 6, 0)
+                r.text:SetPoint("RIGHT", -6, 0)
+                r.text:SetJustifyH("LEFT")
+                r.text:SetWordWrap(false)
+                results.rows[i] = r
+            end
+            local hit = hits[i]
+            if hit then
+                r.text:SetText(hit.label .. "   |cff888888" .. hit.pageName .. "|r")
+                r:SetScript("OnClick", function() Go(hit) end)
+            else
+                r.text:SetText("|cff888888No settings match.|r")
+                r:SetScript("OnClick", nil)
+            end
+            r:Show()
+        end
+        for i = math.max(n, 1) + 1, #results.rows do results.rows[i]:Hide() end
+        results:SetHeight(math.max(n, 1) * 20 + 6)
+        results:Show()
+        Repaint()
+    end
+    search:SetScript("OnTextChanged", ShowResults)
+    search:SetScript("OnEditFocusGained", function() hint:Hide() ShowResults() end)
+    search:SetScript("OnEditFocusLost", function()
+        hint:SetShown((search:GetText() or "") == "")
+        C_Timer.After(0.2, function() if not search:HasFocus() then results:Hide() end end)
+    end)
+    search:SetScript("OnEnterPressed", function() local h = results.hits and results.hits[1] if h then Go(h) end end)
+    search:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() results:Hide() end)
+    cfg.search = search
+
+    cfg.ShowPageByName = function(name)
+        for i, def in ipairs(PAGES) do if def[1] == name then ShowPage(i) end end
+    end
+    ShowPage(1)
+    Repaint()
+    cfg:Hide()
+end
+
+StaticPopupDialogs["PADSTYLEBARS_DELETE_PROFILE"] = {
+    text = "Delete the UglyUI profile '%s'?",
+    button1 = YES, button2 = NO,
+    OnAccept = function(_, name) ns.DeleteProfile(name) end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+
+StaticPopupDialogs["UGLYUI_RELOAD_SETTINGS"] = {
+    text = "%s\n\nReload now to switch?",
+    button1 = RELOADUI or "Reload", button2 = LATER or "Later",
+    OnAccept = function() ReloadUI() end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+
+StaticPopupDialogs["UGLYUI_FORGET_CHAR"] = {
+    text = "Forget this character's own UglyUI settings and go back to the shared ones? (Reloads.)",
+    button1 = YES, button2 = NO,
+    OnAccept = function() ns.ForgetCharSettings() ReloadUI() end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+
+StaticPopupDialogs["PADSTYLEBARS_RESET"] = {
+    text = "Reset all UglyUI settings? (Your spells on the bars are not touched.)",
+    button1 = YES, button2 = NO,
+    OnAccept = function() ns.ResetAll() end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+
+function ns.RefreshConfig()
+    if not cfg then return end
+    cfg.bindActive = bindMode
+    Repaint()
+    for _, w in ipairs(widgets) do
+        local ok, err = pcall(w.Refresh, w)
+        if not ok then P("settings refresh error: " .. tostring(err)) break end
+    end
+end
+
+function ns.RefreshConfigTabs()
+    if cfg and cfg.LayoutTabs then cfg.LayoutTabs() ns.RefreshConfig() end
+end
+
+function ns.OpenConfigTab(name)
+    if not cfg then BuildConfig() end
+    cfg:Show()
+    cfg.ShowPageByName(name)
+    ns.RefreshConfig()
+end
+
+function ns.ToggleConfig()
+    if not cfg then BuildConfig() end
+    if cfg:IsShown() then cfg:Hide() else cfg:Show() ns.RefreshConfig() end
+end
+
+---------------------------------------------------------------------------
+-- Minimap button
+---------------------------------------------------------------------------
+local mmb
+
+local function PlaceMinimapButton()
+    local a = math.rad(DB().minimap.angle or 215)
+    local r = (Minimap:GetWidth() / 2) + 8
+    mmb:ClearAllPoints()
+    mmb:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+end
+
+function ns.UpdateMinimapButton()
+    if not mmb then return end
+    mmb:SetShown(not DB().minimap.hide)
+    PlaceMinimapButton()
+    if ns.RefreshConfig then ns.RefreshConfig() end
+end
+
+function ns.CreateMinimapButton()
+    if mmb or not Minimap then return end
+    mmb = CreateFrame("Button", "UglyUIMinimapButton", Minimap)
+    mmb:SetSize(32, 32)
+    mmb:SetFrameStrata("MEDIUM")
+    mmb:SetFrameLevel(8)
+    mmb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    mmb:RegisterForDrag("LeftButton")
+    ns.minimapButton = mmb
+
+    -- custom uUI crest (no Blizzard tracking ring)
+    local glow = mmb:CreateTexture(nil, "BACKGROUND")
+    glow:SetTexture(ns.SOFT)
+    glow:SetBlendMode("ADD")
+    glow:SetPoint("CENTER")
+    glow:SetSize(48, 48)
+    glow:SetVertexColor(0.7, 0.3, 1, 0)
+    local icon = mmb:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture(ns.MEDIA .. "MinimapIcon.tga")
+    icon:SetAllPoints()
+    mmb.icon = icon
+    mmb:SetScript("OnMouseDown", function() icon:SetPoint("TOPLEFT", 1, -1) icon:SetPoint("BOTTOMRIGHT", 1, -1) end)
+    mmb:SetScript("OnMouseUp", function() icon:SetAllPoints() end)
+    mmb:HookScript("OnEnter", function() glow:SetVertexColor(0.7, 0.3, 1, 0.6) end)
+    mmb:HookScript("OnLeave", function() glow:SetVertexColor(0.7, 0.3, 1, 0) end)
+
+    mmb:SetScript("OnClick", function(_, btn)
+        if btn == "RightButton" then
+            DB().locked = not DB().locked
+            P(DB().locked and "bars locked." or "bars unlocked - drag to move.")
+            ns.SafeApply()
+        else
+            ns.ToggleConfig()
+        end
+    end)
+    mmb:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local px, py = GetCursorPosition()
+            local s = Minimap:GetEffectiveScale()
+            DB().minimap.angle = math.deg(math.atan2(py / s - my, px / s - mx))
+            PlaceMinimapButton()
+        end)
+    end)
+    mmb:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    mmb:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+        GameTooltip:AddLine("UglyUI")
+        GameTooltip:AddLine("Left-click: settings", 1, 1, 1)
+        GameTooltip:AddLine("Right-click: lock / unlock bars", 1, 1, 1)
+        GameTooltip:AddLine("Drag: move this button", 1, 1, 1)
+        if ns.OpenDrawer and DB().drawer and DB().drawer.enabled then
+            GameTooltip:AddLine(("Your other minimap buttons (%d) are in the drawer."):format(ns.DrawerCount and ns.DrawerCount() or 0), 0.7, 0.7, 1)
+            ns.OpenDrawer(self)
+        end
+        GameTooltip:Show()
+    end)
+    mmb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    ns.UpdateMinimapButton()
+end

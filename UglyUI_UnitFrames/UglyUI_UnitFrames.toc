@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffUnit Frames|r
+## Notes: Player, target, target-of-target and party frames in your UglyUI theme. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.3-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Misc_Head_Human_01
+## Category: UglyUI
+## Group: UglyUI
+
+Frames.lua
