@@ -2095,7 +2095,7 @@ PAGES[#PAGES + 1] = { "About", function(p)
         "|cffffd200UglyUI|r  " .. (okV and ver and ("v" .. ver) or "") .. "   -   |cff4fe8ffawesome UI, ugly name|r",
         "Made by |cffff4fd8Ugly Shammy|r, an Enhancement Shaman in WoW Forever who wanted bars that fit the way he actually plays - mouse wheel, controller, touchscreen, or plain old keyboard.",
         "Vibe coded with Claude. Splash art made with ChatGPT. Original sounds, art and announcer lines.",
-        "|cffbcd0ffSlash commands|r:  /ugly  -  /ugly setup  -  /ugly modules  -  /ugly status  -  /ugly version  -  /ugly fanfare  -  /ugly help  -  /uw name  -  /uway x y",
+        "|cffbcd0ffSlash commands|r:  /ugly  -  /ugly setup  -  /ugly modules  -  /ugly status  -  /ugly version  -  /ugly whatsnew  -  /ugly fanfare  -  /ugly help  -  /uw name  -  /uway x y",
         "|cffbcd0ffUpdates|r: the CurseForge app, or " .. (ns.UPDATE_URL or "curseforge.com/wow/addons/uglyui") .. ". UglyUI also tells you in chat when someone in your guild or group has a newer version.   |cffbcd0ffSource|r: " .. (ns.SOURCE_URL or "github.com/GRiDDiM/uglyui"),
         "Found a bug or have an idea? Send it to Ugly Shammy in game, or open an issue on GitHub.",
     }, "\n\n")
@@ -2105,6 +2105,12 @@ PAGES[#PAGES + 1] = { "About", function(p)
     fs:SetJustifyH("LEFT")
     fs:SetSpacing(4)
     fs:SetText(about)
+    if ns.ShowWhatsNew then
+        local wn = PushButton(p, 0, 0, 160, "What's new", function() ns.ShowWhatsNew() end,
+            "What's new", "The notes for this version of UglyUI. Also /ugly whatsnew.")
+        wn:ClearAllPoints()
+        wn:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -14)
+    end
 end }
 
 -- tab order, and which module each optional tab belongs to (hidden while that module isn't loaded)

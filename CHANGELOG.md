@@ -2,6 +2,10 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.4-beta (2026-11-29)
+- **What's New panel.** After each update, UglyUI shows that version's notes once, laid right over your chat window instead of the middle of the screen. It waits until you're out of combat and after the first-time setup. Tick **Don't show update notes again** to turn it off. Open it any time with `/ugly whatsnew` or the new **What's new** button on the About tab.
+- The class bars for every class from 1.5.3-beta are in the update notes, so players who already updated see them too.
+
 ## 1.5.3-beta (2026-11-29)
 - **Class bars for every class.** Shaman (totems & imbues) and Rogue (poisons) already had one; now the other seven classes get a clickable bar in Class Helpers that shows what they keep up and casts or uses it in one click. Each button shows time left or a count, and dims and pulses when the thing is missing.
   - Warrior: stances, Battle / Commanding Shout

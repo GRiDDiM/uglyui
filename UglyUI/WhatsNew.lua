@@ -1,0 +1,326 @@
+-- UglyUI - What's New
+-- After an update, shows the new version's notes once, laid over the main chat window instead of the
+-- middle of the screen. "Don't show update notes again" turns it off; /ugly whatsnew opens it any time
+-- (and is where you turn it back on).
+--
+-- Adding notes for a release: put a new entry at the TOP of NOTES whose version matches
+-- "## Version:" in UglyUI.toc exactly. A version with no entry shows nothing.
+
+local ADDON, ns = ...
+
+local NOTES = {
+    { version = "1.5.4-beta", lines = {
+        "|cffffd200What's New panel|r - this window. It pops up once after each update, right over your chat, and stays out of the middle of your screen.",
+        "|cffffd200Class bars for every class|r - new class buttons in Helpers for all 9 classes. Pick what you want per spec on each spec tab (/ugly > Helpers):",
+        "    Warrior: stances and shout.  Hunter: aspect, Trueshot, pet (call, revive, mend, happiness ring) and ammo.",
+        "    Mage: armor, intellect, mana gem, conjured water and food (left-click to use, right-click to conjure).",
+        "    Druid: forms, Mark, Thorns, Omen.  Priest: Inner Fire, Fortitude, Spirit, Shadow Protection, Fear Ward, Shadowform.",
+        "    Warlock: armor, demon, shards, healthstone, soulstone.  Paladin: seal, blessing, aura, Righteous Fury.",
+        "Tick |cffffd200Don't show update notes again|r below if you'd rather not see it. Open it any time with |cffffd200/ugly whatsnew|r or the |cffffd200What's new|r button on the About tab.",
+    } },
+    { version = "1.5.3-beta", lines = {
+        "|cffffd200Update notices|r - a chat line and a note on the settings window when a newer UglyUI is out. |cffffd200/ugly version|r checks.",
+        "The source code is on GitHub, linked on the About tab.",
+    } },
+}
+
+local MAX_ENTRIES = 3        -- most versions shown at once (when you skipped a few updates)
+local MIN_W, MIN_H = 380, 200
+local DELAY = 4              -- seconds after login before it shows
+
+local M = { key = "whatsnew" }
+ns.RegisterModule(M)
+
+---------------------------------------------------------------------------
+-- Saved state: account-wide, so it shows once per update, not once per character
+---------------------------------------------------------------------------
+local function Store()
+    local g = ns.globalDB or (ns.GetDB and ns.GetDB())
+    if not g then return {} end
+    if type(g.whatsNew) ~= "table" then g.whatsNew = {} end
+    return g.whatsNew
+end
+
+-- a full settings reset shouldn't bring old notes back
+do
+    local origReset = ns.ResetAll
+    if origReset then
+        function ns.ResetAll(...)
+            local keep = ns.globalDB and ns.globalDB.whatsNew
+            origReset(...)
+            if keep and ns.globalDB then ns.globalDB.whatsNew = keep end
+        end
+    end
+end
+
+local function CurrentVersion()
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local ok, v = pcall(get, ADDON, "Version")
+    if ok and type(v) == "string" and v ~= "" then return v end
+end
+
+-- entries from the current version down, stopping at stopAt (the last version you saw)
+local function Entries(stopAt, limit)
+    local cur = CurrentVersion()
+    local start
+    for i, e in ipairs(NOTES) do
+        if e.version == cur then start = i break end
+    end
+    if not start then return {} end
+    local list = {}
+    for i = start, #NOTES do
+        local e = NOTES[i]
+        if e.version == stopAt or #list >= limit then break end
+        list[#list + 1] = e
+    end
+    return list
+end
+
+---------------------------------------------------------------------------
+-- The window
+---------------------------------------------------------------------------
+local f = CreateFrame("Frame", "UglyUIWhatsNew", UIParent)
+f:SetFrameStrata("DIALOG")
+f:SetFrameLevel(40)
+f:SetToplevel(true)
+f:EnableMouse(true)
+f:SetClampedToScreen(true)
+f:Hide()
+tinsert(UISpecialFrames, "UglyUIWhatsNew")   -- Esc closes it
+
+local glow = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+glow:SetTexture(ns.SOFT)
+glow:SetBlendMode("ADD")
+glow:SetPoint("TOPLEFT", -40, 40)
+glow:SetPoint("BOTTOMRIGHT", 40, -40)
+glow:SetAlpha(0.3)
+local edge = f:CreateTexture(nil, "BACKGROUND", nil, -6)
+edge:SetAllPoints()
+local body = f:CreateTexture(nil, "BACKGROUND", nil, -5)
+body:SetPoint("TOPLEFT", 2, -2)
+body:SetPoint("BOTTOMRIGHT", -2, 2)
+body:SetColorTexture(0.025, 0.02, 0.045, 0.97)
+local band = f:CreateTexture(nil, "BACKGROUND", nil, -4)
+band:SetPoint("TOPLEFT", 2, -2)
+band:SetPoint("TOPRIGHT", -2, -2)
+band:SetHeight(28)
+
+-- a few slow pulses of the glow so it catches your eye
+local pulse = glow:CreateAnimationGroup()
+pulse:SetLooping("BOUNCE")
+local fade = pulse:CreateAnimation("Alpha")
+fade:SetFromAlpha(0.15)
+fade:SetToAlpha(0.6)
+fade:SetDuration(0.8)
+local pulses = 0
+pulse:SetScript("OnLoop", function(self)
+    pulses = pulses + 1
+    if pulses >= 6 then self:Stop() glow:SetAlpha(0.3) end
+end)
+
+local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+title:SetPoint("TOPLEFT", 12, -9)
+title:SetPoint("RIGHT", -40, 0)
+title:SetJustifyH("LEFT")
+title:SetWordWrap(false)
+
+local close = CreateFrame("Button", nil, f)
+close:SetSize(22, 22)
+close:SetPoint("TOPRIGHT", -5, -5)
+close.bg = close:CreateTexture(nil, "BACKGROUND")
+close.bg:SetAllPoints()
+close.bg:SetColorTexture(0, 0, 0, 0.6)
+close.hl = close:CreateTexture(nil, "HIGHLIGHT")
+close.hl:SetAllPoints()
+close.hl:SetColorTexture(1, 1, 1, 0.12)
+close.t = close:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+close.t:SetPoint("CENTER")
+close.t:SetText("X")
+close:SetScript("OnClick", function() f:Hide() end)
+
+local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+sf:SetPoint("TOPLEFT", 12, -36)
+sf:SetPoint("BOTTOMRIGHT", -30, 42)
+local child = CreateFrame("Frame", nil, sf)
+child:SetSize(1, 1)
+sf:SetScrollChild(child)
+local text = child:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+text:SetPoint("TOPLEFT", 0, 0)
+text:SetJustifyH("LEFT")
+text:SetJustifyV("TOP")
+text:SetSpacing(3)
+
+local function FitText()
+    local w = sf:GetWidth()
+    if not w or w <= 0 then return end
+    child:SetWidth(w)
+    text:SetWidth(w)
+    child:SetHeight(text:GetStringHeight() + 6)
+end
+sf:SetScript("OnSizeChanged", FitText)
+
+-- footer: checkbox + Got it
+local cb = CreateFrame("CheckButton", nil, f)
+cb:SetSize(16, 16)
+cb:SetPoint("BOTTOMLEFT", 12, 14)
+cb.edge = cb:CreateTexture(nil, "BACKGROUND", nil, -2)
+cb.edge:SetAllPoints()
+cb.bg = cb:CreateTexture(nil, "BACKGROUND", nil, -1)
+cb.bg:SetPoint("TOPLEFT", 1, -1)
+cb.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+cb.bg:SetColorTexture(0.06, 0.05, 0.1, 1)
+local chk = cb:CreateTexture(nil, "ARTWORK")
+chk:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+chk:SetPoint("TOPLEFT", -4, 4)
+chk:SetPoint("BOTTOMRIGHT", 4, -4)
+cb:SetCheckedTexture(chk)
+cb.t = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+cb.t:SetPoint("LEFT", cb, "RIGHT", 6, 0)
+cb.t:SetText("Don't show update notes again")
+cb:SetHitRectInsets(0, -(cb.t:GetStringWidth() + 8), -3, -3)
+cb:SetScript("OnClick", function(self) Store().off = self:GetChecked() and true or false end)
+
+local ok = CreateFrame("Button", nil, f)
+ok:SetSize(90, 22)
+ok:SetPoint("BOTTOMRIGHT", -12, 11)
+ok.edge = ok:CreateTexture(nil, "BACKGROUND", nil, -2)
+ok.edge:SetAllPoints()
+ok.bg = ok:CreateTexture(nil, "BACKGROUND", nil, -1)
+ok.bg:SetPoint("TOPLEFT", 1, -1)
+ok.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+ok.bg:SetColorTexture(0.06, 0.05, 0.1, 0.95)
+ok.hl = ok:CreateTexture(nil, "HIGHLIGHT")
+ok.hl:SetAllPoints()
+ok.hl:SetColorTexture(1, 1, 1, 0.08)
+ok.t = ok:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+ok.t:SetPoint("CENTER")
+ok.t:SetText("Got it")
+ok:SetScript("OnClick", function() f:Hide() end)
+
+local function Repaint()
+    local r, g, b = 0.55, 0.58, 0.66
+    if ns.BorderRGB and ns.GetDB and ns.GetDB() then r, g, b = ns.BorderRGB() end
+    edge:SetColorTexture(r, g, b, 0.9)
+    band:SetColorTexture(r, g, b, 0.22)
+    glow:SetVertexColor(r, g, b, 1)
+    cb.edge:SetColorTexture(r, g, b, 0.9)
+    ok.edge:SetColorTexture(r, g, b, 0.9)
+    title:SetTextColor(math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, b * 0.6 + 0.4))
+end
+
+-- same spot and size as the main chat window (tabs included), never smaller than MIN_W x MIN_H
+local function Place()
+    f:ClearAllPoints()
+    local cf = ChatFrame1 or DEFAULT_CHAT_FRAME
+    local w, h = 0, 0
+    if cf and cf:IsVisible() and cf:GetLeft() then
+        local k = cf:GetEffectiveScale() / f:GetEffectiveScale()
+        w, h = cf:GetWidth() * k, cf:GetHeight() * k
+    end
+    if w > 0 and h > 0 then
+        f:SetSize(math.max(MIN_W, w + 14), math.max(MIN_H, h + 38))   -- +38 covers the tabs above the chat
+        f:SetPoint("BOTTOMLEFT", cf, "BOTTOMLEFT", -6, -8)
+    else
+        -- chat hidden or missing: bottom-left corner, where chat normally is
+        f:SetSize(MIN_W + 40, MIN_H + 40)
+        f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 30, 140)
+    end
+end
+
+local function Open(list)
+    if not list or #list == 0 then return end
+    local cur = CurrentVersion() or ""
+    title:SetText(#list > 1 and "What's new in UglyUI" or ("What's new in UglyUI " .. list[1].version))
+    local out = {}
+    for i, e in ipairs(list) do
+        if #list > 1 then
+            if i > 1 then out[#out + 1] = " " end
+            out[#out + 1] = "|cffffd200" .. e.version .. (e.version == cur and " (you have this)" or "") .. "|r"
+        end
+        for _, l in ipairs(e.lines) do out[#out + 1] = l:find("^%s") and l or ("- " .. l) end   -- indented lines are sub-points
+    end
+    out[#out + 1] = " "
+    out[#out + 1] = "|cff888888Type /ugly whatsnew to see this again.|r"
+    text:SetText(table.concat(out, "\n"))
+    cb:SetChecked(Store().off and true or false)
+    Repaint()
+    Place()
+    f:Show()
+    FitText()
+    sf:SetVerticalScroll(0)
+    pulses = 0
+    pulse:Play()
+    if PlaySound and SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPEN then pcall(PlaySound, SOUNDKIT.IG_MAINMENU_OPEN) end
+end
+
+-- closing it any way (Got it, X, Esc) counts as seen
+f:SetScript("OnHide", function()
+    pulse:Stop()
+    local cur = CurrentVersion()
+    if cur then Store().seen = cur end
+end)
+
+function ns.ShowWhatsNew()
+    local list = Entries(nil, MAX_ENTRIES)
+    if #list == 0 and NOTES[1] then list = { NOTES[1] } end
+    Open(list)
+end
+
+-- /ugly whatsnew (also /ugly new, /ugly changes)
+do
+    local orig = SlashCmdList and SlashCmdList.UGLYUI
+    if orig then
+        SlashCmdList.UGLYUI = function(msg)
+            local c = ((msg or ""):match("^%s*(%S+)") or ""):lower()
+            if c == "whatsnew" or c == "new" or c == "changes" then ns.ShowWhatsNew() return end
+            return orig(msg)
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Showing it after an update: once, out of combat, after the welcome screen is gone
+---------------------------------------------------------------------------
+local waiting
+
+local function TryAuto()
+    if not waiting then return end
+    if InCombatLockdown() then return end              -- PLAYER_REGEN_ENABLED tries again
+    local w = _G.UglyUIWelcome
+    if w and w:IsShown() then return end              -- the welcome's OnHide tries again
+    local list = waiting
+    waiting = nil
+    Open(list)
+end
+
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:SetScript("OnEvent", function() if waiting then C_Timer.After(1, TryAuto) end end)
+
+local inited
+function M.init()
+    if inited then return end
+    inited = true
+    local S = Store()
+    local cur = CurrentVersion()
+    if not cur then return end
+    local db = ns.GetDB and ns.GetDB()
+    -- brand-new install: the welcome screen covers it, nothing to announce
+    if S.seen == nil and db and not db.setupDone then S.seen = cur return end
+    if S.off or S.seen == cur then S.seen = cur return end
+    -- first time with this window (no record yet): only this version's notes
+    local list = Entries(S.seen, S.seen and MAX_ENTRIES or 1)
+    if #list == 0 then S.seen = cur return end
+    waiting = list
+    local w = _G.UglyUIWelcome
+    if w and not w.uglyWhatsNewHook then
+        w.uglyWhatsNewHook = true
+        w:HookScript("OnHide", function() if waiting then C_Timer.After(1, TryAuto) end end)
+    end
+    C_Timer.After(DELAY, TryAuto)
+end
+
+-- follow theme changes while it's open
+function M.apply()
+    if f:IsShown() then Repaint() end
+end

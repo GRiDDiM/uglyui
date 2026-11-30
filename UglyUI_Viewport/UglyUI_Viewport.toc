@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffScreen Edge Art|r
 ## Notes: Glow, neon lines and theme art around the screen edges. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.3-beta
+## Version: 1.5.4-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Spell_Nature_LightningShield
