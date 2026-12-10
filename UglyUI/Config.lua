@@ -1292,10 +1292,19 @@ PAGES[#PAGES + 1] = { "Bags", function(p)
     Checkbox(p, L, -196, "Warn when bags are almost full", "bags.warn",
         "A small warning in the lower right. Click it to open your bags, Shift+drag to move it.")
     Stepper(p, L, -226, "Warn at free slots", "bags.warnAt", 1, 0, 20, nil, "Show the warning when this many slots (or fewer) are left.")
+    Heading(p, L, -262, "Bank badges")
+    Checkbox(p, L, -280, "Mark things to bank", "bags.bankIcons",
+        "While your bank is open, a bank icon on items you could put away. Hover one to see why. Pick which kinds below.")
+    Checkbox(p, L, -304, "Recipes I can't use yet", "bags.bankRules.patterns", "Patterns and recipes for your professions that need more skill than you have.")
+    Checkbox(p, L, -328, "Recipes for other professions", "bags.bankRules.otherProf", "Recipes for professions you don't have (often worth selling instead).")
+    Checkbox(p, L, -352, "Gear for a later level", "bags.bankRules.later", "Gear you can't wear yet, or that's an upgrade for later.")
+    Checkbox(p, L, -376, "Trade goods I don't use", "bags.bankRules.unusedMats",
+        "Trade goods none of your recipes use (after the crafting helper has seen your profession once).")
+    Checkbox(p, L, -400, "Soulbound gear, not an upgrade", "bags.bankRules.boundGear", "Soulbound gear that isn't better than what you wear - it can't go on the auction house.")
     PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
     Note(p, R, -94, "Also: |cffffd200/ubags|r\n\nSearch dims everything that doesn't match. Sort uses the game's own sorting.\n\n"
         .. "Special bags (ammo, herb, soul bags...) don't count toward the almost-full warning.\n\n"
-        .. "The bank still uses Blizzard's window for now.")
+        .. "The bank still uses Blizzard's window for now. Bank badges show on these bags while it's open.")
 end }
 
 PAGES[#PAGES + 1] = { "Treasurer", function(p)

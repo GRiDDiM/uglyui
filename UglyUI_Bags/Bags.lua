@@ -19,6 +19,14 @@ local M = {
         warn      = true,     -- "bags almost full" warning
         warnAt    = 4,        -- free slots left when the warning shows
         questIcons = true,    -- a "!" on items that start a quest, a "?" badge + gold border on other quest items
+        bankIcons = true,     -- while the bank is open, a bank badge on things you could put away
+        bankRules = {         -- which things count (it's a matter of taste, so each rule can be switched off)
+            patterns  = true, -- recipes / patterns for your professions that your skill can't use yet
+            otherProf = false,-- recipes for professions you don't have (often better sold)
+            later     = true, -- gear for a later level
+            unusedMats = true,-- trade goods none of your recipes use
+            boundGear = true, -- soulbound gear that isn't an upgrade (can't go on the auction house)
+        },
         alts      = {},       -- ["Name-Realm"] = { gold, class, level, t }
         ignore    = {},       -- [bag] = true: the Sort button leaves this bag alone
         assign    = {},       -- [bag] = "equip" | "consumable" | "trade" | "junk" | "quest": sorting fills it with those first
@@ -409,6 +417,139 @@ local function QuestState(bag, slot, id)
         if ok and classID == 12 then return "quest" end   -- Quest item class
     end
 end
+---------------------------------------------------------------------------
+-- Bank badges: while your bank is open, mark things you don't need to carry (each rule can be turned off)
+---------------------------------------------------------------------------
+local bankOpen = false
+local BANK_ICON = "Interface\\Minimap\\Tracking\\Banker"
+-- never: hearthstone and gathering / crafting tools
+local KEEP = { [6948] = true, [7005] = true, [2901] = true, [5956] = true, [6219] = true, [6256] = true, [12709] = true }
+
+local scanTip
+local function TooltipLines(bag, slot)
+    local out = {}
+    if C_TooltipInfo and C_TooltipInfo.GetBagItem then
+        local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+        if ok and type(data) == "table" and type(data.lines) == "table" then
+            for _, l in ipairs(data.lines) do if type(l.leftText) == "string" then out[#out + 1] = l.leftText end end
+            return out
+        end
+    end
+    if not scanTip then
+        scanTip = CreateFrame("GameTooltip", "UglyUIBagsScanTip", nil, "GameTooltipTemplate")
+        scanTip:SetOwner(UIParent, "ANCHOR_NONE")
+    end
+    scanTip:ClearLines()
+    if not pcall(scanTip.SetBagItem, scanTip, bag, slot) then return out end
+    for i = 1, scanTip:NumLines() do
+        local fs = _G["UglyUIBagsScanTipTextLeft" .. i]
+        local t = fs and fs:GetText()
+        if t then out[#out + 1] = t end
+    end
+    return out
+end
+
+local function MyProfessions()
+    local out = {}
+    if GetProfessions and GetProfessionInfo then
+        for _, idx in ipairs({ GetProfessions() }) do
+            if idx then
+                local ok, name, _, rank = pcall(GetProfessionInfo, idx)
+                if ok and name then out[name] = rank or 0 end
+            end
+        end
+    end
+    return out
+end
+
+local function IsBound(bag, slot)
+    if C_Item and C_Item.IsBound and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+        local ok, loc = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+        if ok and loc then
+            local ok2, b = pcall(C_Item.IsBound, loc)
+            if ok2 then return b and true or false end
+        end
+    end
+    for _, t in ipairs(TooltipLines(bag, slot)) do if t == (ITEM_SOULBOUND or "Soulbound") then return true end end
+    return false
+end
+
+-- why this could go in the bank, or nil
+local function BankReason(bag, slot, id, link)
+    if not (bankOpen and id and db and db.bags.bankIcons) or KEEP[id] then return nil end
+    local R = db.bags.bankRules or {}
+    if QuestState(bag, slot, id) then return nil end
+    local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local ok, _, _, _, equipLoc, _, classID = pcall(inst, id)
+    if not ok then return nil end
+    if classID == 9 and (R.patterns or R.otherProf) then
+        -- "Requires Leatherworking (150)", unless you already know it
+        local prof, need
+        for _, t in ipairs(TooltipLines(bag, slot)) do
+            if t == (ITEM_SPELL_KNOWN or "Already known") then return nil end
+            local p, n = t:match("^Requires (.-) %((%d+)%)$")
+            if p then prof, need = p, tonumber(n) end
+        end
+        if prof then
+            local mine = MyProfessions()[prof]
+            if mine and R.patterns and mine < need then
+                return ("a %s recipe you can't use yet (needs %d, you have %d)"):format(prof, need, mine)
+            elseif not mine and R.otherProf then
+                return ("a recipe for %s, which you don't have"):format(prof)
+            end
+        end
+        return nil
+    end
+    if (classID == 2 or classID == 4) and equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_BAG" then
+        local status = ns.GearCompare and link and ns.GearCompare(link)
+        local minLevel = GII and select(5, GII(link or id)) or 0
+        if R.later and (status == "later" or (tonumber(minLevel) or 0) > (UnitLevel("player") or 1)) then
+            return "gear for a later level"
+        end
+        if R.boundGear and status ~= "upgrade" and status ~= "later" and IsBound(bag, slot) then
+            return "soulbound and not an upgrade (it can't go on the auction house)"
+        end
+        return nil
+    end
+    if (classID == 7 or classID == 5) and R.unusedMats then
+        local C = db.craft
+        -- only once the crafting helper has seen your recipes, so nothing gets marked by mistake
+        if C and type(C.reagents) == "table" and next(C.reagents) then
+            if C.reagents[id] or (C.made and C.made[id]) then return nil end
+            return "a trade good none of your recipes use"
+        end
+    end
+    return nil
+end
+
+local function BankBadge(b, bag, slot, id, link)
+    local why = BankReason(bag, slot, id, link)
+    b.uglyBankReason = why
+    if not why then
+        if b.uglyBank then b.uglyBank:Hide() b.uglyBankHalo:Hide() end
+        return
+    end
+    if not b.uglyBank then
+        b.uglyBankHalo = b:CreateTexture(nil, "OVERLAY", nil, 6)
+        b.uglyBankHalo:SetTexture(ns.SOFT)
+        b.uglyBankHalo:SetVertexColor(0, 0, 0, 0.9)
+        b.uglyBankHalo:SetSize(26, 26)
+        b.uglyBank = b:CreateTexture(nil, "OVERLAY", nil, 7)
+        b.uglyBank:SetSize(16, 16)
+        b.uglyBank:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", -2, -2)
+        b.uglyBank:SetTexture(BANK_ICON)
+        b.uglyBankHalo:SetPoint("CENTER", b.uglyBank, "CENTER")
+        b:HookScript("OnEnter", function(self)
+            if self.uglyBankReason and bankOpen and GameTooltip:IsOwned(self) then
+                GameTooltip:AddLine("|cff66ccffUglyUI: bank this|r - " .. self.uglyBankReason, 1, 1, 1, true)
+                GameTooltip:Show()
+            end
+        end)
+    end
+    b.uglyBank:Show()
+    b.uglyBankHalo:Show()
+end
+
 local function QuestBadge(b, bag, slot, id)
     local st = id and db and db.bags.questIcons and QuestState(bag, slot, id)
     if not st then
@@ -473,6 +614,7 @@ local function UpdateButton(b, bag, slot)
     end
     pcall(Quiet, b, bag, slot)
     pcall(QuestBadge, b, bag, slot, id)
+    pcall(BankBadge, b, bag, slot, id, link)
     if b.UpdateTooltip and GameTooltip:IsOwned(b) then pcall(b.UpdateTooltip, b) end
 end
 
@@ -912,6 +1054,11 @@ end
 local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", function(_, event)
     if not (db and db.bags.enabled) then return end
+    if event == "BANKFRAME_OPENED" then
+        bankOpen = true
+    elseif event == "BANKFRAME_CLOSED" then
+        bankOpen = false
+    end
     if event == "PLAYER_MONEY" or event == "PLAYER_LEVEL_UP" or event == "PLAYER_ENTERING_WORLD" then
         SaveGold()
         if event == "PLAYER_ENTERING_WORLD" then HookBlizzardBags() BindKeys() needLayout = true end
@@ -934,7 +1081,7 @@ function M.init()
     for _, e in ipairs({ "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN", "PLAYERBAGSLOTS_CHANGED",
                          "BAG_CONTAINER_UPDATE", "PLAYER_MONEY", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD",
                          "PLAYER_REGEN_ENABLED", "INVENTORY_SEARCH_UPDATE", "GET_ITEM_INFO_RECEIVED", "UPDATE_BINDINGS",
-                         "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN" }) do
+                         "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "BANKFRAME_OPENED", "BANKFRAME_CLOSED" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
     HookBlizzardBags()
