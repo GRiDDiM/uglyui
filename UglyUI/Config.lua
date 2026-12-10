@@ -1302,6 +1302,9 @@ PAGES[#PAGES + 1] = { "Bags", function(p)
         "Trade goods none of your recipes use (after the crafting helper has seen your profession once).")
     Checkbox(p, L, -400, "Soulbound gear, not an upgrade", "bags.bankRules.boundGear", "Soulbound gear that isn't better than what you wear - it can't go on the auction house.")
     PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
+    PushButton(p, R, -330, 206, "Bag upgrades...", function()
+        if ns.ShowGoals then ns.ShowGoals("bags") else ns.P("bag upgrades come with the Goals module - turn it on in Modules, then restart WoW.") end
+    end, "Bag upgrades", "Your bags and their sizes, and what to get next (bigger bags, profession bags, a reagent bag). Also |cffffd200/ubagup|r.")
     Note(p, R, -94, "Also: |cffffd200/ubags|r\n\nSearch dims everything that doesn't match. Sort uses the game's own sorting.\n\n"
         .. "Special bags (ammo, herb, soul bags...) don't count toward the almost-full warning.\n\n"
         .. "The bank still uses Blizzard's window for now. Bank badges show on these bags while it's open.")
@@ -1945,6 +1948,25 @@ PAGES[#PAGES + 1] = { "Waypoint", function(p)
         .. "marker can't be pointed at.")
 end }
 
+PAGES[#PAGES + 1] = { "Goals", function(p)
+    Heading(p, L, -6, "Goals")
+    Note(p, L, -24, "What you're working toward, in one window with three tabs. Everything updates by itself as you play.")
+    PushButton(p, L, -60, 206, "Attunements", function() if ns.ShowGoals then ns.ShowGoals("attune") end end, "Attunements",
+        "Raid and dungeon attunements and keys, your class's important quests and class mounts: done, in progress, or where they start "
+        .. "(the quest giver for your race).")
+    PushButton(p, L, -88, 206, "Gold goals", function() if ns.ShowGoals then ns.ShowGoals("gold") end end, "Gold goals",
+        "Your next class training and what it costs (read from your trainer), riding at 40 and 60, a savings bar, and ways to make the gold.")
+    PushButton(p, L, -116, 206, "Bag upgrades", function() if ns.ShowGoals then ns.ShowGoals("bags") end end, "Bag upgrades",
+        "Your bags and their sizes, and what to get next: bigger bags to buy, make or find, profession bags and a reagent bag.")
+    Note(p, L, -152, "Also: |cffffd200/ugoals|r (attunements), |cffffd200/ugoals gold|r, |cffffd200/ubagup|r (bags).")
+    Heading(p, R, -6, "Good to know")
+    Note(p, R, -24, "Training costs: open your class trainer once and UglyUI reads every spell that's coming and what it costs.\n\n"
+        .. "Riding: guide prices until you open a riding trainer, then the real price.\n\n"
+        .. "Gold ideas use auction prices from the Treasurer - run a bargain scan at the auction house for real numbers.\n\n"
+        .. "Bag sizes are read from each bag's tooltip in the game, so the list can take a moment to fill in the first time.\n\n"
+        .. "Attunements count as done when you finished any version of the final quest (Forever often has one per race) or hold the key.")
+end }
+
 PAGES[#PAGES + 1] = { "Quests", function(p)
     Heading(p, L, -6, "Quest tracker")
     Checkbox(p, L, -24, "Quest tracker", "quests.enabled", "UglyUI's quest tracker.")
@@ -1961,11 +1983,6 @@ PAGES[#PAGES + 1] = { "Quests", function(p)
     Stepper(p, L, -314, "Background", "quests.bgAlpha", 0.05, 0, 1, "%.2f", "How dark the tracker's background is.")
     PushButton(p, L, -344, 206, "Show hidden quests again", function() if ns.QuestsUnhideAll then ns.QuestsUnhideAll() end end,
         "Unhide", "Bring back every quest you hid from the tracker.")
-    PushButton(p, L, -372, 206, "Goals: attunements & gold", function()
-        if ns.ShowGoals then ns.ShowGoals("attune")
-        else ns.P("Goals come with the Quests module - turn it on in Modules, then restart WoW.") end
-    end, "Ugly goals", "Attunements, your class's important quests and class mounts (done, in progress, where they start), "
-        .. "plus a Gold tab: next training costs, riding, and ways to make the gold. Also |cffffd200/ugoals|r.")
     Heading(p, R, -6, "On the world map")
     Checkbox(p, R, -24, "Blue quest areas", "quests.areas", "Soft blue areas where each quest's objectives are. There's also a toggle on the map itself.")
     Checkbox(p, R, -48, "Gold turn-in spots", "quests.turnIns", "Finished quests show where to turn them in, in gold.")
@@ -2189,7 +2206,7 @@ local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
-    { name = "Map, info & tools", pages = { "Bags", "Treasurer", "Gear", "Talents", "Crafting", "Quests", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
+    { name = "Map, info & tools", pages = { "Bags", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
     { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice" } },
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
 }
@@ -2202,7 +2219,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
+    ["Quests"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
 }
 do
     local rank = {}
@@ -2412,6 +2429,7 @@ local TAB_ICONS = {
     ["Bags"]        = "Interface\\Icons\\INV_Misc_Bag_08",
     ["Treasurer"]   = "Interface\\Icons\\INV_Misc_Coin_02",
     ["Quests"]      = "Interface\\Icons\\INV_Misc_Book_08",
+    ["Goals"]       = "Interface\\Icons\\INV_Misc_Book_09",
     ["World Map"]   = "Interface\\Icons\\INV_Misc_Map02",
     ["Buffs"]       = "Interface\\Icons\\Spell_Holy_WordFortitude",
     ["Chat Pane"]   = "Interface\\Icons\\INV_Letter_02",

@@ -1,4 +1,4 @@
--- UglyUI - Ugly goals (part of the Quests module)
+-- UglyUI - Ugly goals (its own module: UglyUI_Goals)
 -- One window, two tabs:
 --   * Attunements: raid / dungeon attunements and keys, your class's important quests and class mounts.
 --     Done, in progress or not started, and where it starts (the right quest giver for your race).
@@ -7,11 +7,14 @@
 --     class, professions and level (with auction house prices from the Treasurer when it has them).
 --   * Bags: your bags and their sizes, and what to get next - bigger bags you can buy, make or find,
 --     profession bags for what you gather, and a reagent bag if you craft.
--- /ugoals (or /uattune; /ugoals gold, /ugoals bags or /ubagup for those tabs) - also a button on the Quests settings tab.
+-- /ugoals (or /uattune; /ugoals gold, /ugoals bags or /ubagup for those tabs) - also the Goals page in /ugly.
 
 local ns = UglyUI
 if not ns then return end
 local db
+
+local M = { key = "goals", defaults = { enabled = true } }
+ns.RegisterModule(M)
 
 local GOALS, GATHER, BAGS = ns.GOALS or {}, ns.GATHER or {}, ns.BAGS or {}
 local _, CLASS = UnitClass("player")
@@ -810,4 +813,10 @@ end)
 for _, e in ipairs({ "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED",
                      "PLAYER_LEVEL_UP", "PLAYER_MONEY", "LEARNED_SPELL_IN_TAB", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED" }) do
     pcall(ev.RegisterEvent, ev, e)
+end
+
+function M.init() db = ns.GetDB() end
+function M.apply()
+    db = ns.GetDB()
+    if db.goals and db.goals.enabled == false then W:Hide() elseif W:IsShown() then Refresh() end
 end

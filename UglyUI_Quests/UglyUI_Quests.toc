@@ -10,5 +10,3 @@
 ## Group: UglyUI
 
 Quests.lua
-GoalsData.lua
-Goals.lua

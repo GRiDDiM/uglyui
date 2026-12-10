@@ -60,6 +60,8 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\INV_Chest_Chain_05", desc = "Upgrade arrows on your bag items, an upgrade line in tooltips and the best quest reward picked out, scored with stat weights for your spec." },
     { key = "meter",    addon = "UglyUI_Meter",         name = "Damage meter", cat = "combat", data = "meter", default = true,
       icon = "Interface\\Icons\\Ability_DualWield", desc = "Damage, DPS, healing, HPS, damage taken, interrupts and dispels for you and your group, from the game's own fight totals." },
+    { key = "goals",    addon = "UglyUI_Goals",         name = "Goals", cat = "bars", data = "goals", default = true,
+      icon = "Interface\\Icons\\INV_Misc_Book_09", desc = "Attunements, your class's important quests and class mounts (done / in progress / where they start), gold goals for training and riding with ways to make the gold, and bag upgrades." },
     { key = "panic",    addon = "UglyUI_Panic",         name = "PANIC bar", cat = "bars", data = "panic", default = true,
       icon = "Interface\\Icons\\INV_Misc_Bomb_04", desc = "A PANIC button in the corner that pops out a bar of emergency stuff: hearthstone, healthstone, potions..." },
 }
