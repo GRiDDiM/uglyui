@@ -1804,6 +1804,43 @@ PAGES[#PAGES + 1] = { "Chat", function(p)
         else ns.P("the 1337 tool comes with the Whisper windows module - turn it on in Modules, then restart WoW.") end
     end, "Copy my last message", "Puts the last message you sent (as it went out) in the 1337 box, selected - press Ctrl+C to copy it. "
         .. "WoW doesn't let addons copy for you. Also |cffffd200/leet copy|r.")
+
+    -- translate right here: type on top, the cool version shows underneath (Ctrl+A, Ctrl+C to copy)
+    local lbl = Paint(p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), "text")
+    lbl:SetPoint("TOPLEFT", R, -298)
+    lbl:SetText("Type here:")
+    local leetIn = CreateFrame("EditBox", nil, p)
+    leetIn:SetSize(206, 22)
+    leetIn:SetPoint("TOPLEFT", R, -312)
+    leetIn:SetAutoFocus(false)
+    leetIn:SetMaxBytes(256)
+    leetIn:SetFontObject("ChatFontNormal")
+    leetIn:SetTextInsets(6, 6, 0, 0)
+    Frame1px(leetIn)
+    local leetOut = CreateFrame("EditBox", nil, p)
+    leetOut:SetSize(206, 22)
+    leetOut:SetPoint("TOPLEFT", R, -340)
+    leetOut:SetAutoFocus(false)
+    leetOut:SetFontObject("ChatFontNormal")
+    leetOut:SetTextInsets(6, 6, 0, 0)
+    Frame1px(leetOut)
+    local function Translate()
+        local txt = leetIn:GetText() or ""
+        leetOut.value = (ns.Leetify and txt ~= "") and ns.Leetify(txt) or txt
+        leetOut:SetText(leetOut.value)
+    end
+    leetIn:SetScript("OnTextChanged", Translate)
+    leetIn:SetScript("OnEnterPressed", function() leetOut:SetFocus() leetOut:HighlightText() end)
+    leetIn:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    -- the result is for copying: edits snap back to the translation
+    leetOut:SetScript("OnTextChanged", function(self, user)
+        if user and self.value and self:GetText() ~= self.value then self:SetText(self.value) self:HighlightText() end
+    end)
+    leetOut:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    leetOut:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    Tip(leetIn, "Type here", "Whatever you type shows up underneath in your 1337 style. Press Enter to select it.")
+    Tip(leetOut, "Cool version", "Click it (or press Enter above) to select it, then Ctrl+C to copy and Ctrl+V to paste in chat.")
+    widgets[#widgets + 1] = { Refresh = Translate }   -- picks up a new Style straight away
 end }
 
 PAGES[#PAGES + 1] = { "Hazards", function(p)
