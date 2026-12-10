@@ -5,6 +5,7 @@
 --   * /leet (or /1337) opens a small window: type, pick a style, then Ctrl+C the result or press
 --     "Put in chat" to drop it into your chat box.
 --   * /leet some text   opens the window with that text already translated.
+--   * /leet copy   puts the last message you sent in the box, selected, so Ctrl+C copies it.
 --   * Auto mode (/leet auto, or the tick box in the window): everything you send in chat and in
 --     whisper windows gets translated as you press Enter. Slash commands, item/spell links, raid
 --     marks like {star} and smileys like :) are never touched.
@@ -122,11 +123,14 @@ end
 ---------------------------------------------------------------------------
 -- Auto mode: translate what you send
 ---------------------------------------------------------------------------
+local lastSent   -- the last message you sent (as it went out), for /leet copy
+
 -- for the whisper windows (Messenger.lua sends those itself)
 function ns.LeetOutgoing(text)
-    if not (db and db.leet.auto) then return text end
     if type(text) ~= "string" or text:find("^%s*/") then return text end
-    return ns.Leetify(text)
+    if db and db.leet.auto then text = ns.Leetify(text) end
+    lastSent = text
+    return text
 end
 
 -- Blizzard's chat box: ParseText(editBox, send) runs right before the message goes out, after slash
@@ -136,14 +140,18 @@ end
 local hookInfo = { global = false, boxes = 0, fired = 0, changed = 0 }
 local function OnParse(editBox, send)
     hookInfo.fired = hookInfo.fired + 1
-    if not send or send == 0 or not (db and db.leet.auto) or type(editBox) ~= "table" or not editBox.GetText then return end
+    if not send or send == 0 or type(editBox) ~= "table" or not editBox.GetText then return end
     local text = editBox:GetText()
     if type(text) ~= "string" or text == "" or text:find("^%s*/") then return end
-    local new = ns.Leetify(text)
-    if new ~= text then
-        editBox:SetText(new)
-        hookInfo.changed = hookInfo.changed + 1
+    if db and db.leet.auto then
+        local new = ns.Leetify(text)
+        if new ~= text then
+            editBox:SetText(new)
+            hookInfo.changed = hookInfo.changed + 1
+            text = new
+        end
     end
+    lastSent = text
 end
 if type(ChatEdit_ParseText) == "function" then
     hooksecurefunc("ChatEdit_ParseText", OnParse)
@@ -317,6 +325,18 @@ function ns.ShowLeet(text)
     Update()
 end
 
+-- /leet copy: your last sent message, selected and ready for Ctrl+C (addons can't write to the clipboard)
+function ns.ShowLeetCopy()
+    if not lastSent then ns.P("nothing to copy yet - send a message first, then /leet copy.") return end
+    ns.ShowLeet()
+    input:SetText("")                 -- clears the result too
+    output.value = lastSent
+    output:SetText(lastSent)
+    output:SetFocus()
+    output:HighlightText()
+    ns.P("your last message is selected in the 1337 box - press Ctrl+C to copy it.")
+end
+
 SLASH_UGLYUILEET1, SLASH_UGLYUILEET2 = "/leet", "/1337"
 SlashCmdList.UGLYUILEET = function(msg)
     db = ns.GetDB()
@@ -329,6 +349,7 @@ SlashCmdList.UGLYUILEET = function(msg)
         if db.leet.auto then ns.LeetCheckHook() end
         return
     end
+    if msg:lower():match("^%s*copy%s*$") then ns.ShowLeetCopy() return end
     if msg:lower():match("^%s*test%s*$") then
         HookBoxes()
         ns.P(("1337 check: auto %s, global hook %s, chat box hooks %d, ran %d times, changed %d messages. "

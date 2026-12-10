@@ -1799,6 +1799,11 @@ PAGES[#PAGES + 1] = { "Chat", function(p)
         if ns.ShowLeet then ns.ShowLeet()
         else ns.P("the 1337 tool comes with the Whisper windows module - turn it on in Modules, then restart WoW.") end
     end, "1337 text", "Type something, see it in the cool style, then copy it or put it in chat. Also |cffffd200/leet|r or |cffffd200/1337|r.")
+    PushButton(p, R, -268, 206, "Copy my last message", function()
+        if ns.ShowLeetCopy then ns.ShowLeetCopy()
+        else ns.P("the 1337 tool comes with the Whisper windows module - turn it on in Modules, then restart WoW.") end
+    end, "Copy my last message", "Puts the last message you sent (as it went out) in the 1337 box, selected - press Ctrl+C to copy it. "
+        .. "WoW doesn't let addons copy for you. Also |cffffd200/leet copy|r.")
 end }
 
 PAGES[#PAGES + 1] = { "Hazards", function(p)
