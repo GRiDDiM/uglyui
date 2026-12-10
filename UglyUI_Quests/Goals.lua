@@ -5,13 +5,15 @@
 --   * Gold: what your next class training costs (read from your trainer's list of upcoming spells),
 --     riding at 40 and 60, a bar for how close you are, and ideas for making the gold with your
 --     class, professions and level (with auction house prices from the Treasurer when it has them).
--- /ugoals (or /uattune) - also a button on the Quests settings tab.
+--   * Bags: your bags and their sizes, and what to get next - bigger bags you can buy, make or find,
+--     profession bags for what you gather, and a reagent bag if you craft.
+-- /ugoals (or /uattune; /ugoals gold, /ugoals bags or /ubagup for those tabs) - also a button on the Quests settings tab.
 
 local ns = UglyUI
 if not ns then return end
 local db
 
-local GOALS, GATHER = ns.GOALS or {}, ns.GATHER or {}
+local GOALS, GATHER, BAGS = ns.GOALS or {}, ns.GATHER or {}, ns.BAGS or {}
 local _, CLASS = UnitClass("player")
 local GII = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local GetCount = (C_Item and C_Item.GetItemCount) or GetItemCount
@@ -292,6 +294,192 @@ local function GoldIdeas()
 end
 
 ---------------------------------------------------------------------------
+-- Bags: sizes (read from tooltips, remembered) and what to get next
+---------------------------------------------------------------------------
+local CT = C_Container
+local function NumSlots(bag) return ((CT and CT.GetContainerNumSlots) or GetContainerNumSlots)(bag) or 0 end
+local function BagItemID(bag)
+    if bag == 0 then return nil end
+    local f = (CT and CT.ContainerIDToInventoryID) or ContainerIDToInventoryID
+    local ok, inv = pcall(f, bag)
+    return ok and inv and GetInventoryItemID("player", inv) or nil
+end
+
+local bagTip
+local function SlotsOf(id)
+    local cache = db and db.goalsBagSlots
+    if cache and cache[id] then return cache[id] end
+    local lines = {}
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local ok, data = pcall(C_TooltipInfo.GetItemByID, id)
+        if ok and type(data) == "table" and type(data.lines) == "table" then
+            for _, l in ipairs(data.lines) do if type(l.leftText) == "string" then lines[#lines + 1] = l.leftText end end
+        end
+    else
+        if not bagTip then
+            bagTip = CreateFrame("GameTooltip", "UglyUIGoalsScanTip", nil, "GameTooltipTemplate")
+            bagTip:SetOwner(UIParent, "ANCHOR_NONE")
+        end
+        bagTip:ClearLines()
+        pcall(bagTip.SetItemByID, bagTip, id)
+        for i = 1, bagTip:NumLines() do
+            local fs = _G["UglyUIGoalsScanTipTextLeft" .. i]
+            if fs and fs:GetText() then lines[#lines + 1] = fs:GetText() end
+        end
+    end
+    for _, t in ipairs(lines) do
+        local n = t:match("^(%d+) Slot")
+        if n then
+            if cache then cache[id] = tonumber(n) end
+            return tonumber(n)
+        end
+    end
+    if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    return nil
+end
+
+local CRAFT_PROF = { Linen = "Tailoring", Woolen = "Tailoring", Silk = "Tailoring", Mageweave = "Tailoring", Runecloth = "Tailoring",
+    Mooncloth = "Tailoring", Bottomless = "Tailoring", Felcloth = "Tailoring", Cenarion = "Tailoring", Enchant = "Tailoring",
+    Soul = "Tailoring", Leather = "Leatherworking", Hide = "Leatherworking" }
+local function CraftProf(name)
+    for word, prof in pairs(CRAFT_PROF) do if name:find(word) then return prof end end
+end
+
+local function MyVendor(list)
+    if not list then return nil end
+    local f = (UnitFactionGroup("player") == "Horde") and "H" or "A"
+    for _, v in ipairs(list) do
+        local fac, who, zone = v:match("^(%a+)|([^|]*)|(.*)$")
+        if fac and fac:find(f) then return who .. (zone ~= "" and (" (" .. zone .. ")") or "") end
+    end
+end
+
+-- how to get a bag, how good a route it is (lower = easier), and a price if we know one
+local function HowToGet(b, profs)
+    local id, name = b[1], b[2]
+    local parts, rank, price = {}, 9, nil
+    if b.pat then
+        local prof = CraftProf(name) or "a crafter"
+        local where = MyVendor(b.pat.v) or (b.pat.d and ("drops in " .. b.pat.d)) or (b.pat.w and "world drop")
+            or (b.pat.q and ("quest " .. b.pat.q)) or "trainer"
+        if profs[prof] then
+            parts[#parts + 1] = ("|cff66ff66you can make it|r (%s - pattern: %s)"):format(prof, where)
+            rank = 1
+        else
+            parts[#parts + 1] = ("made by %s (pattern: %s)"):format(prof, where)
+            rank = math.min(rank, 5)
+        end
+    end
+    local v = MyVendor(b.v)
+    if v then
+        local cost = db and db.craft and db.craft.vendor and db.craft.vendor[id]
+        parts[#parts + 1] = "vendor: " .. v .. (cost and (" - " .. Money(cost)) or "")
+        rank, price = math.min(rank, 2), cost or price
+    end
+    if ns.AHPrice then
+        local p, age = ns.AHPrice(id)
+        if p and age and age < 7 * 24 * 3600 then
+            parts[#parts + 1] = "auction house ~" .. Money(p)
+            rank, price = math.min(rank, 3), price and math.min(price, p) or p
+        end
+    end
+    if b.quest then parts[#parts + 1] = "quest: " .. b.quest rank = math.min(rank, 4) end
+    if b.drops and b.drops > 0 then
+        parts[#parts + 1] = b.drops > 12 and "random drop" or "rare drop"
+        rank = math.min(rank, 6)
+    end
+    if #parts == 0 then return nil end
+    return table.concat(parts, "; "), rank, price
+end
+
+local KIND_FOR = { Herbalism = "herb", Mining = "mining", Skinning = "skinning", Enchanting = "enchant" }
+local KIND_NAME = { herb = "herb bag", mining = "mining bag", skinning = "skinning bag", enchant = "enchanting bag",
+                    soul = "soul bag", quiver = "quiver", ammo = "ammo pouch", reagent = "reagent bag" }
+
+local function BagReport()
+    local lines, ideas = {}, {}
+    local profs = Professions()
+    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    local smallest, empty, have = nil, 0, {}
+    local total, free = 0, 0
+    lines[#lines + 1] = "|cffffd200Your bags|r"
+    for bag = 0, last do
+        local n = NumSlots(bag)
+        local id = BagItemID(bag)
+        local name = bag == 0 and "Backpack" or (id and GII and GII(id)) or nil
+        local f = (CT and CT.GetContainerNumFreeSlots) or GetContainerNumFreeSlots
+        local fr, family = f(bag)
+        if bag > 0 and n == 0 then
+            if bag <= (NUM_BAG_SLOTS or 4) then empty = empty + 1 end
+            lines[#lines + 1] = (bag > (NUM_BAG_SLOTS or 4)) and "|cffaaaaaaReagent bag slot: empty|r" or "|cffff6666Empty bag slot!|r"
+        elseif n > 0 then
+            total, free = total + n, free + (fr or 0)
+            if id then have[id] = true end
+            for _, b in ipairs(BAGS) do if b[1] == id then have[b[3]] = true end end
+            local special = (family or 0) ~= 0 or bag > (NUM_BAG_SLOTS or 4)
+            lines[#lines + 1] = ("%s: |cffffffff%d slots|r%s"):format(name or "Bag", n, special and " |cffaaaaaa(special bag)|r" or "")
+            if bag > 0 and not special and (not smallest or n < smallest) then smallest = n end
+        end
+    end
+    lines[#lines + 1] = ("Total: %d slots, %d free"):format(total, free)
+    -- 1. empty slots first
+    if empty > 0 then
+        ideas[#ideas + 1] = ("|cffff6666You have %d empty bag slot%s|r - any bag at all is free space. The cheapest: a vendor bag from a general goods vendor."):format(empty, empty == 1 and "" or "s")
+        smallest = 0
+    end
+    -- 2. bigger general bags
+    local cands = {}
+    for _, b in ipairs(BAGS) do
+        if b[3] == "bag" and not have[b[1]] then
+            local n = SlotsOf(b[1])
+            if n and n > (smallest or 0) then
+                local how, rank, price = HowToGet(b, profs)
+                if how then cands[#cands + 1] = { b = b, n = n, how = how, rank = rank, price = price } end
+            end
+        end
+    end
+    table.sort(cands, function(a, c)
+        if a.rank ~= c.rank then return a.rank < c.rank end
+        return a.n > c.n
+    end)
+    for i = 1, math.min(5, #cands) do
+        local c = cands[i]
+        ideas[#ideas + 1] = ("|cffffffff%s|r (%d slots, +%d): %s"):format(c.b[2], c.n, c.n - (smallest or 0), c.how)
+    end
+    if #cands == 0 then
+        ideas[#ideas + 1] = smallest and ("Nothing bigger than %d slots that UglyUI knows the size of yet - sizes are learned as items load, so check back in a moment."):format(smallest)
+            or "Sizes are being read from the game - check back in a moment."
+    end
+    -- 3. profession bags for what you gather (and soul bags / quivers for those classes)
+    local want = {}
+    for prof, kind in pairs(KIND_FOR) do if profs[prof] and not have[kind] then want[#want + 1] = kind end end
+    if CLASS == "WARLOCK" and not have.soul then want[#want + 1] = "soul" end
+    if CLASS == "HUNTER" and not (have.quiver or have.ammo) then want[#want + 1] = "quiver" end
+    local hasCraft = profs.Tailoring or profs.Leatherworking or profs.Blacksmithing or profs.Alchemy or profs.Engineering or profs.Enchanting
+    if hasCraft and last > (NUM_BAG_SLOTS or 4) and NumSlots(last) == 0 then want[#want + 1] = "reagent" end
+    for _, kind in ipairs(want) do
+        local best
+        for _, b in ipairs(BAGS) do
+            if b[3] == kind then
+                local how, rank = HowToGet(b, profs)
+                local n = SlotsOf(b[1]) or 0
+                if how and (not best or rank < best.rank or (rank == best.rank and n > best.n)) then
+                    best = { b = b, how = how, rank = rank, n = n }
+                end
+            end
+        end
+        if best then
+            ideas[#ideas + 1] = ("|cff66ccffA %s|r (holds only those, frees up your other bags): %s%s - %s"):format(
+                KIND_NAME[kind] or kind, best.b[2], best.n > 0 and (" (" .. best.n .. " slots)") or "", best.how)
+        end
+    end
+    if profs.Tailoring then
+        ideas[#ideas + 1] = "You're a tailor: cloth bags are the cheapest big bags - make them yourself, and sell extras on the AH."
+    end
+    return table.concat(lines, "\n"), ideas
+end
+
+---------------------------------------------------------------------------
 -- Window
 ---------------------------------------------------------------------------
 local W = CreateFrame("Frame", "UglyUIGoalsFrame", UIParent)
@@ -339,6 +527,8 @@ local tabA = Btn(W, 120, 22, "Attunements", function() tab = "attune" Refresh() 
 tabA:SetPoint("TOPLEFT", 12, -36)
 local tabG = Btn(W, 120, 22, "Gold", function() tab = "gold" Refresh() end)
 tabG:SetPoint("LEFT", tabA, "RIGHT", 6, 0)
+local tabB = Btn(W, 120, 22, "Bags", function() tab = "bags" Refresh() end)
+tabB:SetPoint("LEFT", tabG, "RIGHT", 6, 0)
 
 -- attunement rows
 local rows = {}
@@ -547,6 +737,20 @@ local function ShowGold()
     W:SetHeight(math.max(300, hgt))
 end
 
+local function ShowBagTab()
+    for _, r in ipairs(rows) do r:Hide() end
+    for _, hd in ipairs(heads) do hd:Hide() end
+    G:Show()
+    G.bar:Hide()
+    local text, ideas = BagReport()
+    G.text:SetText(text)
+    G.ideas:ClearAllPoints()
+    G.ideas:SetPoint("TOPLEFT", G.text, "BOTTOMLEFT", 0, -14)
+    G.ideas:SetPoint("RIGHT", G, "RIGHT", 0, 0)
+    G.ideas:SetText("|cffffd200What to get next|r\n- " .. table.concat(ideas, "\n- "))
+    W:SetHeight(math.max(300, 68 + (G.text:GetStringHeight() or 200) + 24 + (G.ideas:GetStringHeight() or 200) + 20))
+end
+
 function Refresh()
     if not W:IsShown() then return end
     local r, g, b = ns.BorderRGB()
@@ -554,11 +758,13 @@ function Refresh()
     close.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1)
     tabA.bg:SetColorTexture(r * (tab == "attune" and 0.55 or 0.2), g * (tab == "attune" and 0.55 or 0.2), b * (tab == "attune" and 0.55 or 0.2), 1)
     tabG.bg:SetColorTexture(r * (tab == "gold" and 0.55 or 0.2), g * (tab == "gold" and 0.55 or 0.2), b * (tab == "gold" and 0.55 or 0.2), 1)
-    if tab == "gold" then ShowGold() else ShowAttune() end
+    tabB.bg:SetColorTexture(r * (tab == "bags" and 0.55 or 0.2), g * (tab == "bags" and 0.55 or 0.2), b * (tab == "bags" and 0.55 or 0.2), 1)
+    if tab == "gold" then ShowGold() elseif tab == "bags" then ShowBagTab() else ShowAttune() end
 end
 
 function ns.ShowGoals(which)
     db = ns.GetDB()
+    db.goalsBagSlots = type(db.goalsBagSlots) == "table" and db.goalsBagSlots or {}   -- [itemID] = slots
     if which then tab = which end
     if W:IsShown() and not which then W:Hide() return end
     W:Show()
@@ -566,9 +772,11 @@ function ns.ShowGoals(which)
 end
 
 SLASH_UGLYUIGOALS1, SLASH_UGLYUIGOALS2 = "/ugoals", "/uattune"
+SLASH_UGLYUIBAGUP1 = "/ubagup"
+SlashCmdList.UGLYUIBAGUP = function() ns.ShowGoals("bags") end
 SlashCmdList.UGLYUIGOALS = function(msg)
     msg = (msg or ""):lower()
-    if msg:find("gold") then ns.ShowGoals("gold") else ns.ShowGoals("attune") end
+    if msg:find("gold") then ns.ShowGoals("gold") elseif msg:find("bag") then ns.ShowGoals("bags") else ns.ShowGoals("attune") end
 end
 
 ---------------------------------------------------------------------------
@@ -600,6 +808,6 @@ ev:SetScript("OnEvent", function(_, event)
     SoonRefresh()
 end)
 for _, e in ipairs({ "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED",
-                     "PLAYER_LEVEL_UP", "PLAYER_MONEY", "LEARNED_SPELL_IN_TAB", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED" }) do
+                     "PLAYER_LEVEL_UP", "PLAYER_MONEY", "LEARNED_SPELL_IN_TAB", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
