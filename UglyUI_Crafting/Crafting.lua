@@ -197,11 +197,29 @@ local function BuiltInSource(name)
             .. (seen.favor and (" - %d Merchant's Favor"):format(seen.favor) or "")
     end
     local s = SOURCES[name]
+    local faction = UnitFactionGroup and UnitFactionGroup("player") or "Alliance"
     if s and s.favor and #parts == 0 then
-        local faction = UnitFactionGroup and UnitFactionGroup("player") or "Alliance"
         parts[#parts + 1] = ("vendor: %s - %d Merchant's Favor"):format(FAVOR_VENDOR[faction] or FAVOR_VENDOR.Alliance, s.favor)
     end
     if s and s.drop then parts[#parts + 1] = "dungeon drop: " .. s.drop end
+    -- everything else: the Forever recipe data in Sources.lua
+    local g = not s and ns.CRAFT_SOURCES and ns.CRAFT_SOURCES[name]
+    if g then
+        if g.v and #parts == 0 then
+            local mine, f = {}, faction == "Horde" and "H" or "A"
+            for _, v in ipairs(g.v) do
+                local fac, who, zone = v:match("^(%a+)|([^|]*)|(.*)$")
+                if fac and fac:find(f) and #mine < 2 then mine[#mine + 1] = who .. (zone ~= "" and (" (" .. zone .. ")") or "") end
+            end
+            if #mine > 0 then parts[#parts + 1] = "vendor: " .. table.concat(mine, " or ")
+            else parts[#parts + 1] = "vendor (other faction only)" end
+        end
+        if g.d then parts[#parts + 1] = "drop: " .. g.d end
+        if g.w then parts[#parts + 1] = "world drop (random creatures)" end
+        if g.q then parts[#parts + 1] = "quest reward: " .. g.q end
+        if g.o then parts[#parts + 1] = "found in: " .. g.o end
+        if #parts == 0 then parts[#parts + 1] = "pattern exists, source unknown" end
+    end
     if #parts == 0 then return nil end
     return table.concat(parts, "; ")
 end
@@ -274,10 +292,14 @@ local function Have(id)
     return ok and tonumber(n) or 0
 end
 
+local OpenProfession   -- defined below
+
 -- the pattern / recipe item that teaches a recipe, when we know it: our list, or one seen at a vendor
 local function PatternID(name)
     local s = SOURCES[name]
     if s and s.id then return s.id end
+    local g = ns.CRAFT_SOURCES and ns.CRAFT_SOURCES[name]
+    if g and g[1] then return g[1] end
     return db and db.craft.patternIDs and db.craft.patternIDs[name]
 end
 
@@ -312,13 +334,18 @@ local function RecipeSource(id, name)
         end
     end
     src = src or BuiltInSource(name)
+    if not src and ns.CRAFT_SOURCES and not PatternID(name) then
+        -- no recipe item teaches it, so a trainer does
+        local prof = OpenProfession and OpenProfession()
+        src = "trainer: any " .. (prof or "profession") .. " trainer"
+    end
     local ah = AHInfo(name)
     if ah then src = src and (src .. "; " .. ah) or ah end
     return src
 end
 
 -- which profession is open, as text + skill numbers
-local function OpenProfession()
+function OpenProfession()
     if not TS then return nil end
     for _, fn in ipairs({ "GetChildProfessionInfo", "GetBaseProfessionInfo" }) do
         if TS[fn] then
@@ -885,7 +912,6 @@ buyBtn:SetPoint("TOPRIGHT", 0, 0)
 W.train = W:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 W.train:SetJustifyH("LEFT")
 W.train:SetTextColor(0.5, 0.85, 1)
-local trainWarned = {}   -- chat once per recipe per session
 
 -- lists
 W.readyHead = W:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1061,26 +1087,21 @@ local function Refresh()
         W.readyHead:SetPoint("TOPLEFT", craft1, "BOTTOMLEFT", 0, -12)
     end
 
-    -- go train something better
+    -- go train something better: shown here with where to get it (no chat spam)
     if train then
         local cur = ready[1]
-        local where = train.source and train.source ~= "" and (" |cffaaaaaa(" .. train.source .. ")|r") or ""
         local can = train.canMake > 0 and ("you have materials for %d"):format(train.canMake)
             or "materials from a vendor"
         local maybe = train.learnKnown and "" or " |cffaaaaaa- if you can learn it yet|r"
-        W.train:SetText(("|cff66ccffGo learn %s|r%s: %s per point vs %s now, %s.%s")
-            :format(train.name, where, Money(train.score), cur and Money(cur.score) or "nothing", can, maybe))
+        local where = (train.source and train.source ~= "") and train.source or "source unknown"
+        W.train:SetText(("|cff66ccffTip: learn %s|r - %s per point vs %s now, %s.%s\n|cffffd200Get it:|r %s")
+            :format(train.name, Money(train.score), cur and Money(cur.score) or "nothing", can, maybe, where))
         W.train:ClearAllPoints()
         W.train:SetPoint("TOPLEFT", idea and W.buy or craft1, "BOTTOMLEFT", 0, idea and -4 or -8)
         W.train:SetPoint("RIGHT", W, "RIGHT", -10, 0)
         W.train:Show()
         W.readyHead:ClearAllPoints()
         W.readyHead:SetPoint("TOPLEFT", W.train, "BOTTOMLEFT", 0, -8)
-        if not trainWarned[train.id] then
-            trainWarned[train.id] = true
-            ns.P(("crafting tip: learn |cff66ccff%s|r - it levels you for %s per point instead of %s."):format(
-                train.name, Money(train.score), cur and Money(cur.score) or "nothing"))
-        end
     else
         W.train:Hide()
     end

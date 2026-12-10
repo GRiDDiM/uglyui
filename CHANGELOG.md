@@ -4,6 +4,8 @@ All releases so far are betas for WoW Forever, published on CurseForge.
 
 ## Unreleased
 - **Crafting: correct pattern sources.** Forever's six leather set lines (Brawler's, Defender's, Stormrider's, Totemic, Trapper's, Wisdom's) now have a checked list of where each pattern comes from. Only Belt, Gloves, Boots, Hood, Tunic and Kilt/Leggings/Legguards are sold by Daniel Stitchsong / Pawani; the Armor, Pants and Helm patterns are dungeon drops (e.g. Defender's Leather Armor: Deadmines, Wailing Caverns, Shadowfang Keep, Ragefire Chasm). Fixed two wrong drop notes, and no more "(likely)" guesses.
+- **Crafting: where every recipe comes from.** A new list built from Forever's own data covers every profession's recipe items (vendor and zone for your faction, drop zones, world drops, quest rewards, containers). Recipes with no recipe item say which trainer teaches them.
+- **Crafting: tips in the window, not chat.** The "learn this recipe" tip now sits in the crafting window with a "Get it:" line saying where to find it, instead of a chat message.
 - **Crafting: vendors you visit count.** Opening a vendor records which recipes it really sells, and that beats the built-in list.
 - **Crafting: auction house.** Pattern suggestions show the last auction house price the Treasurer saw, or "check the auction house" when the pattern can be traded. The Treasurer's bargain scan now notes recipe prices.
 - **No more item numbers.** Items the game hasn't loaded yet show "loading..." and fill in by themselves, instead of showing an item ID. Cast sequences keep item steps that are still loading, and PANIC bar fill waits a second for them so nothing goes on twice.

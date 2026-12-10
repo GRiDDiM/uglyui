@@ -9,4 +9,5 @@
 ## Category: UglyUI
 ## Group: UglyUI
 
+Sources.lua
 Crafting.lua
