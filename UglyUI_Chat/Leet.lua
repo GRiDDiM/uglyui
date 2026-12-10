@@ -19,7 +19,7 @@ local M = {
     defaults = {
         style = "fancy",   -- "1337", "fancy" or "mixed"
         auto  = false,     -- translate what you send in chat
-        point = false,     -- where you dragged the window to (false = next to the settings, or the middle)
+        point = false,     -- where you dragged the window to (false = just above the chat window)
     },
 }
 ns.RegisterModule(M)
@@ -317,7 +317,7 @@ local function Style()
     for _, btn in ipairs({ close, styleBtn, toChat, copy }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
 end
 
--- where it opens: where you last dragged it; else beside the settings window (never on top of it); else the middle
+-- where it opens: where you last dragged it; else just above the chat window's tabs; else the middle
 local function Place()
     W:ClearAllPoints()
     local pt = db.leet.point
@@ -325,18 +325,14 @@ local function Place()
         W:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
         return
     end
-    local cfg = _G.UglyUIConfig
-    if cfg and cfg:IsShown() then
-        local right = (cfg:GetRight() or 0) * cfg:GetEffectiveScale() / UIParent:GetEffectiveScale()
-        local roomRight = UIParent:GetWidth() - right
-        if roomRight >= W:GetWidth() + 8 then
-            W:SetPoint("TOPLEFT", cfg, "TOPRIGHT", 8, 0)
-        else
-            W:SetPoint("TOPRIGHT", cfg, "TOPLEFT", -8, 0)
-        end
-        return
+    local tab, chat = _G.ChatFrame1Tab, _G.ChatFrame1
+    if tab and tab:IsShown() then
+        W:SetPoint("BOTTOMLEFT", tab, "TOPLEFT", 0, 6)
+    elseif chat then
+        W:SetPoint("BOTTOMLEFT", chat, "TOPLEFT", 0, 30)
+    else
+        W:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
     end
-    W:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
 end
 
 function ns.ShowLeet(text)
