@@ -129,17 +129,38 @@ function ns.LeetOutgoing(text)
     return ns.Leetify(text)
 end
 
--- Blizzard's chat box: ChatEdit_ParseText(editBox, 1) runs right before the message goes out, after
--- slash commands have already been handled - so anything still starting with "/" is left alone.
-if type(ChatEdit_ParseText) == "function" then
-    hooksecurefunc("ChatEdit_ParseText", function(editBox, send)
-        if send ~= 1 or not (db and db.leet.auto) or not editBox then return end
-        local text = editBox:GetText()
-        if not text or text == "" or text:find("^%s*/") then return end
-        local new = ns.Leetify(text)
-        if new ~= text then editBox:SetText(new) end
-    end)
+-- Blizzard's chat box: ParseText(editBox, send) runs right before the message goes out, after slash
+-- commands have already been handled - so anything still starting with "/" is left alone. Depending on
+-- the game version it's the global ChatEdit_ParseText or a method on each chat box, and "send" is 1 or
+-- true (0 / nil / false while you're still typing), so we hook whatever exists and accept both.
+local hookInfo = { global = false, boxes = 0, fired = 0, changed = 0 }
+local function OnParse(editBox, send)
+    hookInfo.fired = hookInfo.fired + 1
+    if not send or send == 0 or not (db and db.leet.auto) or type(editBox) ~= "table" or not editBox.GetText then return end
+    local text = editBox:GetText()
+    if type(text) ~= "string" or text == "" or text:find("^%s*/") then return end
+    local new = ns.Leetify(text)
+    if new ~= text then
+        editBox:SetText(new)
+        hookInfo.changed = hookInfo.changed + 1
+    end
 end
+if type(ChatEdit_ParseText) == "function" then
+    hooksecurefunc("ChatEdit_ParseText", OnParse)
+    hookInfo.global = true
+end
+local function HookBoxes()
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local eb = _G["ChatFrame" .. i .. "EditBox"]
+        if eb and not eb.uglyLeet and type(eb.ParseText) == "function" and eb.ParseText ~= ChatEdit_ParseText then
+            eb.uglyLeet = true
+            hooksecurefunc(eb, "ParseText", function(self, send) OnParse(self, send) end)
+            hookInfo.boxes = hookInfo.boxes + 1
+        end
+    end
+end
+HookBoxes()
+local chatHooked = hookInfo.global or hookInfo.boxes > 0
 
 ---------------------------------------------------------------------------
 -- Window
@@ -263,6 +284,7 @@ auto.label:SetText("Auto: translate everything I send in chat and whispers")
 auto:SetScript("OnClick", function(self)
     db.leet.auto = self:GetChecked() and true or false
     ns.P(("1337 auto mode %s."):format(db.leet.auto and "|cff33ff33on|r" or "off"))
+    if db.leet.auto then ns.LeetCheckHook() end
 end)
 auto:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -304,6 +326,16 @@ SlashCmdList.UGLYUILEET = function(msg)
         auto:SetChecked(db.leet.auto)
         ns.P(("1337 auto mode %s. Everything you send in chat %s."):format(
             db.leet.auto and "|cff33ff33on|r" or "off", db.leet.auto and "gets translated" or "goes out as you typed it"))
+        if db.leet.auto then ns.LeetCheckHook() end
+        return
+    end
+    if msg:lower():match("^%s*test%s*$") then
+        HookBoxes()
+        ns.P(("1337 check: auto %s, global hook %s, chat box hooks %d, ran %d times, changed %d messages. "
+            .. "ChatEdit_ParseText=%s, ChatEdit_SendText=%s, box ParseText=%s, box SendText=%s"):format(
+            db.leet.auto and "on" or "off", hookInfo.global and "yes" or "no", hookInfo.boxes, hookInfo.fired, hookInfo.changed,
+            type(ChatEdit_ParseText), type(ChatEdit_SendText),
+            type(ChatFrame1EditBox and ChatFrame1EditBox.ParseText), type(ChatFrame1EditBox and ChatFrame1EditBox.SendText)))
         return
     end
     local style = msg:lower():match("^%s*style%s+(%S+)")
@@ -313,6 +345,18 @@ SlashCmdList.UGLYUILEET = function(msg)
         return
     end
     ns.ShowLeet(msg:match("^%s*(.-)%s*$"))
+end
+
+-- this client's chat box may not have the function we hook: say so instead of silently doing nothing
+local warned = false
+function ns.LeetCheckHook()
+    HookBoxes()
+    chatHooked = hookInfo.global or hookInfo.boxes > 0
+    if chatHooked or warned then return end
+    warned = true
+    ns.P("1337 auto mode works in UglyUI whisper windows, but this game version's main chat box can't be "
+        .. "changed by addons - use /leet to translate and paste there.")
+    if ns.DebugNote then ns.DebugNote("1337: ChatEdit_ParseText missing, main chat auto mode unavailable") end
 end
 
 function M.init() db = ns.GetDB() end
