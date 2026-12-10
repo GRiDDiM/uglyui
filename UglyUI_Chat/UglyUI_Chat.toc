@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: UglyUI |cffb36bffWhisper Windows|r
-## Notes: Each whisper conversation in its own chat window. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Notes: Each whisper conversation in its own chat window, plus the 1337 text tool (/leet). Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
 ## Version: 1.5.4-beta
 ## Dependencies: UglyUI
@@ -11,3 +11,4 @@
 ## SavedVariablesPerCharacter: UglyUIChat
 
 Messenger.lua
+Leet.lua

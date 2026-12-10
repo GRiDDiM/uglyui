@@ -108,6 +108,7 @@ for _, e in ipairs(EMOJI) do
     CODE[e[1]] = e[2]
     for _, a in ipairs(e[3] or {}) do CODE[a] = e[2] end
 end
+ns.ChatEmojiCodes = CODE   -- the 1337 text tool leaves these alone
 local function Pic(name, size) return ("|T%s%s:%d:%d|t"):format(EMOJI_DIR, name, size or 0, size or 0) end
 local function RaidPic(i) return ("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%d:0|t"):format(i) end
 
@@ -540,11 +541,16 @@ function NewWindow(key, title, bnetID)
     edit.hint:SetText(("Message %s...  (Enter to send)"):format(title))
     local function Send()
         local text = edit:GetText()
-        if text and text:match("%S") then
-            if w.bnetID and BNSendWhisper then BNSendWhisper(w.bnetID, text)
-            else SendChatMessage(text, "WHISPER", nil, w.key) end
-        end
         edit:SetText("")
+        if not (text and text:match("%S")) then return end
+        -- "/w someone else hi", "/r hi" and other slash commands are NOT a message to this person
+        if text:find("^%s*/") then
+            ns.ChatSlashFromWindow(text, w)
+            return
+        end
+        if ns.LeetOutgoing then text = ns.LeetOutgoing(text) end   -- 1337 auto mode
+        if w.bnetID and BNSendWhisper then BNSendWhisper(w.bnetID, text)
+        else SendChatMessage(text, "WHISPER", nil, w.key) end
     end
     -- stays focused after sending so you can keep typing; Esc leaves the box
     edit:SetScript("OnEnterPressed", Send)
@@ -691,6 +697,86 @@ function ns.ChatEmojiMenu(anchor, edit)
     menu:Show()
 end
 
+---------------------------------------------------------------------------
+-- Slash commands typed into a whisper window
+---------------------------------------------------------------------------
+-- Names here can have spaces ("Em Larac"), so "/w Em Larac hi" can't just split on the first space.
+-- Match the longest name we know: open conversations, history, friends, guild, group, target.
+local function KnownNames()
+    local known = {}
+    local function add(n)
+        if type(n) == "string" and n ~= "" and not n:find("^BN:") and not n:find("^__") then
+            known[n:lower()] = n
+            local short = Short(n)
+            if short ~= n and not known[short:lower()] then known[short:lower()] = n end
+        end
+    end
+    for key in pairs(windows) do add(key) end
+    for key in pairs(Log()) do add(key) end
+    if C_FriendList and C_FriendList.GetNumFriends and C_FriendList.GetFriendInfoByIndex then
+        for i = 1, C_FriendList.GetNumFriends() or 0 do
+            local ok, info = pcall(C_FriendList.GetFriendInfoByIndex, i)
+            if ok and info then add(info.name) end
+        end
+    end
+    if IsInGuild and IsInGuild() and GetNumGuildMembers and GetGuildRosterInfo then
+        for i = 1, GetNumGuildMembers() or 0 do add((GetGuildRosterInfo(i))) end
+    end
+    for _, u in ipairs({ "target", "focus", "party1", "party2", "party3", "party4" }) do
+        if UnitExists(u) and UnitIsPlayer(u) then add(UnitName(u)) end
+    end
+    if IsInRaid and IsInRaid() then for i = 1, 40 do if UnitExists("raid" .. i) then add(UnitName("raid" .. i)) end end end
+    return known
+end
+
+-- "Em Larac hello there" -> "Em Larac", "hello there" (longest known name first); nil if no known name
+local function SplitTarget(rest)
+    local words = {}
+    for wd in rest:gmatch("%S+") do words[#words + 1] = wd end
+    local known = KnownNames()
+    for k = math.min(4, #words - 1), 1, -1 do
+        local name = table.concat(words, " ", 1, k)
+        if known[name:lower()] then return known[name:lower()], table.concat(words, " ", k + 1) end
+    end
+end
+
+local WHISPER_CMDS = { w = true, whisper = true, t = true, tell = true, send = true, msg = true }
+local REPLY_CMDS = { r = true, reply = true }
+
+-- hand a command to the normal chat box: the game knows every command and every player name
+local function ToMainChat(text, w)
+    if ChatFrame_OpenChat then ChatFrame_OpenChat(text, DEFAULT_CHAT_FRAME) end
+    if w and w.msgs then
+        w.msgs:AddMessage("|cff999999That's a command, not a message to " .. (w.title or "them")
+            .. " - it's waiting in your main chat box, press Enter there.|r")
+    end
+end
+
+local function WhisperTo(name, msg)
+    if not (name and msg and msg:match("%S")) then return false end
+    if ns.LeetOutgoing then msg = ns.LeetOutgoing(msg) end
+    SendChatMessage(msg, "WHISPER", nil, name)
+    -- the "you whispered" event puts it in that person's own window; open it now
+    ns.OpenWhisper(name)
+    return true
+end
+
+function ns.ChatSlashFromWindow(text, w)
+    local cmd, rest = text:match("^%s*/(%S+)%s*(.*)$")
+    cmd = (cmd or ""):lower()
+    if WHISPER_CMDS[cmd] then
+        local name, msg = SplitTarget(rest or "")
+        if name and WhisperTo(name, msg) then return end
+        ToMainChat(text, w)                       -- a name we don't know yet: let the game work it out
+    elseif REPLY_CMDS[cmd] then
+        local last = ChatEdit_GetLastTellTarget and ChatEdit_GetLastTellTarget()
+        if type(last) == "string" and last ~= "" and WhisperTo(last, rest) then return end
+        ToMainChat(text, w)
+    else
+        ToMainChat(text, w)
+    end
+end
+
 local function Add(key, title, line, incoming, bnetID)
     local C = db.chat
     local w = windows[key] or NewWindow(key, title, bnetID)
@@ -719,6 +805,7 @@ end
 function ns.OpenWhisper(name)
     if not name or name == "" then return end
     db = ns.GetDB()
+    name = KnownNames()[name:lower()] or name   -- "em larac" finds Em Larac's conversation
     local w = windows[name] or NewWindow(name, Short(name))
     w:Restore()
     w.edit:SetFocus()
@@ -774,8 +861,9 @@ end)
 
 SLASH_UGLYUIWHISPER1 = "/uw"
 SlashCmdList.UGLYUIWHISPER = function(msg)
-    local name = (msg or ""):match("^%s*(%S+)")
-    if name then ns.OpenWhisper(name) else ns.ShowRecentWhispers(dock.recentBtn) end
+    -- the whole thing is the name: Forever names can have spaces ("/uw Em Larac")
+    local name = (msg or ""):match("^%s*(.-)%s*$")
+    if name ~= "" then ns.OpenWhisper(name) else ns.ShowRecentWhispers(dock.recentBtn) end
 end
 
 function M.apply()

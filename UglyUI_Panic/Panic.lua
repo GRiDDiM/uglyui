@@ -370,6 +370,14 @@ local function EnsureMacro(m)
     ns.P("couldn't create the '" .. m.name .. "' macro - your general macro slots may be full.")
 end
 
+-- items whose info the game hasn't loaded yet: ask for them, and PanicFill tries again once
+local itemsLoading = false
+local function RequestItem(idOrLink)
+    itemsLoading = true
+    local id = tonumber(idOrLink) or (type(idOrLink) == "string" and tonumber(idOrLink:match("item:(%d+)")))
+    if id and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+end
+
 local function BestItems()
     local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
     local itemLink = (C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
@@ -381,6 +389,7 @@ local function BestItems()
             if link then
                 local name, _, _, ilvl, minLevel = GII(link)
                 local id = link:match("item:(%d+)")
+                if not name then RequestItem(link) end
                 if name then
                     for pi, pat in ipairs(ITEM_PATTERNS) do
                         if name:find(pat, 1, true) then
@@ -396,9 +405,10 @@ local function BestItems()
     return found
 end
 
-function ns.PanicFill()
+function ns.PanicFill(isRetry)
     if not db then return end
     if InCombatLockdown() then ns.P("can't fill the PANIC bar in combat.") return end
+    itemsLoading = false
     if GetCursorInfo() then ClearCursor() end
     local start = StartSlot()
     local n = db.panic.count
@@ -412,7 +422,7 @@ function ns.PanicFill()
             local ok, kind, id = pcall(GetActionInfo, slot)
             if ok and kind == "item" then
                 local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GII and GII(id))
-                if name then itemText[#itemText + 1] = name end
+                if name then itemText[#itemText + 1] = name else RequestItem(id) end
             elseif ok and kind == "spell" then
                 local name = ns.SpellInfo(id)
                 if name then spellNames[name:lower()] = true end
@@ -447,6 +457,11 @@ function ns.PanicFill()
         return false
     end
     local items = BestItems()
+    if itemsLoading and not isRetry and C_Timer then
+        -- some items weren't loaded yet; a second later the game has them, so nothing gets doubled up
+        C_Timer.After(1, function() ns.Guard("PANIC bar", ns.PanicFill, true) end)
+        return
+    end
     -- 1. hearthstone first
     if items[1] and PickupItemFn then
         if HaveItem("Hearthstone") then skipped = skipped + 1

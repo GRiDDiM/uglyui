@@ -2,6 +2,14 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## Unreleased
+- **Crafting: correct pattern sources.** Forever's six leather set lines (Brawler's, Defender's, Stormrider's, Totemic, Trapper's, Wisdom's) now have a checked list of where each pattern comes from. Only Belt, Gloves, Boots, Hood, Tunic and Kilt/Leggings/Legguards are sold by Daniel Stitchsong / Pawani; the Armor, Pants and Helm patterns are dungeon drops (e.g. Defender's Leather Armor: Deadmines, Wailing Caverns, Shadowfang Keep, Ragefire Chasm). Fixed two wrong drop notes, and no more "(likely)" guesses.
+- **Crafting: vendors you visit count.** Opening a vendor records which recipes it really sells, and that beats the built-in list.
+- **Crafting: auction house.** Pattern suggestions show the last auction house price the Treasurer saw, or "check the auction house" when the pattern can be traded. The Treasurer's bargain scan now notes recipe prices.
+- **No more item numbers.** Items the game hasn't loaded yet show "loading..." and fill in by themselves, instead of showing an item ID. Cast sequences keep item steps that are still loading, and PANIC bar fill waits a second for them so nothing goes on twice.
+- **Whisper windows: slash commands.** Typing `/w Someone Else hi` or `/r hi` in a whisper window now whispers the right person (names with spaces work) instead of sending the text to the window's person. Other commands go to your main chat box. `/uw Em Larac` works with full names.
+- **New: 1337 text** (`/leet` or `/1337`). Turn text into 1337 (h3ll0), fancy letters (Hëllø) or a mix, then copy it or drop it in chat. Optional auto mode translates everything you send. Only uses letters WoW's chat font can show; links, raid marks and smileys are left alone.
+
 ## 1.5.4-beta (2026-11-29)
 - **What's New panel.** After each update, UglyUI shows that version's notes once, laid right over your chat window instead of the middle of the screen. It waits until you're out of combat and after the first-time setup. Tick **Don't show update notes again** to turn it off. Open it any time with `/ugly whatsnew` or the new **What's new** button on the About tab.
 - The class bars for every class from 1.5.3-beta are in the update notes, so players who already updated see them too.

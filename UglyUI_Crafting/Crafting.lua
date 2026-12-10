@@ -114,35 +114,96 @@ local BANDS = {
     ["Dense Runecloth Bandage"] = { 300, 315, 328, 340 }, ["Powerful Anti-Venom"] = { 300, 300, 330, 360 },
 }
 
--- Where Forever's new patterns come from - the game gives no source text for them. From the community
--- pattern lists (warcraft.wiki.gg, wow.gg, wow-professions.com, Nov 2026); "Merchant's Favor" patterns are
--- sold by the leatherworking supply vendors in Redridge (Alliance) and the Barrens (Horde).
+-- Where Forever's new patterns come from - the game gives no source text for them. Checked against
+-- Forever's own item / NPC data (vendor lists and boss drop tables, Dec 2026) - not retail/classic
+-- Wowhead. Only the Belt, Gloves, Boots, Hood, Tunic and Kilt/Leggings/Legguards patterns are sold by the
+-- leatherworking supply vendors (30 Merchant's Favor); the Armor, Pants and Helm patterns are dungeon
+-- drops only. id = the pattern's item ID. A vendor you actually open overrides this (db.craft.sold).
 local FAVOR_VENDOR = { Alliance = "Daniel Stitchsong, Redridge Mountains", Horde = "Pawani, The Barrens" }
 local SOURCES = {
-    ["Defender's Leather Gloves"] = { favor = 30, drop = "Deadmines and Ragefire Chasm bosses" },
-    ["Brawler's Leather Gloves"] = { favor = 30, drop = "Silverpine Forest (rare)" },
-    ["Brawler's Leather Belt"] = { favor = 30 },
+    -- Brawler's
+    ["Brawler's Leather Belt"]      = { id = 252765, favor = 30 },
+    ["Brawler's Leather Gloves"]    = { id = 252777, favor = 30, drop = "Deadmines / Ragefire Chasm" },
+    ["Brawler's Leather Boots"]     = { id = 252786, favor = 30 },
+    ["Brawler's Leather Armor"]     = { id = 252771, drop = "Deadmines / Wailing Caverns / Ragefire Chasm" },
+    ["Brawler's Leather Pants"]     = { id = 252792, drop = "Deadmines / Wailing Caverns / Shadowfang Keep" },
+    ["Brawler's Leather Hood"]      = { id = 252798, favor = 30, drop = "Wailing Caverns" },
+    ["Brawler's Leather Helm"]      = { id = 252814, drop = "Blackfathom Deeps" },
+    ["Brawler's Leather Tunic"]     = { id = 252805, favor = 30 },
+    ["Brawler's Leather Legguards"] = { id = 252820, favor = 30, drop = "Stockade / Blackfathom Deeps" },
+    -- Defender's
+    ["Defender's Leather Belt"]     = { id = 252767, favor = 30 },
+    ["Defender's Leather Gloves"]   = { id = 252779, favor = 30, drop = "Deadmines / Wailing Caverns" },
+    ["Defender's Leather Boots"]    = { id = 252788, favor = 30 },
+    ["Defender's Leather Armor"]    = { id = 252773, drop = "Deadmines / Wailing Caverns / Shadowfang Keep / Ragefire Chasm" },
+    ["Defender's Leather Pants"]    = { id = 252794, drop = "Deadmines / Shadowfang Keep / Wailing Caverns" },
+    ["Defender's Leather Hood"]     = { id = 252800, favor = 30, drop = "Blackfathom Deeps / Wailing Caverns" },
+    ["Defender's Leather Tunic"]    = { id = 252807, favor = 30 },
+    ["Defender's Leather Kilt"]     = { id = 252822, favor = 30, drop = "Stockade" },
+    -- Stormrider's
+    ["Stormrider's Leather Belt"]   = { id = 252769, favor = 30 },
+    ["Stormrider's Leather Gloves"] = { id = 252781, favor = 30, drop = "Deadmines / Shadowfang Keep" },
+    ["Stormrider's Leather Boots"]  = { id = 252790, favor = 30 },
+    ["Stormrider's Leather Armor"]  = { id = 252775, drop = "Deadmines / Wailing Caverns / Ragefire Chasm" },
+    ["Stormrider's Leather Pants"]  = { id = 252796, drop = "Wailing Caverns / Shadowfang Keep" },
+    ["Stormrider's Leather Hood"]   = { id = 252802, favor = 30, drop = "Blackfathom Deeps" },
+    ["Stormrider's Leather Helm"]   = { id = 252818, drop = "Blackfathom Deeps" },
+    ["Stormrider's Leather Tunic"]  = { id = 252809, favor = 30 },
+    ["Stormrider's Leather Kilt"]   = { id = 252824, favor = 30, drop = "Razorfen Kraul / Blackfathom Deeps" },
+    -- Totemic
+    ["Totemic Leather Belt"]        = { id = 252768, favor = 30 },
+    ["Totemic Leather Gloves"]      = { id = 252780, favor = 30, drop = "Deadmines / Ragefire Chasm" },
+    ["Totemic Leather Boots"]       = { id = 252789, favor = 30 },
+    ["Totemic Leather Armor"]       = { id = 252774, drop = "Deadmines / Wailing Caverns / Shadowfang Keep / Ragefire Chasm" },
+    ["Totemic Leather Pants"]       = { id = 252795, drop = "Wailing Caverns" },
+    ["Totemic Leather Hood"]        = { id = 252801, favor = 30, drop = "Wailing Caverns / Shadowfang Keep" },
+    ["Totemic Leather Tunic"]       = { id = 252808, favor = 30 },
+    ["Totemic Leather Leggings"]    = { id = 252823, favor = 30, drop = "Blackfathom Deeps" },
+    -- Trapper's
+    ["Trapper's Leather Belt"]      = { id = 252766, favor = 30 },
+    ["Trapper's Leather Gloves"]    = { id = 252778, favor = 30, drop = "Deadmines" },
+    ["Trapper's Leather Boots"]     = { id = 252787, favor = 30 },
+    ["Trapper's Leather Armor"]     = { id = 252772, drop = "Deadmines / Wailing Caverns / Shadowfang Keep / Ragefire Chasm" },
+    ["Trapper's Leather Pants"]     = { id = 252793, drop = "Deadmines / Wailing Caverns / Shadowfang Keep" },
+    ["Trapper's Leather Hood"]      = { id = 252799, favor = 30, drop = "Deadmines / Shadowfang Keep / Blackfathom Deeps / Wailing Caverns" },
+    ["Trapper's Leather Tunic"]     = { id = 252806, favor = 30 },
+    ["Trapper's Leather Legguards"] = { id = 252821, favor = 30, drop = "Blackfathom Deeps" },
+    -- Wisdom's
+    ["Wisdom's Leather Belt"]       = { id = 252770, favor = 30 },
+    ["Wisdom's Leather Gloves"]     = { id = 252782, favor = 30, drop = "Wailing Caverns" },
+    ["Wisdom's Leather Boots"]      = { id = 252791, favor = 30 },
+    ["Wisdom's Leather Armor"]      = { id = 252776, drop = "Deadmines / Wailing Caverns / Ragefire Chasm" },
+    ["Wisdom's Leather Pants"]      = { id = 252797, drop = "Wailing Caverns" },
+    ["Wisdom's Leather Hood"]       = { id = 252803, favor = 30, drop = "Shadowfang Keep / Blackfathom Deeps / Wailing Caverns" },
+    ["Wisdom's Leather Helm"]       = { id = 252819, drop = "Stockade" },
+    ["Wisdom's Leather Tunic"]      = { id = 252810, favor = 30 },
+    ["Wisdom's Leather Leggings"]   = { id = 252825, favor = 30, drop = "Stockade / Blackfathom Deeps" },
 }
--- the Forever set lines: their belts, gloves, boots, hoods, tunics and legs come from the same vendors
-local FAVOR_SETS = { "Brawler's", "Defender's", "Stormrider's", "Totemic", "Trapper's", "Wisdom's" }
+local RECIPE_PREFIXES = { "Pattern: ", "Recipe: ", "Plans: ", "Formula: ", "Schematic: ", "Design: ", "Manual: " }
+local function StripRecipePrefix(name)
+    if type(name) ~= "string" then return nil end
+    for _, p in ipairs(RECIPE_PREFIXES) do
+        if name:sub(1, #p) == p then return name:sub(#p + 1) end
+    end
+end
 
 local function BuiltInSource(name)
     if not name then return nil end
-    local s = SOURCES[name]
-    local favor = s and s.favor
-    if not s then
-        for _, set in ipairs(FAVOR_SETS) do
-            if name:find("^" .. set .. " Leather ") then favor = 30 break end
-        end
-    end
-    if not (favor or (s and s.drop)) then return nil end
-    local faction = UnitFactionGroup and UnitFactionGroup("player") or "Alliance"
     local parts = {}
-    if favor then
-        parts[#parts + 1] = ("vendor: %s - %d Merchant's Favor"):format(FAVOR_VENDOR[faction] or FAVOR_VENDOR.Alliance, favor)
+    -- seen for sale in game: that's the truth, whatever our list says
+    local seen = db and db.craft.sold and db.craft.sold[name]
+    if type(seen) == "table" and seen.vendor then
+        parts[#parts + 1] = "vendor: " .. seen.vendor .. (seen.zone and seen.zone ~= "" and (", " .. seen.zone) or "")
+            .. (seen.favor and (" - %d Merchant's Favor"):format(seen.favor) or "")
     end
-    if s and s.drop then parts[#parts + 1] = "drop: " .. s.drop end
-    return table.concat(parts, "; ") .. (s and "" or " (likely)")
+    local s = SOURCES[name]
+    if s and s.favor and #parts == 0 then
+        local faction = UnitFactionGroup and UnitFactionGroup("player") or "Alliance"
+        parts[#parts + 1] = ("vendor: %s - %d Merchant's Favor"):format(FAVOR_VENDOR[faction] or FAVOR_VENDOR.Alliance, s.favor)
+    end
+    if s and s.drop then parts[#parts + 1] = "dungeon drop: " .. s.drop end
+    if #parts == 0 then return nil end
+    return table.concat(parts, "; ")
 end
 
 -- Trade goods vendors sell (threads, salt, spices, dyes, vials, flux, water/milk). Their real cost is the
@@ -170,10 +231,21 @@ local function Money(c)
     return table.concat(out, " ")
 end
 
-local function ItemName(id)
+-- Item names load from the server on demand. Until one arrives we show "loading..." (never the raw ID),
+-- note the ID, and redraw when GET_ITEM_INFO_RECEIVED says it's here (see Events).
+local waitingItems = {}   -- itemID -> true while we're waiting for its name
+local function ItemNameOrNil(id)
+    if not id then return nil end
     local name = GII and GII(id)
-    if not name and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
-    return name or ("item " .. id)
+    if name then waitingItems[id] = nil return name end
+    if not waitingItems[id] then
+        waitingItems[id] = true
+        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    end
+    return nil
+end
+local function ItemName(id)
+    return ItemNameOrNil(id) or "|cff999999loading...|r"
 end
 
 local function SellPrice(id)
@@ -202,15 +274,47 @@ local function Have(id)
     return ok and tonumber(n) or 0
 end
 
--- where an unlearned recipe comes from: the game's text if it has any, else our list
-local function RecipeSource(id, name)
-    if TS and TS.GetRecipeSourceText then
-        local ok, src = pcall(TS.GetRecipeSourceText, id)
-        if ok and type(src) == "string" and src:gsub("%s", "") ~= "" then
-            return (src:gsub("|n", " "):gsub("\n", " "))
+-- the pattern / recipe item that teaches a recipe, when we know it: our list, or one seen at a vendor
+local function PatternID(name)
+    local s = SOURCES[name]
+    if s and s.id then return s.id end
+    return db and db.craft.patternIDs and db.craft.patternIDs[name]
+end
+
+-- Can you get it on the auction house? The last price the Treasurer saw there (its AH scans now note
+-- recipes too), or - when there's no price yet - whether the pattern can be traded at all.
+local AH_FRESH = 7 * 24 * 3600
+local function AHInfo(name)
+    local pid = PatternID(name)
+    if not pid then return nil end
+    if ns.AHPrice then
+        local p, age = ns.AHPrice(pid)
+        if p and age and age < AH_FRESH then
+            local ago = age < 3600 and "within the hour" or age < 86400 and (math.floor(age / 3600) .. "h ago")
+                or (math.floor(age / 86400) .. "d ago")
+            return ("auction house: ~%s (seen %s)"):format(Money(p), ago)
         end
     end
-    return BuiltInSource(name)
+    local itemName = ItemNameOrNil(pid)                 -- loads it if needed; the helper redraws when it's in
+    if not itemName then return nil end
+    local bind = select(14, GII(pid))
+    if bind == 1 then return nil end                    -- soulbound when picked up: never on the AH
+    return "auction house: check it - this pattern can be traded"
+end
+
+-- where an unlearned recipe comes from: the game's text if it has any, else our list - plus the AH
+local function RecipeSource(id, name)
+    local src
+    if TS and TS.GetRecipeSourceText then
+        local ok, txt = pcall(TS.GetRecipeSourceText, id)
+        if ok and type(txt) == "string" and txt:gsub("%s", "") ~= "" then
+            src = (txt:gsub("|n", " "):gsub("\n", " "))
+        end
+    end
+    src = src or BuiltInSource(name)
+    local ah = AHInfo(name)
+    if ah then src = src and (src .. "; " .. ah) or ah end
+    return src
 end
 
 -- which profession is open, as text + skill numbers
@@ -578,6 +682,9 @@ end
 local function ScanMerchant()
     wipe(merchantHas)
     if not (GetMerchantNumItems and GetMerchantItemID) then return end
+    local npc = UnitName and UnitName("npc")
+    local zone = GetSubZoneText and GetSubZoneText() or ""
+    if zone == "" and GetZoneText then zone = GetZoneText() end
     for i = 1, GetMerchantNumItems() or 0 do
         local id = GetMerchantItemID(i)
         local price, qty, ext = MerchantInfo(i)
@@ -585,6 +692,20 @@ local function ScanMerchant()
         if id and price and price > 0 and not ext then
             merchantHas[id] = i
             db.craft.vendor[id] = price / math.max(1, qty)
+        end
+        -- recipes for sale here (gold or Merchant's Favor): remember who really sells them
+        local recipe = id and StripRecipePrefix(GetMerchantItemInfo and (GetMerchantItemInfo(i)) or ItemNameOrNil(id))
+        if recipe then
+            local seen = { vendor = npc, zone = zone }
+            if ext and GetMerchantItemCostInfo and GetMerchantItemCostItem then
+                local ok, n = pcall(GetMerchantItemCostInfo, i)
+                for c = 1, (ok and tonumber(n) or 0) do
+                    local ok2, _, value, _, currency = pcall(GetMerchantItemCostItem, i, c)
+                    if ok2 and currency == "Merchant's Favor" then seen.favor = tonumber(value) end
+                end
+            end
+            if npc then db.craft.sold[recipe] = seen end
+            db.craft.patternIDs[recipe] = id
         end
     end
 end
@@ -1404,7 +1525,7 @@ end
 local function NextKit()
     local have = {}
     EachBagItem(function(_, _, id, count)
-        local n = ItemName(id)
+        local n = ItemNameOrNil(id)   -- not loaded yet: counted on the next refresh
         if n then have[n] = (have[n] or 0) + count end
     end)
     for _, kit in ipairs(KITS) do
@@ -1453,8 +1574,9 @@ local function SellList()
     local kitLeft = NextKit() ~= nil
     EachBagItem(function(bag, slot, id, count, link, locked)
         if locked or not db.craft.made[id] or db.craft.reagents[id] or db.craft.keep[id] then return end
-        local name = ItemName(id)
-        local isKit = name and name:find("Armor Kit$")
+        local name = ItemNameOrNil(id)
+        if not name then return end                       -- not loaded yet: decided on the next refresh
+        local isKit = name:find("Armor Kit$")
         if not (isKit or Equippable(id)) then return end
         if isKit and kitLeft then return end              -- still has somewhere to go
         if not isKit and MaybeUpgrade(id, link) then upgrades[#upgrades + 1] = link or name return end
@@ -1681,6 +1803,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if StaticPopup_Hide then StaticPopup_Hide("EQUIP_BIND") StaticPopup_Hide("AUTOEQUIP_BIND") end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_REGEN_ENABLED" then
         if LP:IsShown() or MerchantOpen() then ns.Guard("Crafting", UpdateLeftovers) end
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        if arg1 and waitingItems[arg1] then
+            waitingItems[arg1] = nil
+            SoonRefresh()
+        end
     elseif event == "SKILL_LINES_CHANGED" then
         if not InCombatLockdown() then ns.Guard("Crafting", UpdateBookButtons) end
         SoonRefresh()
@@ -1711,6 +1838,8 @@ local function Tables()
     db.craft.made = type(db.craft.made) == "table" and db.craft.made or {}          -- items your recipes make
     db.craft.reagents = type(db.craft.reagents) == "table" and db.craft.reagents or {} -- items your recipes use
     db.craft.keep = type(db.craft.keep) == "table" and db.craft.keep or {}          -- never sell these
+    db.craft.sold = type(db.craft.sold) == "table" and db.craft.sold or {}          -- recipe -> {vendor,zone,favor} seen for sale
+    db.craft.patternIDs = type(db.craft.patternIDs) == "table" and db.craft.patternIDs or {} -- recipe -> pattern itemID
 end
 
 function M.init()
@@ -1719,7 +1848,8 @@ function M.init()
     for _, e in ipairs({ "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE",
                          "BAG_UPDATE_DELAYED", "SKILL_LINES_CHANGED", "BANKFRAME_OPENED",
                          "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED",
-                         "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED", "EQUIP_BIND_CONFIRM", "AUTOEQUIP_BIND_CONFIRM" }) do
+                         "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED", "EQUIP_BIND_CONFIRM", "AUTOEQUIP_BIND_CONFIRM",
+                         "GET_ITEM_INFO_RECEIVED" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
     pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")

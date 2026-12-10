@@ -841,7 +841,7 @@ local function BargainFrom(r)
     local key = r and r.itemKey
     local id = key and key.itemID
     if not id or barg.seen[id] then return end
-    local name, link, quality, _, _, _, _, _, _, icon, sell = GII(id)
+    local name, link, quality, _, _, _, _, _, _, icon, sell, classID = GII(id)
     if not name then
         -- the game hasn't loaded this item yet: ask for it and look again in a moment
         if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
@@ -852,6 +852,9 @@ local function BargainFrom(r)
     barg.seen[id] = true
     barg.checked = barg.checked + 1
     local price = r.minPrice or 0
+    -- recipes (patterns, plans...): remember what they go for, so the crafting helper can say
+    -- "on the auction house for ~2g" when it suggests learning one
+    if classID == 9 and price > 0 then Remember(id, price) end
     local profit = (sell or 0) - price
     if price > 0 and profit >= 1 then
         barg.list[#barg.list + 1] = { id = id, name = name, link = link, icon = icon, price = price, sell = sell,

@@ -101,6 +101,11 @@ end
 local function ItemData(id)
     local d = { id = id, item = true, cast = 0, cd = 0, gcd = 0, known = true }
     d.name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GetItemInfo and GetItemInfo(id))
+    if not d.name then
+        -- not loaded yet: ask for it; the macro uses item:ID meanwhile, which the game accepts too
+        d.loading = true
+        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    end
     d.icon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
     return d
 end
@@ -139,6 +144,7 @@ end
 ---------------------------------------------------------------------------
 local function EntryText(e, o)
     local d = ns.EntryData(e)
+    if d and d.item and not d.name and d.id then return "item:" .. d.id end   -- name still loading
     if not d or not d.name then return nil end
     if not d.item and o.ranks and d.rank and d.rank:find("%d") then return d.name .. "(" .. d.rank .. ")" end
     return d.name
@@ -190,6 +196,7 @@ function ns.AnalyzeSequence(s)
     local entries = {}
     for _, e in ipairs(s.spells) do
         local d = ns.EntryData(e)
+        if d and d.item and not d.name then d.name = "item (loading...)" end   -- keep the step, name comes later
         if d and d.name then entries[#entries + 1] = d end
     end
 
