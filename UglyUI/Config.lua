@@ -1292,22 +1292,32 @@ PAGES[#PAGES + 1] = { "Bags", function(p)
     Checkbox(p, L, -196, "Warn when bags are almost full", "bags.warn",
         "A small warning in the lower right. Click it to open your bags, Shift+drag to move it.")
     Stepper(p, L, -226, "Warn at free slots", "bags.warnAt", 1, 0, 20, nil, "Show the warning when this many slots (or fewer) are left.")
-    Heading(p, L, -262, "Bank badges")
-    Checkbox(p, L, -280, "Mark things to bank", "bags.bankIcons",
-        "While your bank is open, a bank icon on items you could put away. Hover one to see why. Pick which kinds below.")
-    Checkbox(p, L, -304, "Recipes I can't use yet", "bags.bankRules.patterns", "Patterns and recipes for your professions that need more skill than you have.")
-    Checkbox(p, L, -328, "Recipes for other professions", "bags.bankRules.otherProf", "Recipes for professions you don't have (often worth selling instead).")
-    Checkbox(p, L, -352, "Gear for a later level", "bags.bankRules.later", "Gear you can't wear yet, or that's an upgrade for later.")
-    Checkbox(p, L, -376, "Trade goods I don't use", "bags.bankRules.unusedMats",
-        "Trade goods none of your recipes use (after the crafting helper has seen your profession once).")
-    Checkbox(p, L, -400, "Soulbound gear, not an upgrade", "bags.bankRules.boundGear", "Soulbound gear that isn't better than what you wear - it can't go on the auction house.")
     PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
     PushButton(p, R, -330, 206, "Bag upgrades...", function()
         if ns.ShowGoals then ns.ShowGoals("bags") else ns.P("bag upgrades come with the Goals module - turn it on in Modules, then restart WoW.") end
     end, "Bag upgrades", "Your bags and their sizes, and what to get next (bigger bags, profession bags, a reagent bag). Also |cffffd200/ubagup|r.")
     Note(p, R, -94, "Also: |cffffd200/ubags|r\n\nSearch dims everything that doesn't match. Sort uses the game's own sorting.\n\n"
         .. "Special bags (ammo, herb, soul bags...) don't count toward the almost-full warning.\n\n"
-        .. "The bank still uses Blizzard's window for now. Bank badges show on these bags while it's open.")
+        .. "The bank still uses Blizzard's window for now. Bank badges and the 'Bank marked' button: see the Bank tab.")
+end }
+
+PAGES[#PAGES + 1] = { "Bank", function(p)
+    Heading(p, L, -6, "Bank badges")
+    Note(p, L, -24, "Open your bank and UglyUI's bag window marks things you could put away with a bank icon (hover one to see why). "
+        .. "A 'Bank marked' button next to Sort moves them all into your bank in one click.")
+    Checkbox(p, L, -62, "Mark things to bank", "bags.bankIcons",
+        "While your bank is open, a bank icon on items you could put away, and the 'Bank marked' button. Needs UglyUI bags.")
+    Heading(p, L, -98, "What counts")
+    Checkbox(p, L, -116, "Recipes I can't use yet", "bags.bankRules.patterns", "Patterns and recipes for your professions that need more skill than you have.")
+    Checkbox(p, L, -140, "Recipes for other professions", "bags.bankRules.otherProf", "Recipes for professions you don't have (often worth selling instead).")
+    Checkbox(p, L, -164, "Gear for a later level", "bags.bankRules.later", "Gear you can't wear yet, or that's an upgrade for later.")
+    Checkbox(p, L, -188, "Trade goods I don't use", "bags.bankRules.unusedMats",
+        "Trade goods none of your recipes use (after the crafting helper has seen your profession once).")
+    Checkbox(p, L, -212, "Soulbound gear, not an upgrade", "bags.bankRules.boundGear", "Soulbound gear that isn't better than what you wear - it can't go on the auction house.")
+    Heading(p, R, -6, "Never marked")
+    Note(p, R, -24, "Your hearthstone, gathering and crafting tools, quest items, food, potions and other consumables, "
+        .. "and trade goods your own recipes use.\n\n"
+        .. "'Bank marked' moves items one at a time and stops if your bank is full or you close it.")
 end }
 
 PAGES[#PAGES + 1] = { "Treasurer", function(p)
@@ -2206,7 +2216,7 @@ local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
-    { name = "Map, info & tools", pages = { "Bags", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
+    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
     { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice" } },
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
 }
@@ -2218,7 +2228,7 @@ local PAGE_MODULE = {
     ["Unit Frames"] = "frames", ["Nameplates"] = "plates", ["Minimap"] = "minimap", ["Button Drawer"] = "drawer",
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
-    ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Treasurer"] = "treasurer",
+    ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
     ["Quests"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
 }
 do
@@ -2427,6 +2437,7 @@ local TAB_ICONS = {
     ["Crafting"]    = "Interface\\Icons\\Trade_LeatherWorking",
     ["Gear"]        = "Interface\\Icons\\INV_Chest_Chain_05",
     ["Bags"]        = "Interface\\Icons\\INV_Misc_Bag_08",
+    ["Bank"]        = "Interface\\Icons\\INV_Misc_Coin_17",
     ["Treasurer"]   = "Interface\\Icons\\INV_Misc_Coin_02",
     ["Quests"]      = "Interface\\Icons\\INV_Misc_Book_08",
     ["Goals"]       = "Interface\\Icons\\INV_Misc_Book_09",

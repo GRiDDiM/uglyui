@@ -307,6 +307,11 @@ local sortBtn = SmallBtn(W, 40, 20, "Sort", function() StartSort() end,
     .. "Profession bags get filled with what belongs in them. "
     .. "Right-click a bag slot at the top to keep a bag out of sorting or give it a kind of item.")
 sortBtn:SetPoint("RIGHT", slotsToggle, "LEFT", -4, 0)
+-- "Bank marked": only while your bank is open (its click is set up with the bank badges further down)
+local bankBtn = SmallBtn(W, 92, 20, "Bank marked", nil,
+    "Moves everything with a bank badge into your bank. Choose which kinds get a badge on the Bags settings tab.")
+bankBtn:SetPoint("RIGHT", sortBtn, "LEFT", -4, 0)
+bankBtn:Hide()
 
 -- search
 local search = CreateFrame("EditBox", "UglyUIBagsSearch", W, "InputBoxTemplate")
@@ -548,6 +553,69 @@ local function BankBadge(b, bag, slot, id, link)
     end
     b.uglyBank:Show()
     b.uglyBankHalo:Show()
+end
+
+-- "Bank marked": move every badged item into the bank, one at a time (the game drops item moves sent too fast)
+local dumping = false
+local function MarkedSlots()
+    local list = {}
+    for bag = FIRST_BAG, LAST_BAG do
+        for slot = 1, NumSlots(bag) do
+            local _, _, locked, _, link, id = ItemInfo(bag, slot)
+            if id and not locked and BankReason(bag, slot, id, link) then list[#list + 1] = { bag = bag, slot = slot, id = id } end
+        end
+    end
+    return list
+end
+local function DumpToBank()
+    if dumping or not bankOpen then return end
+    if InCombatLockdown() then ns.P("can't move items to the bank in combat.") return end
+    local list = MarkedSlots()
+    if #list == 0 then ns.P("nothing is marked to bank.") return end
+    dumping = true
+    local use = (CT and CT.UseContainerItem) or UseContainerItem
+    local i, moved = 0, 0
+    local function Step()
+        i = i + 1
+        local it = list[i]
+        if not it or not bankOpen then
+            dumping = false
+            ns.P(("moved %d item%s to the bank."):format(moved, moved == 1 and "" or "s"))
+            return
+        end
+        local _, _, _, _, _, id = ItemInfo(it.bag, it.slot)
+        if id == it.id then
+            pcall(use, it.bag, it.slot)          -- with the bank open, this puts it in the bank
+            C_Timer.After(0.3, function()
+                local _, _, _, _, _, still = ItemInfo(it.bag, it.slot)
+                if still == it.id then
+                    dumping = false
+                    ns.P(("moved %d item%s - the bank looks full."):format(moved, moved == 1 and "" or "s"))
+                    return
+                end
+                moved = moved + 1
+                Step()
+            end)
+        else
+            Step()
+        end
+    end
+    Step()
+end
+bankBtn:SetScript("OnClick", DumpToBank)
+
+-- show the button (with a count) only while the bank is open
+local function UpdateBankButton()
+    local show = bankOpen and db and db.bags.bankIcons
+    bankBtn:SetShown(show and true or false)
+    search:ClearAllPoints()
+    search:SetPoint("RIGHT", show and bankBtn or sortBtn, "LEFT", -10, 0)
+    if show then
+        local n = #MarkedSlots()
+        bankBtn.t:SetText(n > 0 and ("Bank marked (%d)"):format(n) or "Bank marked")
+        bankBtn:SetWidth(n > 9 and 112 or 104)
+        bankBtn:SetAlpha(n > 0 and 1 or 0.5)
+    end
 end
 
 local function QuestBadge(b, bag, slot, id)
@@ -863,7 +931,8 @@ function ns.BagsRefresh()
         if needLayout then Layout() end
         local r, g, b = ns.BorderRGB()
         W.edge:SetColorTexture(r, g, b, 0.95)
-        for _, btn in ipairs({ close, slotsToggle, sortBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+        for _, btn in ipairs({ close, slotsToggle, sortBtn, bankBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+        pcall(UpdateBankButton)
         W:SetScale(db.bags.scale or 1)
         for bag = FIRST_BAG, LAST_BAG do
             for slot = 1, NumSlots(bag) do
