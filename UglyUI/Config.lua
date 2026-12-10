@@ -1422,7 +1422,7 @@ PAGES[#PAGES + 1] = { "Crafting", function(p)
         .. "way to level from what's in your bags, using the real skill-up odds, and gives you a Craft button. "
         .. "'Cost' is what you use up, minus what the result sells back for, per skill point.")
     Checkbox(p, L, -76, "Crafting helper", "craft.enabled", "Turn the whole helper on or off.")
-    Checkbox(p, L, -100, "Side panel: open with every profession", "craft.autoShow",
+    Checkbox(p, L, -100, "Side panel: auto-open", "craft.autoShow",
         "Only when it shows as a side panel (below). As a tab, use 'Open on the Ugly crafting tab' instead.")
     Checkbox(p, L, -124, "Only orange and yellow", "craft.skipGreen", "Never suggest green recipes (they only sometimes give a point).")
     Checkbox(p, L, -148, "Count what crafts sell for", "craft.countSell",
@@ -1543,7 +1543,7 @@ PAGES[#PAGES + 1] = { "Damage Meter", function(p)
     Checkbox(p, L, -86, "Mini meters under unit frames", "meter.mini",
         "A small bar under your frame and each party frame with just that person's number (what the meter is showing). "
         .. "Needs UglyUI's unit frames. Party frames get spaced out to fit.")
-    Checkbox(p, L, -110, "Window only in fights and groups", "meter.hideOOC", "Hide the window while you're solo and out of combat.")
+    Checkbox(p, L, -110, "Only show in fights / groups", "meter.hideOOC", "Hide the window while you're solo and out of combat.")
     Checkbox(p, L, -134, "Per second next to totals", "meter.perSecond", "DPS / HPS next to the damage and healing totals.")
     Choice(p, L, -164, 206, "Showing", "meter.mode", ns.METER_MODES or { "damage" }, "What the meter (and the mini meters) show. Also: click the left button on the meter.")
     Choice(p, L, -192, 206, "Fight", "meter.session", ns.METER_SESSIONS or { "current", "overall" },
@@ -1932,7 +1932,7 @@ PAGES[#PAGES + 1] = { "Combat Text", function(p)
     Checkbox(p, R, -132, "Merge fast hits", "fct.merge", "Hits landing within a moment are added into one number.")
     Stepper(p, R, -162, "Font size", "fct.fontSize", 1, 10, 40, nil, "Size of the numbers.")
     Stepper(p, R, -188, "Crit size", "fct.critScale", 0.1, 1, 3, "%.1f", "How much bigger crits are.")
-    Checkbox(p, L, -214, "Turn off Blizzard's combat text", "fct.hideBlizzard",
+    Checkbox(p, L, -214, "Hide Blizzard combat text", "fct.hideBlizzard",
         "Switches off WoW's own floating numbers so you don't see everything twice. Turning this back off restores your old setting.")
     PushButton(p, R, -214, 206, "Show sample numbers", function() if ns.CombatTextTest then ns.CombatTextTest() end end,
         "Test", "Pops a few sample numbers (target something to see them on its nameplate).")
