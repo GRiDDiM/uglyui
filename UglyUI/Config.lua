@@ -1785,6 +1785,20 @@ PAGES[#PAGES + 1] = { "Chat", function(p)
     end, "Test", "Opens a window for yourself so you can see the style.")
     Note(p, R, -56, "Window buttons: invite to group, add friend, who, ignore, clear, minimize and close. Minimized "
         .. "conversations sit in the dock and light up when someone writes.\n\nType |cffffd200/uw name|r to start a conversation.")
+
+    -- 1337 text (Leet.lua, part of the whisper windows module)
+    local d = ns.GetDB()
+    if type(d.leet) ~= "table" then d.leet = { style = "fancy", auto = false } end
+    Heading(p, R, -170, "1337 text")
+    Checkbox(p, R, -188, "Auto-translate what I send", "leet.auto",
+        "Everything you send in chat and whisper windows is turned into 1337 text as you press Enter. Slash commands, "
+        .. "links, raid marks and smileys are left alone. Same as |cffffd200/leet auto|r.")
+    Choice(p, R, -214, 206, "Style", "leet.style", { "fancy", "1337", "mixed" },
+        "Fancy: Hëllø (lookalike letters)\n1337: h3ll0 (numbers)\nMixed: H3llø (both)\n\nOnly uses letters WoW's chat font can show, so nobody sees boxes.")
+    PushButton(p, R, -242, 206, "Open the 1337 text tool", function()
+        if ns.ShowLeet then ns.ShowLeet()
+        else ns.P("the 1337 tool comes with the Whisper windows module - turn it on in Modules, then restart WoW.") end
+    end, "1337 text", "Type something, see it in the cool style, then copy it or put it in chat. Also |cffffd200/leet|r or |cffffd200/1337|r.")
 end }
 
 PAGES[#PAGES + 1] = { "Hazards", function(p)
