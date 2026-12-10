@@ -1952,6 +1952,11 @@ PAGES[#PAGES + 1] = { "Quests", function(p)
     Stepper(p, L, -314, "Background", "quests.bgAlpha", 0.05, 0, 1, "%.2f", "How dark the tracker's background is.")
     PushButton(p, L, -344, 206, "Show hidden quests again", function() if ns.QuestsUnhideAll then ns.QuestsUnhideAll() end end,
         "Unhide", "Bring back every quest you hid from the tracker.")
+    PushButton(p, L, -372, 206, "Goals: attunements & gold", function()
+        if ns.ShowGoals then ns.ShowGoals("attune")
+        else ns.P("Goals come with the Quests module - turn it on in Modules, then restart WoW.") end
+    end, "Ugly goals", "Attunements, your class's important quests and class mounts (done, in progress, where they start), "
+        .. "plus a Gold tab: next training costs, riding, and ways to make the gold. Also |cffffd200/ugoals|r.")
     Heading(p, R, -6, "On the world map")
     Checkbox(p, R, -24, "Blue quest areas", "quests.areas", "Soft blue areas where each quest's objectives are. There's also a toggle on the map itself.")
     Checkbox(p, R, -48, "Gold turn-in spots", "quests.turnIns", "Finished quests show where to turn them in, in gold.")
