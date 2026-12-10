@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffPANIC Bar|r
 ## Notes: A PANIC button that pops out a bar of emergency items and spells. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.5-beta
+## Version: 1.5.6-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Misc_Bomb_04

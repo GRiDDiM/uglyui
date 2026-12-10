@@ -9,6 +9,11 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.6-beta", lines = {
+        "|cffffd200Smaller download|r - same look, about 300 KB less.",
+        "|cffffd200Fixed|r - the Treasurer's vendor-trash bargain search on the auction house no longer stops with an error.",
+        "|cffffd200Smoother in groups and raids|r - health, buff and power checks now only watch you (and your target), not every party member and nameplate.",
+    } },
     { version = "1.5.5-beta", lines = {
         "|cffffd200New: Goals|r (|cffffd200/ugoals|r) - attunements and class quests with where they start, gold for your next training and riding with ways to earn it, and bag upgrades (|cffffd200/ubagup|r).",
         "|cffffd200Bank helper|r - with the bank open, a bank icon marks things to put away, and |cffffd200Bank marked|r next to Sort moves them all. Choose what counts on the new Bank settings page.",

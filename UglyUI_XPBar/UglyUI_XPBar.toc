@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffEnergy XP Bar|r
 ## Notes: Animated energy-tube XP and reputation bar. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.5-beta
+## Version: 1.5.6-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Spell_Lightning_LightningBolt01

@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffChat Pane|r
 ## Notes: Themed main chat windows with short channel names and a copy button. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.5-beta
+## Version: 1.5.6-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Letter_02

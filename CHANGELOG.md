@@ -2,7 +2,7 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
-## Unreleased
+## 1.5.6-beta (2026-12-10)
 - **Smaller download** (about 300 KB less): the logo art no longer carries an unused transparency layer, and duplicate copies of identical border and arrow images were dropped. Nothing looks different.
 - **Fixed: Treasurer bargain search error.** Starting the vendor-trash bargain search on the auction house could stop with a Lua error, and the Favor crates tip never showed.
 - **Less work in groups and raids.** The PANIC bar, hazard alarms, buffs, fanfare and action bars now only listen for health, aura and power changes on you (and your target where needed), instead of every party member and nameplate.

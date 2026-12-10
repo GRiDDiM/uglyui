@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffMinimap Button Drawer|r
 ## Notes: Tucks the other minimap buttons into one drawer on the UglyUI button. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.5-beta
+## Version: 1.5.6-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Misc_Bag_10
