@@ -19,6 +19,7 @@ local M = {
     defaults = {
         style = "fancy",   -- "1337", "fancy" or "mixed"
         auto  = false,     -- translate what you send in chat
+        point = false,     -- where you dragged the window to (false = next to the settings, or the middle)
     },
 }
 ns.RegisterModule(M)
@@ -182,7 +183,12 @@ W:SetMovable(true)
 W:EnableMouse(true)
 W:RegisterForDrag("LeftButton")
 W:SetScript("OnDragStart", W.StartMoving)
-W:SetScript("OnDragStop", W.StopMovingOrSizing)
+W:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    -- remember where you put it
+    local p, _, rp, x, y = self:GetPoint(1)
+    if db and p then db.leet.point = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) } end
+end)
 W:Hide()
 tinsert(UISpecialFrames, "UglyUILeetFrame")
 W.edge = W:CreateTexture(nil, "BACKGROUND", nil, -2)
@@ -268,6 +274,7 @@ styleBtn:SetScript("OnClick", function()
     db.leet.style = STYLES[i % #STYLES + 1]
     StyleText()
     Update()
+    if ns.RefreshConfig then ns.RefreshConfig() end   -- the Chat tab shows the same setting
 end)
 
 local toChat = Btn(110, 22, "Put in chat", function()
@@ -293,6 +300,7 @@ auto:SetScript("OnClick", function(self)
     db.leet.auto = self:GetChecked() and true or false
     ns.P(("1337 auto mode %s."):format(db.leet.auto and "|cff33ff33on|r" or "off"))
     if db.leet.auto then ns.LeetCheckHook() end
+    if ns.RefreshConfig then ns.RefreshConfig() end
 end)
 auto:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -309,8 +317,31 @@ local function Style()
     for _, btn in ipairs({ close, styleBtn, toChat, copy }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
 end
 
+-- where it opens: where you last dragged it; else beside the settings window (never on top of it); else the middle
+local function Place()
+    W:ClearAllPoints()
+    local pt = db.leet.point
+    if type(pt) == "table" and pt[1] then
+        W:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
+        return
+    end
+    local cfg = _G.UglyUIConfig
+    if cfg and cfg:IsShown() then
+        local right = (cfg:GetRight() or 0) * cfg:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local roomRight = UIParent:GetWidth() - right
+        if roomRight >= W:GetWidth() + 8 then
+            W:SetPoint("TOPLEFT", cfg, "TOPRIGHT", 8, 0)
+        else
+            W:SetPoint("TOPRIGHT", cfg, "TOPLEFT", -8, 0)
+        end
+        return
+    end
+    W:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+end
+
 function ns.ShowLeet(text)
     db = ns.GetDB()
+    if not W:IsShown() then Place() end
     Style()
     StyleText()
     auto:SetChecked(db.leet.auto)
@@ -347,6 +378,7 @@ SlashCmdList.UGLYUILEET = function(msg)
         ns.P(("1337 auto mode %s. Everything you send in chat %s."):format(
             db.leet.auto and "|cff33ff33on|r" or "off", db.leet.auto and "gets translated" or "goes out as you typed it"))
         if db.leet.auto then ns.LeetCheckHook() end
+        if ns.RefreshConfig then ns.RefreshConfig() end
         return
     end
     if msg:lower():match("^%s*copy%s*$") then ns.ShowLeetCopy() return end
@@ -363,6 +395,8 @@ SlashCmdList.UGLYUILEET = function(msg)
     if style then
         for _, s in ipairs(STYLES) do if s == style then db.leet.style = s end end
         ns.P("1337 style: " .. (STYLE_NAME[db.leet.style] or db.leet.style) .. ".")
+        if W:IsShown() then StyleText() Update() end
+        if ns.RefreshConfig then ns.RefreshConfig() end
         return
     end
     ns.ShowLeet(msg:match("^%s*(.-)%s*$"))
@@ -383,5 +417,10 @@ end
 function M.init() db = ns.GetDB() end
 function M.apply()
     db = ns.GetDB()
-    if W:IsShown() then Style() end
+    if W:IsShown() then
+        Style()
+        StyleText()
+        auto:SetChecked(db.leet.auto)
+        Update()
+    end
 end
