@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.5-beta", lines = {
+        "|cffffd200New: Goals|r (|cffffd200/ugoals|r) - attunements and class quests with where they start, gold for your next training and riding with ways to earn it, and bag upgrades (|cffffd200/ubagup|r).",
+        "|cffffd200Bank helper|r - with the bank open, a bank icon marks things to put away, and |cffffd200Bank marked|r next to Sort moves them all. Choose what counts on the new Bank settings page.",
+        "|cffffd200Crafting|r - pattern sources fixed and filled in for every profession, auction house prices for tradeable patterns, the learn-this-recipe tip now in the crafting window, and cost per point in |cffffd200Missing a little|r.",
+        "|cffffd2001337 text|r (|cffffd200/leet|r) - turn text into h3ll0 or fancy letters for chat, with an optional auto mode. Settings on the Chat tab.",
+        "Whisper windows: |cffffd200/w Name|r and |cffffd200/r|r now go to the right person. No more item numbers while items load.",
+    } },
     { version = "1.5.4-beta", lines = {
         "|cffffd200What's New panel|r - this window. It pops up once after each update, right over your chat, and stays out of the middle of your screen.",
         "|cffffd200Class bars for every class|r - new class buttons in Helpers for all 9 classes. Pick what you want per spec on each spec tab (/ugly > Helpers):",
