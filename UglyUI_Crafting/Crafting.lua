@@ -1202,8 +1202,17 @@ local function Refresh()
             local can = makers and makers[mi.id] and "|cff66ff66 (you can make it)|r|cffff8888" or ""
             need[#need + 1] = mi.qty .. "x " .. ItemName(mi.id) .. can
         end
-        row.text:SetText(("%s%s|r  |cffff8888need %s|r"):format(Hex(DIFF_COLOR[x.diff]), x.name, table.concat(need, ", ")))
-        row.r, row.extra = x, "Missing: " .. table.concat(need, ", ")
+        -- cost per point once you have it all, green when it beats what you're making now
+        local cmp = selected and selected.score or nil
+        local better = cmp and x.score < cmp - 0.5
+        local per = (better and "|cff33ff33" or "|cffaaaaaa") .. Money(x.score) .. "/pt|r"
+        local fill = 0
+        for _, mi in ipairs(x.missing) do fill = fill + Price(mi.id) * mi.qty end
+        row.text:SetText(("%s%s|r  %s  |cffff8888need %s|r"):format(Hex(DIFF_COLOR[x.diff]), x.name, per, table.concat(need, ", ")))
+        row.r, row.extra = x, ("Missing: %s\nCost per point once you have it: %s%s\nThe missing part is worth about %s.")
+            :format(table.concat(need, ", "), Money(x.score),
+                cmp and (better and (" - |cff33ff33cheaper than your pick (%s/pt)|r"):format(Money(cmp))
+                    or (" - your pick is %s/pt"):format(Money(cmp))) or "", Money(fill))
         row:SetScript("OnClick", nil)
         row:Show()
         anchor, y = row, -2
