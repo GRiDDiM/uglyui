@@ -1,0 +1,67 @@
+name: Release to CurseForge
+
+# Run it from the Actions tab (Release to CurseForge > Run workflow). It releases the version in
+# UglyUI/UglyUI.toc with that version's CHANGELOG.md section. Dry run builds the zip and checks
+# everything without uploading.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (build and check only, no upload)"
+        type: boolean
+        default: true
+      release_type:
+        description: "CurseForge release type"
+        type: choice
+        options: [beta, release, alpha]
+        default: beta
+      game_versions:
+        description: "CurseForge game version name(s), comma-separated"
+        type: string
+        default: "1.60.1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build zip (and upload unless dry run)
+        id: build
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_PROJECT_ID: "1817357"
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          GAME_VERSIONS: ${{ inputs.game_versions }}
+        shell: bash
+        run: |
+          version=$(grep -m1 '^## Version:' UglyUI/UglyUI.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r')
+          if [ "$DRY_RUN" != "true" ] && gh release view "v$version" >/dev/null 2>&1; then
+            echo "::error::v$version is already released on GitHub - bump the version first"
+            exit 1
+          fi
+          args=(--release-type "$RELEASE_TYPE" --game-versions "$GAME_VERSIONS")
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python3 .github/scripts/cf_release.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.zip }}
+          path: ${{ steps.build.outputs.zip }}
+
+      - name: GitHub release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.build.outputs.version }}" "${{ steps.build.outputs.zip }}" \
+            --title "UglyUI ${{ steps.build.outputs.version }}" --notes-file release-notes.md \
+            --target "${{ github.sha }}" ${{ inputs.release_type != 'release' && '--prerelease' || '' }}
