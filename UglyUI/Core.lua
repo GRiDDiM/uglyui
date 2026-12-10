@@ -10,6 +10,13 @@ UglyUI = ns   -- the optional UglyUI_* module addons find the core through this
 
 -- Modules register as their file loads. Optional modules can load late (switched on from the
 -- Modules tab), so fill in their settings and start them right away when that happens.
+-- Listen to a unit event for just the units we use (UNIT_HEALTH, UNIT_AURA... fire for every party
+-- member and nameplate otherwise). Falls back to a plain registration on clients without it.
+function ns.RegUnit(frame, event, ...)
+    if frame.RegisterUnitEvent and pcall(frame.RegisterUnitEvent, frame, event, ...) then return end
+    pcall(frame.RegisterEvent, frame, event)
+end
+
 function ns.RegisterModule(m)
     ns.modules[#ns.modules + 1] = m
     local db = ns.GetDB and ns.GetDB()
@@ -52,9 +59,9 @@ local SHAPES = {
     arrowUp    = MEDIA .. "ArrowUp.tga",
     arrowDown  = MEDIA .. "ArrowDown.tga",
     wedgeUp    = MEDIA .. "WedgeUp.tga",
-    wedgeDown  = MEDIA .. "WedgeDown.tga",
+    wedgeDown  = MEDIA .. "WedgeUp.tga",     -- same image as up
     wedgeLeft  = MEDIA .. "WedgeLeft.tga",
-    wedgeRight = MEDIA .. "WedgeRight.tga",
+    wedgeRight = MEDIA .. "WedgeLeft.tga",   -- same image as left
 }
 ns.SHAPES = SHAPES
 local SOFT = MEDIA .. "Soft.tga"
@@ -1665,10 +1672,11 @@ local function Reg(e) pcall(ev.RegisterEvent, ev, e) end
 for _, e in ipairs({
     "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_ENTERING_WORLD",
     "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_USABLE", "ACTIONBAR_UPDATE_STATE",
-    "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "UNIT_POWER_FREQUENT", "PLAYER_TARGET_CHANGED",
+    "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "PLAYER_TARGET_CHANGED",
     "BAG_UPDATE_DELAYED", "UPDATE_SHAPESHIFT_FORM", "CVAR_UPDATE",
     "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED",
 }) do Reg(e) end
+ns.RegUnit(ev, "UNIT_POWER_FREQUENT", "player")   -- only the player's power matters for usable buttons
 
 ev:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then

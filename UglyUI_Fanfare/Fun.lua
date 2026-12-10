@@ -1252,11 +1252,13 @@ function M.apply()
     Migrate()
     local FD = db.fun
     if not registered then
-        for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_COMBAT",
-            "UNIT_HEALTH", "PLAYER_TARGET_CHANGED", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "CHAT_MSG_LOOT",
-            "PLAYER_ENTERING_WORLD" }) do
+        for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "PLAYER_XP_UPDATE",
+            "PLAYER_LEVEL_UP", "CHAT_MSG_LOOT", "PLAYER_ENTERING_WORLD" }) do
             pcall(ev.RegisterEvent, ev, e)
         end
+        ns.RegUnit(ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
+        ns.RegUnit(ev, "UNIT_COMBAT", "player", "target")
+        ns.RegUnit(ev, "UNIT_HEALTH", "player", "target")
         registered = true
         lastXP = UnitXP("player")
         SnapStats()

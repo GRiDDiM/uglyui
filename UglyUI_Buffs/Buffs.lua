@@ -309,8 +309,9 @@ function ns.BuffsStatus()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "UNIT_AURA", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-                     "UNIT_INVENTORY_CHANGED" }) do pcall(ev.RegisterEvent, ev, e) end
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }) do pcall(ev.RegisterEvent, ev, e) end
+ns.RegUnit(ev, "UNIT_AURA", "player")
+ns.RegUnit(ev, "UNIT_INVENTORY_CHANGED", "player")
 ev:SetScript("OnEvent", function(_, e, unit)
     if not db or not db.buffs.enabled then return end
     if (e == "UNIT_AURA" or e == "UNIT_INVENTORY_CHANGED") and unit ~= "player" then return end

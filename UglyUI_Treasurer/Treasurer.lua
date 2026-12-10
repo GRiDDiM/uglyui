@@ -14,6 +14,7 @@
 local ns = UglyUI
 if not ns then return end
 local db
+local crate   -- Favor crate finder state (filled in further down; the AH buttons use it earlier)
 
 local M = {
     key = "treasurer",
@@ -1024,7 +1025,7 @@ local function MaxRows() return math.max(8, math.floor(((P:GetHeight() or 420) -
 -- Favor per crate (player reports, Blizzard doesn't publish it): gathered goods 5 / 10 / 15 / 20 by tier,
 -- crafted goods (Fabrics, Ingots, Parts) twice that. Crates and materials already in your bags are free.
 ---------------------------------------------------------------------------
-local crate, StartCrates, CrateResults, PauseCrates, CrateRows   -- Merchant's Favor crate finder
+local StartCrates, CrateResults, PauseCrates, CrateRows   -- Merchant's Favor crate finder
 do
 crate = { running = false, done = false, list = {}, mats = {}, matQueue = {}, deep = {}, deepQueue = {} }
 local TIERS = { Apprentice = 1, Journeyman = 2, Expert = 3, Artisan = 4 }

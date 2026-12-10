@@ -527,9 +527,11 @@ end
 ---------------------------------------------------------------------------
 function M.init()
     db = ns.GetDB()
-    for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "PLAYER_REGEN_ENABLED", "ACTIONBAR_SLOT_CHANGED" }) do
+    for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "ACTIONBAR_SLOT_CHANGED" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
+    ns.RegUnit(ev, "UNIT_HEALTH", "player")
+    ns.RegUnit(ev, "UNIT_MAXHEALTH", "player")
     local s, from = StartSlot()
     if not from then
         ns.P(("PANIC bar is using action slots %d-%d. If those clash with something, pick other slots on the PANIC tab.")

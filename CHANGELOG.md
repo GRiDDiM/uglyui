@@ -2,6 +2,12 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## Unreleased
+- **Smaller download** (about 300 KB less): the logo art no longer carries an unused transparency layer, and duplicate copies of identical border and arrow images were dropped. Nothing looks different.
+- **Fixed: Treasurer bargain search error.** Starting the vendor-trash bargain search on the auction house could stop with a Lua error, and the Favor crates tip never showed.
+- **Less work in groups and raids.** The PANIC bar, hazard alarms, buffs, fanfare and action bars now only listen for health, aura and power changes on you (and your target where needed), instead of every party member and nameplate.
+- **XP bar:** with animation turned off, it no longer redraws every frame when nothing has changed.
+
 ## 1.5.5-beta (2026-12-10)
 - **Bags: bank badges.** While your bank is open, a bank icon marks things you could put away - hover for why - and a **Bank marked** button next to Sort moves them all into the bank. Settings on the new **Bank** page: recipes you can't use yet, recipes for other professions, gear for later, trade goods you don't use, soulbound gear that isn't an upgrade.
 - **New module: Goals** (`/ugoals`, or the Goals page in `/ugly`). **Attunements:** Blackrock Depths, Scholomance, Dire Maul, Upper Blackrock Spire, Molten Core, Onyxia, Blackwing Lair and Naxxramas, plus your class's important quests (shaman totems and The Tempest's Weapons, warlock pets, druid forms, warrior stances...) and class mounts (Felsteed, Dreadsteed, Warhorse, Charger). Each shows done / in progress / where it starts, with the quest giver for your race. **Gold:** your next class training and its cost (read from your trainer), riding at 40 and 60, a savings bar, and ways to make gold for your class, professions and level, with AH prices from the Treasurer. **Bags:** your bags and sizes, and what to get next - bigger bags you can buy, make or find (vendor for your faction, patterns, AH price), profession bags for what you gather, and a reagent bag if you craft (`/ubagup`).

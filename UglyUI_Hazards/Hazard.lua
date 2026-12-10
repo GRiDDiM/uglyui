@@ -172,7 +172,9 @@ end
 function M.apply()
     db = ns.GetDB()
     if not registered then
-        for _, e in ipairs({ "UNIT_COMBAT", "UNIT_AURA", "MIRROR_TIMER_START", "MIRROR_TIMER_STOP" }) do pcall(ev.RegisterEvent, ev, e) end
+        for _, e in ipairs({ "MIRROR_TIMER_START", "MIRROR_TIMER_STOP" }) do pcall(ev.RegisterEvent, ev, e) end
+        ns.RegUnit(ev, "UNIT_COMBAT", "player")
+        ns.RegUnit(ev, "UNIT_AURA", "player")
         registered = true
     end
 end

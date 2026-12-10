@@ -278,12 +278,16 @@ ns.EDGE_ART = { "none", "lightning", "nature", "fire", "ice", "shadow", "light",
 local BAKED = { neon = true, console = true, market = true, ugly = true,
                 xmas = true, vday = true, easter = true, july = true, halloween = true }
 
+local ONE_V = { Xmas = true, Vday = true, Easter = true, July = true, Halloween = true }
+
 -- texture paths for an art style: strip(variant, vertical), corner
 function ns.ArtTexture(art, variant, vertical)
     if art == "lightning" then
         return ns.MEDIA .. (vertical and "BoltV" or "BoltH") .. (((variant - 1) % 3) + 1) .. ".tga"
     end
     local name = art:gsub("^%l", string.upper)
+    -- these themes' two vertical strips were identical, so only V1 ships
+    if vertical and ONE_V[name] then variant = 1 end
     return ns.MEDIA .. "Edge" .. name .. (vertical and "V" or "H") .. (((variant - 1) % 2) + 1) .. ".tga"
 end
 function ns.ArtCorner(art)

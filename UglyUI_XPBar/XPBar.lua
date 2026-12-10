@@ -82,6 +82,7 @@ bar.text:SetPoint("CENTER", 0, 0)
 bar.level = over:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 
 local state = { pct = 0, shown = 0, rested = 0, surge = 0, mode = "xp" }
+local dirty, lastW, lastH = true, 0, 0   -- with animation off, only redraw when something changed
 
 local function Fmt(n)
     if n >= 1e6 then return ("%.1fm"):format(n / 1e6) end
@@ -112,6 +113,7 @@ end
 
 local function Update()
     if not db then return end
+    dirty = true
     local X = db.xp
     local lvl = UnitLevel("player")
     local cur, max, rested, label
@@ -152,6 +154,15 @@ local tAcc, flick = 0, 1
 bar:SetScript("OnUpdate", function(self, dt)
     if not db then return end
     local X = db.xp
+    if not X.animate and state.surge <= 0 and state.shown >= state.pct then
+        local w, h = self:GetWidth(), self:GetHeight()
+        if not dirty and w == lastW and h == lastH then
+            if X.textOnHover then self.text:SetShown(self:IsMouseOver()) end
+            return
+        end
+        lastW, lastH = w, h
+    end
+    dirty = false
     tAcc = tAcc + dt
     -- ease the fill toward the real value
     if X.animate and state.shown < state.pct then
@@ -164,7 +175,10 @@ bar:SetScript("OnUpdate", function(self, dt)
 
     local r, g, b = ns.ColorRGB(X.color)
     local surge = state.surge
-    if surge > 0 then state.surge = math.max(0, surge - dt * 1.5) end
+    if surge > 0 then
+        state.surge = math.max(0, surge - dt * 1.5)
+        if state.surge == 0 then dirty = true end   -- draw the settled look once more
+    end
     local pulse = X.animate and (0.85 + 0.15 * math.sin(tAcc * 3)) or 1
     self.fill:SetVertexColor(r, g, b, 0.85 * pulse + surge * 0.3)
     self.core:SetVertexColor(1, 1, 1, 0.35 + 0.4 * surge)
@@ -225,6 +239,7 @@ ns.CreateMover(bar, "XP bar", function(p) db.xp.point = p end)
 
 function M.apply()
     db = ns.GetDB()
+    dirty = true
     local X = db.xp
     bar:SetShown(X.enabled)
     if not X.enabled then return end
