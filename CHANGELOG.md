@@ -3,7 +3,7 @@
 All releases so far are betas for WoW Forever, published on CurseForge.
 
 ## Unreleased
-- **Quest callouts in party chat.** While you're grouped, your quest progress goes to party chat: finished objectives ("[Wolves of the Woods]: Gray Wolf slain: 8/8 (done)") and quests ready to turn in. You can also turn on every step, picked-up quests and turned-in quests. Nothing is sent when you're solo, raids are off unless you turn them on (then it's your raid group only), and dungeon finder groups get it in instance chat. At most one line every second or so. New **Quest callouts** page in `/ugly`; `/uq party` turns it on or off.
+- **Quest callouts in party chat.** While you're grouped, your quest progress goes to party chat: every quest item you pick up ("[Wolves of the Woods]: Wolf Pelt: 3/8"), finished objectives ("Gray Wolf slain: 8/8 (done)") and quests ready to turn in. You can also turn on every step (kills too), picked-up quests and turned-in quests. Nothing is sent when you're solo, raids are off unless you turn them on (then it's your raid group only), and dungeon finder groups get it in instance chat. At most one line every second or so. New **Quest callouts** page in `/ugly`; `/uq party` turns it on or off.
 
 ## 1.5.6-beta (2026-12-10)
 - **Smaller download** (about 300 KB less): the logo art no longer carries an unused transparency layer, and duplicate copies of identical border and arrow images were dropped. Nothing looks different.

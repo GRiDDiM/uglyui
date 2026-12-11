@@ -2029,13 +2029,14 @@ PAGES[#PAGES + 1] = { "Quest callouts", function(p)
     Checkbox(p, L, -62, "Quest callouts", "quests.callouts", "Turn party quest callouts on or off. Also |cffffd200/uq party|r.")
     Heading(p, L, -98, "What to say")
     Note(p, L, -116, "Finished objectives always: '[Wolves of the Woods]: Gray Wolf slain: 8/8 (done)'")
-    Checkbox(p, L, -140, "Every step", "quests.callStep", "Each kill or item too: 'Gray Wolf slain: 3/8'. Chatty in big groups.")
-    Checkbox(p, L, -164, "Ready to turn in", "quests.callDone", "'[Wolves of the Woods] - all done, ready to turn in'.")
-    Checkbox(p, L, -188, "Picked up a quest", "quests.callAccept", "'Picked up [Wolves of the Woods]'.")
-    Checkbox(p, L, -212, "Turned in a quest", "quests.callTurnIn", "'Turned in [Wolves of the Woods]'.")
-    Heading(p, L, -248, "Where")
-    Checkbox(p, L, -266, "In raids too", "quests.callRaid", "In a raid the callouts go to your own raid group only. Off = parties only.")
-    Note(p, L, -306, "Quest names are links your group can click. The first look after you log in or /reload only takes note "
+    Checkbox(p, L, -140, "Quest item pickups", "quests.callItems", "Every quest item you loot: '[Wolves of the Woods]: Wolf Pelt: 3/8'.")
+    Checkbox(p, L, -164, "Every step", "quests.callStep", "Kills and everything else too: 'Gray Wolf slain: 3/8'. Chatty in big groups.")
+    Checkbox(p, L, -188, "Ready to turn in", "quests.callDone", "'[Wolves of the Woods] - all done, ready to turn in'.")
+    Checkbox(p, L, -212, "Picked up a quest", "quests.callAccept", "'Picked up [Wolves of the Woods]'.")
+    Checkbox(p, L, -236, "Turned in a quest", "quests.callTurnIn", "'Turned in [Wolves of the Woods]'.")
+    Heading(p, L, -272, "Where")
+    Checkbox(p, L, -290, "In raids too", "quests.callRaid", "In a raid the callouts go to your own raid group only. Off = parties only.")
+    Note(p, L, -330, "Quest names are links your group can click. The first look after you log in or /reload only takes note "
         .. "of where your quests are, so you won't dump your whole quest log on the party. Groups made by the dungeon finder "
         .. "get the callouts in instance chat.")
 end }

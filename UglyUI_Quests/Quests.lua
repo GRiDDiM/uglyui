@@ -39,7 +39,8 @@ local M = {
         autoTurnIn = true,     -- hand in finished quests without clicking (stops when you must pick a reward)
         autoTrivial = false,   -- ...also auto-take grey (low level) quests
         callouts   = true,     -- tell your party about quest progress (only while grouped)
-        callStep   = false,    -- ...every step (Wolves slain: 3/8), not just finished objectives
+        callItems  = true,     -- ...each quest item you pick up (Wolf Pelt: 3/8)
+        callStep   = false,    -- ...every step of every objective, kills too (Wolves slain: 3/8)
         callDone   = true,     -- ...when a quest is ready to turn in
         callAccept = false,    -- ...when you pick up a quest
         callTurnIn = false,    -- ...when you turn one in
@@ -82,24 +83,24 @@ local function Entry(i)
     end
 end
 
--- { {text, done, have, need}, ... }
+-- { {text, done, have, need, type}, ... }   type: "item", "monster", "object"... when the game says
 local function Objectives(qid, i)
     local out = {}
     if C_QuestLog and C_QuestLog.GetQuestObjectives then
         local ok, list = pcall(C_QuestLog.GetQuestObjectives, qid)
         if ok and type(list) == "table" then
             for _, o in ipairs(list) do
-                if o.text and o.text ~= "" then out[#out + 1] = { o.text, o.finished, o.numFulfilled, o.numRequired } end
+                if o.text and o.text ~= "" then out[#out + 1] = { o.text, o.finished, o.numFulfilled, o.numRequired, o.type } end
             end
             return out
         end
     end
     if GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
         for j = 1, GetNumQuestLeaderBoards(i) or 0 do
-            local text, _, finished = GetQuestLogLeaderBoard(j, i)
+            local text, otype, finished = GetQuestLogLeaderBoard(j, i)
             if text then
                 local have, need = text:match("(%d+)%s*/%s*(%d+)")
-                out[#out + 1] = { text, finished, tonumber(have), tonumber(need) }
+                out[#out + 1] = { text, finished, tonumber(have), tonumber(need), otype }
             end
         end
     end
@@ -1087,7 +1088,18 @@ end)
 ---------------------------------------------------------------------------
 -- Party callouts: quest progress into party chat while you're grouped
 ---------------------------------------------------------------------------
-local snap, snapReady = {}, false   -- [questID] = { title, done, objs = { {have, finished, text} } }
+local snap, snapReady = {}, false   -- [questID] = { title, done, objs = { {have, finished, text, isItem} } }
+
+-- is this objective an item to collect? Uses the game's objective type; if it gives none, guesses from the
+-- text (kill, slay, destroy, use... objectives aren't items)
+local KILL_WORDS = { "slain", "killed", "kill ", "slay", "destroyed", "defeated", "used", "explored", "rescued", "freed" }
+local function IsItemObjective(o)
+    if o[5] then return o[5] == "item" end
+    local t = (o[1] or ""):lower()
+    if not t:find("%d+%s*/%s*%d+") then return false end
+    for _, w in ipairs(KILL_WORDS) do if t:find(w, 1, true) then return false end end
+    return true
+end
 local outQ, sending = {}, false
 
 local function CallChannel()
@@ -1138,7 +1150,7 @@ local function Callouts()
                 for _, o in ipairs(objs) do if not o[2] then done = false break end end
             end
             local s = { title = title, done = done and true or false, objs = {} }
-            for n, o in ipairs(objs) do s.objs[n] = { o[3], o[2] and true or false, o[1] } end
+            for n, o in ipairs(objs) do s.objs[n] = { o[3], o[2] and true or false, o[1], IsItemObjective(o) } end
             new[qid] = s
         end
     end
@@ -1155,7 +1167,9 @@ local function Callouts()
                         local was = old.objs[n]
                         if was then
                             if o[2] and not was[2] then parts[#parts + 1] = o[3] .. " (done)"
-                            elseif Q.callStep and o[1] and was[1] and o[1] > was[1] then parts[#parts + 1] = o[3] end
+                            elseif (Q.callStep or (Q.callItems and o[4])) and o[1] and was[1] and o[1] > was[1] then
+                                parts[#parts + 1] = o[3]
+                            end
                         end
                     end
                     if #parts > 0 then Say(QuestName(qid, s.title) .. ": " .. table.concat(parts, ", ")) end
