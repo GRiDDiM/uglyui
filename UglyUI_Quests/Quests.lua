@@ -38,6 +38,12 @@ local M = {
         autoAccept = true,     -- take quests from NPCs without clicking Accept (hold Shift to skip)
         autoTurnIn = true,     -- hand in finished quests without clicking (stops when you must pick a reward)
         autoTrivial = false,   -- ...also auto-take grey (low level) quests
+        callouts   = true,     -- tell your party about quest progress (only while grouped)
+        callStep   = false,    -- ...every step (Wolves slain: 3/8), not just finished objectives
+        callDone   = true,     -- ...when a quest is ready to turn in
+        callAccept = false,    -- ...when you pick up a quest
+        callTurnIn = false,    -- ...when you turn one in
+        callRaid   = false,    -- ...in raids too (goes to your raid group only)
         givers     = true,     -- "!" for quests you can pick up
         giverBelow = 5,        -- show givers for quests down to this many levels under you
         giverAbove = 3,        -- ...and up to this many over
@@ -1078,6 +1084,118 @@ auto:SetScript("OnEvent", function(_, e)
     end
 end)
 
+---------------------------------------------------------------------------
+-- Party callouts: quest progress into party chat while you're grouped
+---------------------------------------------------------------------------
+local snap, snapReady = {}, false   -- [questID] = { title, done, objs = { {have, finished, text} } }
+local outQ, sending = {}, false
+
+local function CallChannel()
+    local Q = db.quests
+    if IsInRaid and IsInRaid() then return Q.callRaid and "PARTY" or nil end   -- PARTY in a raid = your raid group
+    if not IsInGroup then
+        return (GetNumPartyMembers and (GetNumPartyMembers() or 0) > 0) and "PARTY" or nil
+    end
+    if LE_PARTY_CATEGORY_HOME and IsInGroup(LE_PARTY_CATEGORY_HOME) then return "PARTY" end
+    if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
+    return IsInGroup() and "PARTY" or nil
+end
+
+local function QuestName(qid, title)
+    if GetQuestLink then
+        local ok, link = pcall(GetQuestLink, qid)
+        if ok and type(link) == "string" and link ~= "" then return link end
+    end
+    return "[" .. (title or ("quest " .. tostring(qid))) .. "]"
+end
+
+-- one line every 1.2 s at most, so a big pull can't flood chat; keeps the newest 8
+local function Say(msg)
+    if #outQ >= 8 then table.remove(outQ, 1) end
+    outQ[#outQ + 1] = #msg > 255 and (msg:sub(1, 252) .. "...") or msg
+    if sending then return end
+    sending = true
+    local function Pump()
+        local m = table.remove(outQ, 1)
+        local ch = m and CallChannel()
+        if not m then sending = false return end
+        if ch then pcall(SendChatMessage, m, ch) end
+        C_Timer.After(1.2, Pump)
+    end
+    Pump()
+end
+
+local function Callouts()
+    if not db then return end
+    local Q = db.quests
+    local new = {}
+    for i = 1, NumEntries() do
+        local title, _, isHeader, qid, done, hiddenQ = Entry(i)
+        if not isHeader and qid and title and not hiddenQ then
+            local objs = Objectives(qid, i)
+            if not done and #objs > 0 then
+                done = true
+                for _, o in ipairs(objs) do if not o[2] then done = false break end end
+            end
+            local s = { title = title, done = done and true or false, objs = {} }
+            for n, o in ipairs(objs) do s.objs[n] = { o[3], o[2] and true or false, o[1] } end
+            new[qid] = s
+        end
+    end
+    -- first look after login/reload only remembers; quests that just showed up aren't announced
+    if snapReady and Q.callouts and CallChannel() then
+        for qid, s in pairs(new) do
+            local old = snap[qid]
+            if old then
+                if s.done and not old.done and Q.callDone then
+                    Say(QuestName(qid, s.title) .. " - all done, ready to turn in")
+                elseif not s.done or not Q.callDone then
+                    local parts = {}
+                    for n, o in ipairs(s.objs) do
+                        local was = old.objs[n]
+                        if was then
+                            if o[2] and not was[2] then parts[#parts + 1] = o[3] .. " (done)"
+                            elseif Q.callStep and o[1] and was[1] and o[1] > was[1] then parts[#parts + 1] = o[3] end
+                        end
+                    end
+                    if #parts > 0 then Say(QuestName(qid, s.title) .. ": " .. table.concat(parts, ", ")) end
+                end
+            end
+        end
+    end
+    snap, snapReady = new, true
+end
+
+local callPending
+local function CalloutsSoon()
+    if callPending then return end
+    callPending = true
+    C_Timer.After(0.4, function() callPending = false ns.Guard("Quests", Callouts) end)
+end
+
+local function CallQuestTitle(qid)
+    if snap[qid] then return snap[qid].title end
+    if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+        local ok, t = pcall(C_QuestLog.GetTitleForQuestID, qid)
+        if ok and t then return t end
+    end
+end
+
+local function CallEvent(e, a1, a2)
+    local Q = db.quests
+    if not Q.callouts then return end
+    if e == "QUEST_ACCEPTED" and Q.callAccept then
+        local qid = a2 or a1
+        if qid and qid > 30 then
+            C_Timer.After(0.6, function()
+                if CallChannel() then Say("Picked up " .. QuestName(qid, CallQuestTitle(qid))) end
+            end)
+        end
+    elseif e == "QUEST_TURNED_IN" and Q.callTurnIn and a1 and CallChannel() then
+        Say("Turned in " .. QuestName(a1, CallQuestTitle(a1)))
+    end
+end
+
 local ev = CreateFrame("Frame")
 local EVENTS = { "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
                  "UNIT_QUEST_LOG_CHANGED", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED",
@@ -1091,6 +1209,11 @@ ev:SetScript("OnEvent", function(_, e, a1, a2)
         return
     end
     if e == "ADDON_LOADED" then HookMap() return end
+    if e == "QUEST_LOG_UPDATE" or e == "QUEST_ACCEPTED" or e == "QUEST_REMOVED" or e == "PLAYER_ENTERING_WORLD"
+        or (e == "UNIT_QUEST_LOG_CHANGED" and a1 == "player") then
+        CalloutsSoon()
+    end
+    if e == "QUEST_ACCEPTED" or e == "QUEST_TURNED_IN" then ns.Guard("Quests", CallEvent, e, a1, a2) end
     if e == "QUEST_DETAIL" or e == "QUEST_PROGRESS" or e == "QUEST_COMPLETE" or e == "QUEST_GREETING" or e == "GOSSIP_SHOW" then
         ns.Guard("Quests", SkinNPC)
         C_Timer.After(0.05, function() ns.Guard("Quests", SkinNPC) end)
@@ -1136,6 +1259,11 @@ SlashCmdList.UGLYUIQUESTS = function(msg)
     msg = (msg or ""):lower()
     if msg == "zone" or msg == "all" then db.quests.show = msg
     elseif msg == "unhide" then wipe(db.quests.hidden)
+    elseif msg == "party" then
+        db.quests.callouts = not db.quests.callouts
+        ns.P("quest callouts to party chat: " .. (db.quests.callouts and "on" or "off") .. ". More options in /ugly > Quest callouts.")
+        if ns.RefreshConfig then ns.RefreshConfig() end
+        return
     elseif msg == "colors" or msg == "levels" then
         local k = msg == "colors" and "areaColors" or "areaLevels"
         db.quests[k] = not db.quests[k]

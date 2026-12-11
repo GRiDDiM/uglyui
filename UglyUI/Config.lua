@@ -2022,6 +2022,24 @@ PAGES[#PAGES + 1] = { "Quests", function(p)
         .. "|cffffd200/uq probe|r says what quest data the game gives for the map you're on.")
 end }
 
+PAGES[#PAGES + 1] = { "Quest callouts", function(p)
+    Heading(p, L, -6, "Quest callouts in party chat")
+    Note(p, L, -24, "While you're in a group, UglyUI says your quest progress in party chat, so everyone knows what's left. "
+        .. "Nothing is sent when you're solo. At most one line every second or so, so a big pull won't flood the chat.")
+    Checkbox(p, L, -62, "Quest callouts", "quests.callouts", "Turn party quest callouts on or off. Also |cffffd200/uq party|r.")
+    Heading(p, L, -98, "What to say")
+    Note(p, L, -116, "Finished objectives always: '[Wolves of the Woods]: Gray Wolf slain: 8/8 (done)'")
+    Checkbox(p, L, -140, "Every step", "quests.callStep", "Each kill or item too: 'Gray Wolf slain: 3/8'. Chatty in big groups.")
+    Checkbox(p, L, -164, "Ready to turn in", "quests.callDone", "'[Wolves of the Woods] - all done, ready to turn in'.")
+    Checkbox(p, L, -188, "Picked up a quest", "quests.callAccept", "'Picked up [Wolves of the Woods]'.")
+    Checkbox(p, L, -212, "Turned in a quest", "quests.callTurnIn", "'Turned in [Wolves of the Woods]'.")
+    Heading(p, L, -248, "Where")
+    Checkbox(p, L, -266, "In raids too", "quests.callRaid", "In a raid the callouts go to your own raid group only. Off = parties only.")
+    Note(p, L, -306, "Quest names are links your group can click. The first look after you log in or /reload only takes note "
+        .. "of where your quests are, so you won't dump your whole quest log on the party. Groups made by the dungeon finder "
+        .. "get the callouts in instance chat.")
+end }
+
 PAGES[#PAGES + 1] = { "World Map", function(p)
     Heading(p, L, -6, "World map")
     Checkbox(p, L, -24, "World map tweaks", "worldmap.enabled", "Turn all of these on or off.")
@@ -2216,7 +2234,7 @@ local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
-    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
+    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "Quest callouts", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
     { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice" } },
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
 }
@@ -2229,7 +2247,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
+    ["Quests"] = "quests", ["Quest callouts"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
 }
 do
     local rank = {}
@@ -2440,6 +2458,7 @@ local TAB_ICONS = {
     ["Bank"]        = "Interface\\Icons\\INV_Misc_Coin_17",
     ["Treasurer"]   = "Interface\\Icons\\INV_Misc_Coin_02",
     ["Quests"]      = "Interface\\Icons\\INV_Misc_Book_08",
+    ["Quest callouts"] = "Interface\\Icons\\INV_Letter_15",
     ["Goals"]       = "Interface\\Icons\\INV_Misc_Book_09",
     ["World Map"]   = "Interface\\Icons\\INV_Misc_Map02",
     ["Buffs"]       = "Interface\\Icons\\Spell_Holy_WordFortitude",
