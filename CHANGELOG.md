@@ -7,7 +7,7 @@ All releases so far are betas for WoW Forever, published on CurseForge.
 
 - **Hazard alarms: no more GET OUT! for poisons and burns.** Damage-over-time debuffs on you (poison, burning, curses) no longer count as standing in something, since you can't walk out of them. Standing in fire while poisoned still sets it off. Option on the Hazards page.
 
-- **Bags: junk you can toss.** When your bags are down to 2 free slots, grey junk worth 1 silver or less gets a red X, so you know what to throw away when there's no time for a vendor. If nothing is that cheap, your cheapest grey item gets the X. Hover it to see what it's worth. Settings on the Bags page.
+- **Bags: junk you can toss.** When your bags are down to 2 free slots, grey junk worth 1 silver or less gets a copper coin, so you know what to throw away when there's no time for a vendor. If nothing is that cheap, your cheapest grey item gets the coin. Hover it to see what it's worth. Settings on the Bags page.
 
 ## 1.5.6-beta (2026-12-10)
 - **Smaller download** (about 300 KB less): the logo art no longer carries an unused transparency layer, and duplicate copies of identical border and arrow images were dropped. Nothing looks different.

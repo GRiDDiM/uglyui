@@ -20,7 +20,7 @@ local M = {
         warnAt    = 4,        -- free slots left when the warning shows
         questIcons = true,    -- a "!" on items that start a quest, a "?" badge + gold border on other quest items
         bankIcons = true,     -- while the bank is open, a bank badge on things you could put away
-        trashIcons = true,    -- when bags are nearly full, a red X on grey junk that's worth almost nothing
+        trashIcons = true,    -- when bags are nearly full, a copper coin on grey junk that's worth almost nothing
         trashAt   = 2,        -- ...at this many free slots or fewer
         trashMax  = 100,      -- ...worth this much or less (copper, whole stack); if nothing is, the cheapest grey item
         bankRules = {         -- which things count (it's a matter of taste, so each rule can be switched off)
@@ -658,9 +658,9 @@ local function QuestBadge(b, bag, slot, id)
 end
 
 ---------------------------------------------------------------------------
--- Trash badges: bags nearly full and no time for a vendor? A red X on grey junk that's worth next to nothing
+-- Trash badges: bags nearly full and no time for a vendor? A copper coin on grey junk that's worth next to nothing
 ---------------------------------------------------------------------------
-local TRASH_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
+local TRASH_ICON = "Interface\\MoneyFrame\\UI-CopperIcon"
 local trashSlots, trashCheapest = {}, nil   -- ["bag:slot"] = stack value in copper (filled by ScanTrash below)
 
 local function TrashBadge(b, bag, slot)
@@ -964,7 +964,7 @@ local function CountFree()
     return free, total
 end
 
--- which slots get the red X: grey items worth trashMax or less, or if none are, the single cheapest grey item
+-- which slots get the coin: grey items worth trashMax or less, or if none are, the single cheapest grey item
 local function ScanTrash()
     wipe(trashSlots)
     trashCheapest = nil
