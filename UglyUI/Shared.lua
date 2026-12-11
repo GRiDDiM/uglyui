@@ -62,6 +62,8 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\Ability_DualWield", desc = "Damage, DPS, healing, HPS, damage taken, interrupts and dispels for you and your group, from the game's own fight totals." },
     { key = "goals",    addon = "UglyUI_Goals",         name = "Goals", cat = "bars", data = "goals", default = true,
       icon = "Interface\\Icons\\INV_Misc_Book_09", desc = "Attunements, your class's important quests and class mounts (done / in progress / where they start), gold goals for training and riding with ways to make the gold, and bag upgrades." },
+    { key = "sidebars", addon = "UglyUI_Sidebars",      name = "Sidebars", cat = "bars", data = "sidebars", default = true,
+      icon = "Interface\\Icons\\INV_Misc_Book_11", desc = "Up to three extra action bars that work with any bar layout: how many buttons, vertical or horizontal, size, spacing and where they go. Off until you turn one on." },
     { key = "panic",    addon = "UglyUI_Panic",         name = "PANIC bar", cat = "bars", data = "panic", default = true,
       icon = "Interface\\Icons\\INV_Misc_Bomb_04", desc = "A PANIC button in the corner that pops out a bar of emergency stuff: hearthstone, healthstone, potions..." },
 }

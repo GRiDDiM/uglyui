@@ -758,6 +758,40 @@ PAGES[#PAGES + 1] = { "Standard Bars", function(p)
     Note(p, L, -250, "Tip: the 'Standard' and 'Standard + Mouse' buttons on the General tab switch to this layout in one click.")
 end }
 
+PAGES[#PAGES + 1] = { "Sidebars", function(p)
+    Heading(p, L, -6, "Sidebars")
+    Note(p, L, -24, "Up to three extra action bars that work with any layout - controller, mouse, touchpad or standard bars. "
+        .. "Pick a sidebar below and set it up. Drag spells onto them like any bar.")
+    Choice(p, L, -60, 206, "Setting up", "sidebars.edit", { "1", "2", "3" }, "Which sidebar the settings below are for.")
+    local subs = {}
+    for n = 1, 3 do
+        local s = CreateFrame("Frame", nil, p)
+        s:SetAllPoints()
+        subs[n] = s
+        local set = ns.SIDEBAR_SETS and ns.SIDEBAR_SETS[n] or { start = 133 + n * 12, blizz = "Action Bar " .. (n + 5) }
+        local b = "sidebars.bars." .. n .. "."
+        Checkbox(s, L, -92, "Show sidebar " .. n, b .. "on", "Turn this sidebar on or off. Also |cffffd200/usb " .. n .. "|r.")
+        Checkbox(s, L, -116, "Vertical", b .. "vertical", "On = buttons go down in a column. Off = across in a row.")
+        Stepper(s, L, -146, "Buttons", b .. "buttons", 1, 1, 12, nil, "How many buttons this sidebar has.")
+        Stepper(s, L, -172, "Rows / columns", b .. "lines", 1, 1, 12, nil,
+            "1 = a single line. 2 = two columns (vertical) or two rows (horizontal), and so on.")
+        Stepper(s, L, -198, "Button size", b .. "size", 2, 20, 70, nil, "Size of each button.")
+        Stepper(s, L, -224, "Spacing", b .. "spacing", 1, 0, 20, nil, "Gap between buttons.")
+        Stepper(s, L, -250, "Scale", b .. "scale", 0.05, 0.4, 2.5, "%.2f", "Size of the whole sidebar.")
+        Choice(s, L, -280, 206, "Button shape", b .. "shape", ns.BUTTON_SHAPES, "Shape of this sidebar's buttons.")
+        Checkbox(s, L, -308, "Fade out of combat", b .. "fade", "Fade this sidebar out of combat (opacity on the General tab).")
+        Heading(s, R, -92, "Sidebar " .. n)
+        Note(s, R, -110, ("Uses action slots %d-%d (Blizzard's %s), so it never clashes with UglyUI's other bars.\n\n"
+            .. "|cffffd200Keys:|r bind them in the game's Key Bindings under %s - those keys press this sidebar.\n\n"
+            .. "|cffffd200Moving it:|r untick Lock bars on the General tab, drag the green box, then lock again."):format(
+            set.start, set.start + 11, set.blizz, set.blizz))
+    end
+    widgets[#widgets + 1] = { Refresh = function()
+        local cur = tonumber(Get("sidebars.edit")) or 1
+        for n, s in ipairs(subs) do s:SetShown(n == cur) end
+    end }
+end }
+
 PAGES[#PAGES + 1] = { "Controller", function(p)
     Heading(p, L, -6, "Controller bar")
     Checkbox(p, L, -24, "Show controller bar", "showPad", "The D-pad and face-button diamonds.")
@@ -2243,7 +2277,7 @@ end }
 -- sidebar groups (each is a collapsible section)
 local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
-    { name = "Action bars",    pages = { "Standard Bars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
+    { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
     { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "Quest callouts", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
     { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice" } },
@@ -2258,7 +2292,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Quest callouts"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
+    ["Quests"] = "quests", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
 }
 do
     local rank = {}
@@ -2438,6 +2472,7 @@ local TAB_ICONS = {
     ["Themes"]      = "Interface\\Icons\\INV_Misc_Gem_Variety_01",
     ["Profiles"]    = "Interface\\Icons\\INV_Misc_Book_09",
     ["Standard Bars"] = "Interface\\Icons\\INV_Misc_Bag_08",
+    ["Sidebars"]    = "Interface\\Icons\\INV_Misc_Book_11",
     ["Controller"]  = "Interface\\Icons\\INV_Gizmo_01",
     ["Mouse"]       = "Interface\\Icons\\Spell_Nature_Lightning",
     ["Touchpad"]    = "Interface\\Icons\\Ability_Hunter_Pathfinding",
