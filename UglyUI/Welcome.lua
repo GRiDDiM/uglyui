@@ -71,7 +71,7 @@ stepText:SetPoint("TOPRIGHT", 0, -2)
 
 local pages = {}
 local current = 1
-local choice = { layout = "mouse", withMouse = false, hideBlizz = true, theme = "lightning", style = "balanced",
+local choice = { layout = "mouse", withMouse = false, hideBlizz = true, sidebars = "none", theme = "lightning", style = "balanced",
                  helpers = { totems = true, imbue = true, procs = true, hud = true }, macrosNow = false,
                  modules = {} }
 
@@ -232,6 +232,29 @@ Page("How do you want to play?", function(p)
     end
 end)
 
+Page("Want some sidebars?", function(p)
+    Text(p, 0, "Sidebars are extra action bars that sit next to whichever layout you picked - handy for food, mounts, "
+        .. "professions and anything else that doesn't fit. Bind keys to them under Action Bar 6/7/8 in the game's Key Bindings.",
+        "GameFontHighlightSmall")
+    local opts = {
+        { "none", "No sidebars", "Add them any time on the Sidebars tab (/ugly).", "Interface\\Icons\\INV_Misc_PocketWatch_01" },
+        { "right1", "One on the right", "A column of 12 buttons at the right edge of the screen.", "Interface\\Icons\\INV_Misc_Book_11" },
+        { "right2", "Two on the right", "Two columns of 12 at the right edge, like Blizzard's right bars.", "Interface\\Icons\\INV_Misc_Book_09" },
+        { "bottom", "One along the bottom", "A row of 12 buttons above your main bars.", "Interface\\Icons\\INV_Misc_Book_08" },
+    }
+    local cards = {}
+    for i, o in ipairs(opts) do
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        local c = Card(p, 300, 52, o[4], o[2], o[3], function() choice.sidebars = o[1] p.sync[1]() end)
+        c.key = o[1]
+        c:SetPoint("TOPLEFT", col * 312, -44 - row * 60)
+        cards[i] = c
+    end
+    Text(p, -172, "Change how many buttons, vertical or horizontal, size and position on the Sidebars tab afterwards.",
+        "GameFontDisableSmall")
+    p.sync[1] = function() for _, x in ipairs(cards) do x.sel:SetShown(x.key == choice.sidebars) end end
+end)
+
 Page("Pick a theme", function(p)
     local cards = {}
     for i, th in ipairs(ns.THEMES) do
@@ -384,6 +407,7 @@ local function Finish()
     else ns.ApplyLayoutMode(choice.withMouse and "stdmouse" or "standard") end
     ns.ApplyTheme(choice.theme)
     ns.ApplyStyleLevel(choice.style, true)
+    if choice.sidebars ~= "none" then choice.modules.sidebars = true end
     for _, m in ipairs(ns.MODULE_LIST) do
         local want = choice.modules[m.key] and true or false
         if (db.modules and db.modules[m.key] or false) ~= want then ns.SetModule(m.key, want) end
@@ -393,6 +417,21 @@ local function Finish()
     end
     if ns.HELPER_CLASS == "SHAMAN" or ns.HELPER_CLASS == "ROGUE" then
         for k, v in pairs(choice.helpers) do ns.SetPath("helpers." .. k .. ".enabled", v) end
+    end
+    if choice.sidebars ~= "none" then
+        -- the Sidebars module fills in the rest of its settings when it loads; only what was picked is set here
+        db.sidebars = type(db.sidebars) == "table" and db.sidebars or {}
+        db.sidebars.bars = type(db.sidebars.bars) == "table" and db.sidebars.bars or {}
+        for n = 1, 3 do db.sidebars.bars[n] = type(db.sidebars.bars[n]) == "table" and db.sidebars.bars[n] or {} end
+        local B = db.sidebars.bars
+        if choice.sidebars == "bottom" then
+            B[3].on, B[3].vertical = true, false
+            db.sidebars.edit = "3"
+        else
+            B[1].on, B[1].vertical = true, true
+            if choice.sidebars == "right2" then B[2].on, B[2].vertical = true, true end
+            db.sidebars.edit = "1"
+        end
     end
     if choice.hideBlizz then
         db.hideMainBar, db.hideBottomBars, db.hideSideBars, db.hideArt = true, true, true, true
