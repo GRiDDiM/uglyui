@@ -40,7 +40,7 @@ local M = {
         autoTrivial = false,   -- ...also auto-take grey (low level) quests
         callouts   = true,     -- tell your party about quest progress (only while grouped)
         callItems  = true,     -- ...each quest item you pick up (Wolf Pelt: 3/8)
-        callStep   = false,    -- ...every step of every objective, kills too (Wolves slain: 3/8)
+        callStep   = true,     -- ...every step of every objective, kills too (Wolves slain: 3/8)
         callDone   = true,     -- ...when a quest is ready to turn in
         callAccept = false,    -- ...when you pick up a quest
         callTurnIn = false,    -- ...when you turn one in
@@ -1250,6 +1250,7 @@ for _, e in ipairs(EVENTS) do pcall(ev.RegisterEvent, ev, e) end
 function M.apply()
     db = ns.GetDB()
     local Q = db.quests
+    if (Q.callV or 0) < 2 then Q.callStep = true Q.callV = 2 end   -- kill counts became on by default
     HookMap()
     ns.Guard("Quests", SkinNPC)
     HideBlizz(Q.enabled and Q.hideBlizz)
