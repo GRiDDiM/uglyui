@@ -20,6 +20,9 @@ local M = {
         warnAt    = 4,        -- free slots left when the warning shows
         questIcons = true,    -- a "!" on items that start a quest, a "?" badge + gold border on other quest items
         bankIcons = true,     -- while the bank is open, a bank badge on things you could put away
+        trashIcons = true,    -- when bags are nearly full, a red X on grey junk that's worth almost nothing
+        trashAt   = 2,        -- ...at this many free slots or fewer
+        trashMax  = 100,      -- ...worth this much or less (copper, whole stack); if nothing is, the cheapest grey item
         bankRules = {         -- which things count (it's a matter of taste, so each rule can be switched off)
             patterns  = true, -- recipes / patterns for your professions that your skill can't use yet
             otherProf = false,-- recipes for professions you don't have (often better sold)
@@ -654,6 +657,43 @@ local function QuestBadge(b, bag, slot, id)
     b.uglyQuestEdge:Show()
 end
 
+---------------------------------------------------------------------------
+-- Trash badges: bags nearly full and no time for a vendor? A red X on grey junk that's worth next to nothing
+---------------------------------------------------------------------------
+local TRASH_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
+local trashSlots, trashCheapest = {}, nil   -- ["bag:slot"] = stack value in copper (filled by ScanTrash below)
+
+local function TrashBadge(b, bag, slot)
+    local key = bag .. ":" .. slot
+    local val = trashSlots[key]
+    b.uglyTrash = val and { val = val, cheapest = key == trashCheapest } or nil
+    if not val then
+        if b.uglyTrashIcon then b.uglyTrashIcon:Hide() b.uglyTrashHalo:Hide() end
+        return
+    end
+    if not b.uglyTrashIcon then
+        b.uglyTrashHalo = b:CreateTexture(nil, "OVERLAY", nil, 6)
+        b.uglyTrashHalo:SetTexture(ns.SOFT)
+        b.uglyTrashHalo:SetVertexColor(0, 0, 0, 0.9)
+        b.uglyTrashHalo:SetSize(24, 24)
+        b.uglyTrashIcon = b:CreateTexture(nil, "OVERLAY", nil, 7)
+        b.uglyTrashIcon:SetSize(15, 15)
+        b.uglyTrashIcon:SetPoint("TOPLEFT", b, "TOPLEFT", -2, 2)
+        b.uglyTrashIcon:SetTexture(TRASH_ICON)
+        b.uglyTrashHalo:SetPoint("CENTER", b.uglyTrashIcon, "CENTER")
+        b:HookScript("OnEnter", function(self)
+            local t = self.uglyTrash
+            if t and GameTooltip:IsOwned(self) then
+                GameTooltip:AddLine("|cffff6666UglyUI: safe to toss|r - worth " .. Money(t.val)
+                    .. (t.cheapest and ", the cheapest junk you have" or "") .. ". Drag it out of your bags to destroy it.", 1, 1, 1, true)
+                GameTooltip:Show()
+            end
+        end)
+    end
+    b.uglyTrashIcon:Show()
+    b.uglyTrashHalo:Show()
+end
+
 local function UpdateButton(b, bag, slot)
     local icon, count, locked, quality, link, id = ItemInfo(bag, slot)
     if SetItemButtonTexture then SetItemButtonTexture(b, icon) elseif b.icon then b.icon:SetTexture(icon) end
@@ -683,6 +723,7 @@ local function UpdateButton(b, bag, slot)
     pcall(Quiet, b, bag, slot)
     pcall(QuestBadge, b, bag, slot, id)
     pcall(BankBadge, b, bag, slot, id, link)
+    pcall(TrashBadge, b, bag, slot)
     if b.UpdateTooltip and GameTooltip:IsOwned(b) then pcall(b.UpdateTooltip, b) end
 end
 
@@ -923,6 +964,29 @@ local function CountFree()
     return free, total
 end
 
+-- which slots get the red X: grey items worth trashMax or less, or if none are, the single cheapest grey item
+local function ScanTrash()
+    wipe(trashSlots)
+    trashCheapest = nil
+    local B = db.bags
+    if not B.trashIcons or CountFree() > (B.trashAt or 2) then return end
+    local cheapVal
+    for bag = FIRST_BAG, LAST_BAG do
+        for slot = 1, NumSlots(bag) do
+            local _, count, _, quality, link, id = ItemInfo(bag, slot)
+            if id and quality == 0 and not KEEP[id] and not QuestState(bag, slot, id) then
+                local price = select(11, GII(link or id))   -- nil until the game has the item loaded
+                if type(price) == "number" then
+                    local key, val = bag .. ":" .. slot, price * (count or 1)
+                    if val <= (B.trashMax or 100) then trashSlots[key] = val end
+                    if not cheapVal or val < cheapVal then trashCheapest, cheapVal = key, val end
+                end
+            end
+        end
+    end
+    if trashCheapest and not next(trashSlots) then trashSlots[trashCheapest] = cheapVal end
+end
+
 local Warn   -- below
 
 function ns.BagsRefresh()
@@ -933,6 +997,7 @@ function ns.BagsRefresh()
         W.edge:SetColorTexture(r, g, b, 0.95)
         for _, btn in ipairs({ close, slotsToggle, sortBtn, bankBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
         pcall(UpdateBankButton)
+        pcall(ScanTrash)
         W:SetScale(db.bags.scale or 1)
         for bag = FIRST_BAG, LAST_BAG do
             for slot = 1, NumSlots(bag) do

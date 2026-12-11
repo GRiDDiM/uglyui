@@ -1292,6 +1292,13 @@ PAGES[#PAGES + 1] = { "Bags", function(p)
     Checkbox(p, L, -196, "Warn when bags are almost full", "bags.warn",
         "A small warning in the lower right. Click it to open your bags, Shift+drag to move it.")
     Stepper(p, L, -226, "Warn at free slots", "bags.warnAt", 1, 0, 20, nil, "Show the warning when this many slots (or fewer) are left.")
+    Heading(p, L, -262, "Junk you can toss")
+    Checkbox(p, L, -282, "Mark junk to toss", "bags.trashIcons",
+        "When your bags are nearly full, a red X on grey junk worth next to nothing - toss it when there's no time for a vendor. "
+        .. "If nothing is that cheap, your cheapest grey item gets the X.")
+    Stepper(p, L, -312, "Show at free slots", "bags.trashAt", 1, 0, 20, nil, "Show the red X's when this many bag slots (or fewer) are left.")
+    Stepper(p, L, -338, "Worth up to (copper)", "bags.trashMax", 25, 0, 5000, nil,
+        "Grey items whose whole stack sells for this much or less get the X. 100 copper = 1 silver.")
     PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
     PushButton(p, R, -330, 206, "Bag upgrades...", function()
         if ns.ShowGoals then ns.ShowGoals("bags") else ns.P("bag upgrades come with the Goals module - turn it on in Modules, then restart WoW.") end
