@@ -1878,6 +1878,9 @@ PAGES[#PAGES + 1] = { "Hazards", function(p)
         "Percent of your health lost within 1.5 seconds that sets off the heavy damage alarm.")
     Note(p, L, -186, "Extra debuffs to warn about (comma separated):")
     TextBox(p, L, -202, 230, "hazard.debuffs", "Extra debuffs", "Debuff names separated by commas. Press Enter to apply.")
+    Checkbox(p, L, -238, "Not for poisons & burns on me", "hazard.ignoreDots",
+        "Damage-over-time debuffs on you (poison, burning, curses) don't set off GET OUT! - you can't walk out of those. "
+        .. "Standing in fire while poisoned still does.")
     PushButton(p, R, -24, 206, "Test the alarm", function() if ns.HazardTest then ns.HazardTest() end end,
         "Test", "Plays the alarm and flash.")
     Note(p, R, -56, "Addons can't read the combat log in WoW Forever, so hazards are spotted from the damage you take: "

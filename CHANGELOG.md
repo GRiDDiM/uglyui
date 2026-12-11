@@ -5,6 +5,8 @@ All releases so far are betas for WoW Forever, published on CurseForge.
 ## Unreleased
 - **Quest callouts in party chat.** While you're grouped, your quest progress goes to party chat: every quest item you pick up ("[Wolves of the Woods]: Wolf Pelt: 3/8"), kill counts ("Gray Wolf slain: 3/8"), finished objectives and quests ready to turn in. You can also turn on picked-up and turned-in quests. Nothing is sent when you're solo, raids are off unless you turn them on (then it's your raid group only), and dungeon finder groups get it in instance chat. At most one line every second or so. New **Quest callouts** page in `/ugly`; `/uq party` turns it on or off.
 
+- **Hazard alarms: no more GET OUT! for poisons and burns.** Damage-over-time debuffs on you (poison, burning, curses) no longer count as standing in something, since you can't walk out of them. Standing in fire while poisoned still sets it off. Option on the Hazards page.
+
 ## 1.5.6-beta (2026-12-10)
 - **Smaller download** (about 300 KB less): the logo art no longer carries an unused transparency layer, and duplicate copies of identical border and arrow images were dropped. Nothing looks different.
 - **Fixed: Treasurer bargain search error.** Starting the vendor-trash bargain search on the auction house could stop with a Lua error, and the Favor crates tip never showed.

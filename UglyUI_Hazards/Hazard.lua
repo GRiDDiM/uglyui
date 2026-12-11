@@ -16,6 +16,7 @@ local M = {
         ticks     = 3,        -- magic/elemental hits within 3 seconds
         spikePct  = 20,       -- percent of max health lost within 1.5 seconds
         breath    = true,
+        ignoreDots = true,    -- damage-over-time debuffs on you (poison, burning...) don't count as standing in something
         debuffs   = "",       -- extra dangerous debuffs, comma separated
     },
 }
@@ -80,6 +81,49 @@ local function Num(v)
     return n
 end
 
+-- Debuffs on you that tick damage by themselves (poison, burning, curses). Their ticks look exactly like
+-- standing in fire, so they're told apart by their timer: a damage-over-time debuff counts down from when
+-- it landed, while fire on the ground gives no debuff or one that keeps getting refreshed while you stand in it.
+local dots = {}   -- [aura] = { exp, dur, moved, secret }
+local function ScanDots()
+    local seen = {}
+    pcall(function()
+        for i = 1, 40 do
+            local name, dur, exp, id
+            if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+                local d = C_UnitAuras.GetAuraDataByIndex("player", i, "HARMFUL")
+                if not d then break end
+                name, dur, exp, id = d.name, d.duration, d.expirationTime, d.auraInstanceID
+            else
+                local _
+                name, _, _, _, dur, exp = UnitAura("player", i, "HARMFUL")
+                if not name then break end
+            end
+            local key = (id and not ns.IsSecret(id) and id) or (name and not ns.IsSecret(name) and name) or i
+            seen[key] = true
+            local secret = ns.IsSecret(dur) or ns.IsSecret(exp)
+            local e = dots[key]
+            if not e then
+                dots[key] = { exp = Num(exp), dur = Num(dur), moved = false, secret = secret }
+            elseif not secret then
+                local x = Num(exp)
+                if x > e.exp + 0.3 then e.moved = true end   -- timer pushed back = being refreshed
+                e.exp = x
+            end
+        end
+    end)
+    for k in pairs(dots) do if not seen[k] then dots[k] = nil end end
+end
+
+local function ActiveDots()
+    local n, now = 0, GetTime()
+    for _, e in pairs(dots) do
+        -- a timer we can't read could be either, so it counts; short or refreshed ones look like ground effects
+        if e.secret or (e.dur >= 4 and not e.moved and e.exp > now) then n = n + 1 end
+    end
+    return n
+end
+
 local function OnDamage(amount, school)
     local now = GetTime()
     -- your own health as a backup for when the hit amounts are hidden
@@ -97,7 +141,11 @@ local function OnDamage(amount, school)
         end
     end
     if topHP and hp then burst = math.max(burst, topHP - hp) end
-    if magic >= H.ticks then Alarm("ticks", "GET OUT!", 1, 0.2, 0.1, "alarm_high") end
+    -- each damage-over-time debuff can tick up to ~3 times in the 3 second window: those ticks don't count,
+    -- so poison alone stays quiet but poison plus fire on the ground still sets it off
+    local need = H.ticks
+    if H.ignoreDots ~= false then ScanDots() need = need + 3 * ActiveDots() end
+    if magic >= need then Alarm("ticks", "GET OUT!", 1, 0.2, 0.1, "alarm_high") end
     local max = ns.Known(UnitHealthMax("player")) or 0
     local ok, spike = pcall(function() return max > 0 and burst / max * 100 >= H.spikePct end)
     if ok and spike then Alarm("spike", "HEAVY DAMAGE!", 1, 0.55, 0.1, "alarm_low") end
@@ -152,7 +200,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
         if ns.IsSecret(action) then return end
         if unit == "player" and action == "WOUND" then ns.Guard("Hazard alarms", OnDamage, amount, school) end
     elseif event == "UNIT_AURA" then
-        if ... == "player" then CheckDebuffs() end
+        if ... == "player" then ScanDots() CheckDebuffs() end
     elseif event == "MIRROR_TIMER_START" then
         local timer, value, max = ...
         mirror[timer] = max
