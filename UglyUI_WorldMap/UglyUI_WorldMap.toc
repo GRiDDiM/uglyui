@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffWorld Map|r
 ## Notes: World map size, moving, fading, coordinates and map pins. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.6-beta
+## Version: 1.5.7-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Misc_Map02

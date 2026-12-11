@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffGear & Upgrades|r
 ## Notes: Upgrade arrows, tooltip scores, quest reward picks, Ugly gear sets, GS and UglyScore gear checks, and a themed character sheet. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.6-beta
+## Version: 1.5.7-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Chest_Chain_05

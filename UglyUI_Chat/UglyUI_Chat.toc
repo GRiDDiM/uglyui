@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffWhisper Windows|r
 ## Notes: Each whisper conversation in its own chat window, plus the 1337 text tool (/leet). Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.6-beta
+## Version: 1.5.7-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Letter_15

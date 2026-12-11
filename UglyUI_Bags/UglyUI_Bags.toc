@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffBags|r
 ## Notes: All your bags in one window with bag slots, search, sort and gold on every character. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.6-beta
+## Version: 1.5.7-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Misc_Bag_08

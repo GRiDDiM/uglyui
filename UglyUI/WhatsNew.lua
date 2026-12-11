@@ -9,6 +9,11 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.7-beta", lines = {
+        "|cffffd200Quest callouts|r - in a group, your quest item pickups, kill counts and finished quests go to party chat. Settings: |cffffd200/ugly|r > Quest callouts, or |cffffd200/uq party|r.",
+        "|cffffd200Junk to toss|r - when your bags are nearly full, a copper coin marks grey junk worth almost nothing.",
+        "|cffffd200Hazard alarms|r - poison and burning debuffs on you no longer yell GET OUT!. Fire on the ground still does.",
+    } },
     { version = "1.5.6-beta", lines = {
         "|cffffd200Smaller download|r - same look, about 300 KB less.",
         "|cffffd200Fixed|r - the Treasurer's vendor-trash bargain search on the auction house no longer stops with an error.",

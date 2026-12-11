@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffClass Helpers|r
 ## Notes: Timers, trackers and reminders set up per spec - procs, target debuffs, ready alerts, cooldown HUD, totems, imbues, poisons, and a clickable class bar for every other class (stances, forms, seals, aspects, pets, stones, conjures) - plus racials, interrupt and low health alerts. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.6-beta
+## Version: 1.5.7-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Spell_Nature_StoneSkinTotem
