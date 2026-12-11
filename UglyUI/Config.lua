@@ -792,6 +792,36 @@ PAGES[#PAGES + 1] = { "Sidebars", function(p)
     end }
 end }
 
+PAGES[#PAGES + 1] = { "Games", function(p)
+    Heading(p, L, -6, "Games")
+    Note(p, L, -24, "Little games for raid breaks and long flights. They pause by themselves the moment combat starts, "
+        .. "and never take your keys in a fight. Also |cffffd200/ugames|r.")
+    PushButton(p, L, -60, 206, "Blackrock Lava Run", function() if ns.ShowGames then ns.ShowGames("lava") end end,
+        "Play", "Your character runs through a lava cave: jump the pits, fire jets and falling rocks, grab the coins.")
+    PushButton(p, L, -88, 206, "Teldrassil Treetops", function() if ns.ShowGames then ns.ShowGames("tree") end end,
+        "Play", "Hop the gaps between the branches, past thorns, wisps and owls.")
+    Checkbox(p, L, -122, "Star as my character", "games.model", "Off = a simple icon runs instead of a 3D model of you.")
+    Heading(p, R, -60, "Best scores")
+    local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("TOPLEFT", R, -80)
+    fs:SetJustifyH("LEFT")
+    fs:SetSpacing(4)
+    Dynamic(fs, function()
+        local G = ns.GetDB().games
+        if not G then return "Turn on Games in Modules (then restart WoW)." end
+        local out = {}
+        for _, k in ipairs({ "lava", "tree" }) do
+            local w = ns.GAME_WORLDS and ns.GAME_WORLDS[k]
+            out[#out + 1] = ("%s: |cffffd200%d|r  |cff888888(%d runs)|r"):format(w and w.short or k, G.best[k] or 0, G.runs[k] or 0)
+        end
+        return table.concat(out, "\n")
+    end)
+    PushButton(p, R, -130, 206, "Reset best scores", function()
+        local G = ns.GetDB().games
+        if G then wipe(G.best) wipe(G.runs) end
+    end, "Reset", "Forget your best scores and run counts.")
+end }
+
 PAGES[#PAGES + 1] = { "Controller", function(p)
     Heading(p, L, -6, "Controller bar")
     Checkbox(p, L, -24, "Show controller bar", "showPad", "The D-pad and face-button diamonds.")
@@ -2280,7 +2310,7 @@ local PAGE_GROUPS = {
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
     { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "Quest callouts", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
-    { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice" } },
+    { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice", "Games" } },
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
 }
 local PAGE_ORDER, PAGE_GROUP = {}, {}
@@ -2292,7 +2322,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
+    ["Quests"] = "quests", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
 }
 do
     local rank = {}
@@ -2473,6 +2503,7 @@ local TAB_ICONS = {
     ["Profiles"]    = "Interface\\Icons\\INV_Misc_Book_09",
     ["Standard Bars"] = "Interface\\Icons\\INV_Misc_Bag_08",
     ["Sidebars"]    = "Interface\\Icons\\INV_Misc_Book_11",
+    ["Games"]       = "Interface\\Icons\\Spell_Fire_Volcano",
     ["Controller"]  = "Interface\\Icons\\INV_Gizmo_01",
     ["Mouse"]       = "Interface\\Icons\\Spell_Nature_Lightning",
     ["Touchpad"]    = "Interface\\Icons\\Ability_Hunter_Pathfinding",

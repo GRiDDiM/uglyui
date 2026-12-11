@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffGames|r
+## Notes: Little games for raid breaks: Blackrock Lava Run and Teldrassil Treetops. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.7-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\Spell_Fire_Volcano
+## Category: UglyUI
+## Group: UglyUI
+
+Games.lua
