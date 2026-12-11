@@ -822,6 +822,29 @@ PAGES[#PAGES + 1] = { "Games", function(p)
     end, "Reset", "Forget your best scores and run counts.")
 end }
 
+PAGES[#PAGES + 1] = { "Rotation", function(p)
+    Heading(p, L, -6, "Rotation helper")
+    Note(p, L, -24, "Looks at your spec, level, the spells you know and what your trainer has waiting, and shows what to press "
+        .. "when leveling, in a group and against lots of enemies - plus how it changes once you train. It writes the macros "
+        .. "for it too. Shaman and Rogue so far. Also |cffffd200/urot|r.")
+    PushButton(p, L, -76, 206, "Open the rotation helper", function() if ns.ShowRotation then ns.ShowRotation() end end,
+        "Open", "Your rotation, what to train, and your macros.")
+    Checkbox(p, L, -108, "Keep my macros up to date", "rotation.autoUpdate",
+        "When you learn a spell, change spec or swap weapons, the rotation macros you've made are rewritten to match (never in combat).")
+    local specs = { "Auto" }
+    local R = ns.ROTATIONS and ns.ROTATIONS[select(2, UnitClass("player"))]
+    if R then
+        local names = {}
+        for name in pairs(R.specs) do names[#names + 1] = name end
+        table.sort(names)
+        for _, n in ipairs(names) do specs[#specs + 1] = n end
+    end
+    Choice(p, L, -138, 206, "Spec", "rotation.spec", specs,
+        "Auto = the tree with the most talent points. Pick one to see another spec's rotation.")
+    Note(p, L, -178, "Trainer prices show up once you've opened your class trainer with the Goals module on. "
+        .. "Macros are saved as character macros named 'U ...'. Spell names have no rank, so new ranks are used automatically.")
+end }
+
 PAGES[#PAGES + 1] = { "Controller", function(p)
     Heading(p, L, -6, "Controller bar")
     Checkbox(p, L, -24, "Show controller bar", "showPad", "The D-pad and face-button diamonds.")
@@ -2308,7 +2331,7 @@ end }
 local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
-    { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
+    { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
     { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "Quest callouts", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
     { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice", "Games" } },
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
@@ -2322,7 +2345,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
 }
 do
     local rank = {}
@@ -2504,6 +2527,7 @@ local TAB_ICONS = {
     ["Standard Bars"] = "Interface\\Icons\\INV_Misc_Bag_08",
     ["Sidebars"]    = "Interface\\Icons\\INV_Misc_Book_11",
     ["Games"]       = "Interface\\Icons\\Spell_Fire_Volcano",
+    ["Rotation"]    = "Interface\\Icons\\INV_Misc_Book_07",
     ["Controller"]  = "Interface\\Icons\\INV_Gizmo_01",
     ["Mouse"]       = "Interface\\Icons\\Spell_Nature_Lightning",
     ["Touchpad"]    = "Interface\\Icons\\Ability_Hunter_Pathfinding",

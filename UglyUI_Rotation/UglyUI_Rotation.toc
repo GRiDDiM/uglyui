@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffRotation|r
+## Notes: What to press for your spec in each situation, what changes once you train, and macros that keep themselves up to date. Part of UglyUI.
+## Author: Ugly Shammy
+## Version: 1.5.7-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Misc_Book_07
+## Category: UglyUI
+## Group: UglyUI
+
+RotationData.lua
+Rotation.lua
