@@ -19,6 +19,7 @@ local M = {
         firstTips = true,       -- one-line tips the first time you meet something new
         sounds    = true,
         minimized = false,
+        toolbar   = true,       -- the quick-access buttons under his face
         hidden    = false,
         seen      = {},         -- [tip id] = true: first-time tips already shown
         trainedAt = 0,          -- the level you last visited your class trainer at
@@ -105,6 +106,50 @@ U.face:RegisterForDrag("LeftButton")
 U.face.tex = U.face:CreateTexture(nil, "ARTWORK")
 U.face.tex:SetAllPoints()
 U.face.tex:SetTexture(FACE)
+
+-- quick-access toolbar under his face: the UglyUI windows people open most
+local function Run(key, arg, module)
+    if not Slash(key, arg) then ns.P(module .. " is turned off - switch it on in /ugly > Modules.") end
+end
+local TOOLS = {
+    { "Settings", "Trade_Engineering", "/ugly", function() Run("UGLYUI", "", "UglyUI") end },
+    { "Gear check", "INV_Chest_Chain_05", "/ucheck", function() Run("UGLYUICHECK", "", "Gear & upgrades") end },
+    { "Quest log", "INV_Misc_Book_08", "L", function() if ToggleQuestLog then ToggleQuestLog() end end },
+    { "Talents", "Ability_Marksmanship", "N", function()
+        if ns.ToggleTalents then ns.ToggleTalents(true) elseif ToggleTalentFrame then ToggleTalentFrame() end end },
+    { "Group radar", "INV_Misc_GroupNeedMore", "/ugr", function() Run("UGLYUIRADAR", "", "Quest tracker") end },
+    { "Damage meter", "Ability_DualWield", "/umeter", function() Run("UGLYUIMETER", "", "Damage meter") end },
+    { "Goals", "INV_Misc_Book_09", "/ugoals", function() Run("UGLYUIGOALS", "", "Goals") end },
+    { "What to press", "INV_Misc_Book_07", "/urot", function() Run("UGLYUIROTATION", "", "Rotation helper") end },
+    { "Games", "Spell_Fire_Volcano", "/ugames", function() Run("UGLYUIGAMES", "", "Games") end },
+}
+local TOOL, TGAP, TCOLS = 26, 3, 3
+U.tools = CreateFrame("Frame", nil, U)
+U.tools:SetPoint("TOPLEFT", U.face, "BOTTOMLEFT", 0, -4)
+U.tools:SetSize(TCOLS * TOOL + (TCOLS - 1) * TGAP, math.ceil(#TOOLS / TCOLS) * (TOOL + TGAP) - TGAP)
+U.tools.btns = {}
+for i, t in ipairs(TOOLS) do
+    local b = CreateFrame("Button", nil, U.tools)
+    b:SetSize(TOOL, TOOL)
+    b:SetPoint("TOPLEFT", ((i - 1) % TCOLS) * (TOOL + TGAP), -math.floor((i - 1) / TCOLS) * (TOOL + TGAP))
+    b.edge = b:CreateTexture(nil, "BACKGROUND")
+    b.edge:SetPoint("TOPLEFT", -1, 1)
+    b.edge:SetPoint("BOTTOMRIGHT", 1, -1)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.icon:SetTexture("Interface\\Icons\\" .. t[2])
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnClick", function() Try(t[4]) end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(t[1])
+        GameTooltip:AddLine(t[3], 0.7, 0.7, 0.75)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    U.tools.btns[i] = b
+end
 
 U.bubble = CreateFrame("Frame", nil, U)
 U.bubble:SetPoint("TOPLEFT", U.face, "TOPRIGHT", 6, -2)
@@ -207,7 +252,11 @@ local function Layout()
     U.now:SetPoint("LEFT", U.ask, "RIGHT", 6, 0)
     h = h + 30
     U.bubble:SetHeight(h)
-    U:SetHeight(HDR + 2 + math.max(88, h + 4))
+    local left = 88
+    local showTools = not db or db.uggo.toolbar ~= false
+    U.tools:SetShown(showTools)
+    if showTools then left = 84 + 4 + U.tools:GetHeight() + 2 end
+    U:SetHeight(HDR + 2 + math.max(left, h + 4))
 end
 
 local function Paint()
@@ -217,6 +266,7 @@ local function Paint()
     U.bubble.bg:SetColorTexture(0.03, 0.03, 0.05, 0.94)
     U.hdr.edge:SetColorTexture(r, g, b, 0.95)
     U.hdr.bg:SetColorTexture(0.08, 0.08, 0.11, 0.96)
+    for _, btn in ipairs(U.tools.btns) do btn.edge:SetColorTexture(r, g, b, 0.9) end
     U.name:SetTextColor(math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, b * 0.6 + 0.4))
 end
 

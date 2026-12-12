@@ -830,16 +830,18 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
         .. "level up). Chatty: also offers your next step every few minutes.")
     Checkbox(p, L, -120, "First-time tips", "uggo.firstTips", "One line the first time you meet a vendor, mailbox, flight master, trainer, dungeon and so on.")
     Checkbox(p, L, -144, "Little sounds", "uggo.sounds", "A soft click when he says something.")
-    PushButton(p, L, -178, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
+    Checkbox(p, L, -168, "Quick-access toolbar", "uggo.toolbar", "A grid of buttons under his face: settings, gear check, quest log, talents, "
+        .. "group radar, damage meter, goals, what to press and games.")
+    PushButton(p, L, -202, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
         "Show Uggo", "Brings him back if you closed him.")
-    PushButton(p, L, -206, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
+    PushButton(p, L, -230, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
         "Tips again", "Forgets which first-time tips you've seen, so he shows them again.")
     Heading(p, R, -90, "Using him")
     Note(p, R, -108, "Click his face (or What now?) for the next thing to do: hand in a quest, spend a talent point, "
         .. "sell junk, the best zone for XP...\n\nType a question in the box and press Enter: \"how do I repair\", "
         .. "\"what are combo points\", \"where do I turn in\".\n\nRight-click his face or the _ to shrink him to a head - "
         .. "it bounces when he has something to say. Drag his face or the bar on top to move him (|cffffd200/uggo home|r puts him back above chat). x hides him (/uggo brings him back).")
-    NoteL(p, L, -244, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
+    NoteL(p, L, -264, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
         .. "and says so when he doesn't know.")
 end }
 
