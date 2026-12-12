@@ -22,7 +22,7 @@ local M = {
         hidden    = false,
         seen      = {},         -- [tip id] = true: first-time tips already shown
         trainedAt = 0,          -- the level you last visited your class trainer at
-        point     = { "BOTTOMLEFT", "BOTTOMLEFT", 300, 210 },
+        point     = { "BOTTOMLEFT", "BOTTOMLEFT", 62, 303 },   -- above the chat window
     },
 }
 ns.RegisterModule(M)
@@ -671,7 +671,10 @@ end
 function M.apply()
     db = ns.GetDB()
     local G = db.uggo
+    -- the first default spot was out in the open; move anyone who never dragged him to the new one
     local p = G.point
+    if p and p[1] == "BOTTOMLEFT" and p[3] == 300 and p[4] == 210 then G.point = CopyTable(M.defaults.point) end
+    p = G.point
     U:ClearAllPoints()
     U:SetPoint(p[1], UIParent, p[2], p[3], p[4])
     H:ClearAllPoints()
