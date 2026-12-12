@@ -1,5 +1,6 @@
 -- UglyUI - welcome screen + first-time quick setup
--- Steps: welcome -> how you play -> theme -> style level -> class helpers -> macros -> done
+-- Welcome (new to WoW?) -> what addons are (new players) -> tour (unless skipped) -> setup:
+-- how you play -> sidebars -> fill bars -> theme -> flair -> features -> class helpers -> macros -> done
 
 local ADDON, ns = ...
 local db
@@ -72,7 +73,7 @@ stepText:SetPoint("TOPRIGHT", 0, -2)
 local pages = {}
 local current = 1
 local choice = { layout = "mouse", withMouse = false, hideBlizz = true, sidebars = "none", theme = "lightning", style = "balanced",
-                 helpers = { totems = true, imbue = true, procs = true, hud = true }, macrosNow = false, fillBars = true,
+                 helpers = { totems = true, imbue = true, procs = true, hud = true }, macrosNow = false, fillBars = true, path = "tour",
                  modules = {} }
 
 -- small widgets -------------------------------------------------------------
@@ -174,11 +175,13 @@ local function Text(parent, y, text, template)
     return t
 end
 
-local function Page(titleText, build)
+-- kind: "intro" (the first screen), "addons" (new players only), "tour" (unless skipped), "setup"
+local function Page(titleText, build, kind)
     local p = CreateFrame("Frame", nil, content)
     p:SetPoint("TOPLEFT", 0, -28)
     p:SetPoint("BOTTOMRIGHT")
     p.title = titleText
+    p.kind = kind or "setup"
     p.sync = {}
     build(p)
     p:Hide()
@@ -187,17 +190,100 @@ local function Page(titleText, build)
 end
 
 -- pages ----------------------------------------------------------------------
+local ShowNext   -- set up with the navigation below
 Page("Welcome to UglyUI!", function(p)
-    Text(p, 0, "Thanks for installing! UglyUI rebuilds your action bars around the way |cffffd200you|r actually play:")
-    Text(p, -32,
-        "|cffffd200Mouse UI|r  - wheel up / middle click / wheel down, plus Ctrl, Alt and Ctrl+Alt layers\n"
-        .. "|cffffd200Pad UI|r  - controller-style D-pad and face buttons with LT/RT layers (works with or without a controller)\n"
-        .. "|cffffd200Touch UI|r  - on-screen movement and camera sticks with tap buttons, for touchscreens\n"
-        .. "|cffffd200Standard|r  - Blizzard's usual bar layout, drawn in your style", "GameFontHighlightSmall")
-    Text(p, -110, "Plus themes, a combat ticker, an energy XP bar, class helpers, a macro sequence editor, "
-        .. "and arcade fanfare (combos, high scores, victory screens). The quick setup takes about a minute.",
-        "GameFontDisableSmall")
-end)
+    Text(p, 0, "Thanks for installing! Before we set things up: are you new to World of Warcraft?", "GameFontHighlight")
+    local opts = {
+        { "new", "I'm new to WoW", "What addons are, then a tour of everything UglyUI does.", "Interface\\Icons\\INV_Misc_Book_09" },
+        { "tour", "I've played before", "A quick tour of UglyUI's features, then setup.", "Interface\\Icons\\INV_Misc_Spyglass_02" },
+        { "setup", "Skip to setup", "I know my way around - straight to setting up my bars.", "Interface\\Icons\\INV_Gizmo_01" },
+    }
+    local cards = {}
+    for i, o in ipairs(opts) do
+        local c = Card(p, 200, 84, o[4], o[2], o[3], function()
+            choice.path = o[1]
+            for _, x in ipairs(cards) do x.sel:SetShown(x.key == o[1]) end
+            if ShowNext then ShowNext() end
+        end)
+        c.key = o[1]
+        c:SetPoint("TOPLEFT", (i - 1) * 206, -30)
+        -- small icon with the name beside it, description underneath across the whole card
+        c.icon:SetSize(30, 30)
+        c.icon:ClearAllPoints()
+        c.icon:SetPoint("TOPLEFT", 8, -8)
+        c.name:ClearAllPoints()
+        c.name:SetPoint("LEFT", c.icon, "RIGHT", 8, 0)
+        c.name:SetPoint("RIGHT", -6, 0)
+        c.name:SetJustifyH("LEFT")
+        c.desc:ClearAllPoints()
+        c.desc:SetPoint("TOPLEFT", 8, -44)
+        c.desc:SetPoint("RIGHT", -8, 0)
+        cards[i] = c
+    end
+    Text(p, -124, "You can skip the tour any time, and |cffffd200/ugly setup|r brings you back here later.", "GameFontDisableSmall")
+    p.sync[1] = function() for _, x in ipairs(cards) do x.sel:SetShown(x.key == choice.path) end end
+end, "intro")
+
+Page("What's an addon?", function(p)
+    Text(p, 0, "Addons are small add-ons to the game that players install themselves, for example with the CurseForge app. "
+        .. "They change what's on your screen: easier action bars, a smarter quest tracker, bag sorting, maps that show "
+        .. "where to go. They can't play the game for you - they show you information and give you better buttons. "
+        .. "Blizzard allows them, and most players use at least a few.", "GameFontHighlightSmall")
+    Text(p, -78, "|cffffd200UglyUI|r is one addon made of many parts called |cffffd200modules|r. Each one improves or replaces "
+        .. "a piece of the normal game screen, and you can turn any of them on or off in |cffffd200/ugly|r > Modules.", "GameFontHighlightSmall")
+    Text(p, -124, "Handy to know: |cffffd200/reload|r reloads your screen if anything looks stuck, |cffffd200/ugly|r opens "
+        .. "UglyUI's settings, and |cffffd200/ugly setup|r brings you back to this setup.", "GameFontDisableSmall")
+end, "addons")
+
+Page("Tour: your bars", function(p)
+    Text(p, 0, "Your spells live on |cffffd200action bars|r. UglyUI gives you four ways to lay them out - pick one in setup:\n"
+        .. "|cffffd200Mouse UI|r - spells on the mouse wheel and middle button, with Ctrl / Alt layers.\n"
+        .. "|cffffd200Pad UI|r - controller-style D-pad and face buttons (works with or without a controller).\n"
+        .. "|cffffd200Touch UI|r - on-screen sticks and tap buttons for touchscreens.   |cffffd200Standard|r - Blizzard's usual bars, in your style.\n"
+        .. "|cffffd200Sidebars|r add extra bars for food, mounts and odds and ends. |cffffd200Fill my bars|r puts your spells on "
+        .. "for you, |cffffd200Keybind mode|r lets you hover a button and press a key, and the red |cffffd200PANIC|r button "
+        .. "in the corner pops out your hearthstone, potions and other emergency stuff.", "GameFontHighlightSmall")
+end, "tour")
+
+Page("Tour: questing", function(p)
+    Text(p, 0, "|cffffd200Quest tracker|r - your quests by zone, with progress bars. Click a quest and the |cffffd200waypoint "
+        .. "arrow|r points the way. Blue areas on the world map show where to go, gold ones where to hand in.\n"
+        .. "|cffffd200Quest log|r - each zone shows how many quests you have there. A gold star marks the zone worth the most "
+        .. "XP right now, and a blue \194\187 marks a zone a quest is sending you to (\"new\" if you've never been).\n"
+        .. "|cffffd200Grouping|r - LFG / LFM buttons on a quest post it in chat for you. The |cffffd200Group quests|r button "
+        .. "lists quests that need a group, and the |cffffd200group radar|r (/ugr) spots people looking for one.\n"
+        .. "Quests can be picked up and handed in automatically - hold Shift to do it yourself.", "GameFontHighlightSmall")
+end, "tour")
+
+Page("Tour: getting stronger", function(p)
+    Text(p, 0, "|cffffd200Gear|r - green arrows on items in your bags that are upgrades for you, and the best quest reward "
+        .. "picked out for you. The |cffffd200gear check|r (/ucheck) shows your GearScore, UglyScore and which dungeons "
+        .. "you're ready for - and on every level up, |cffffd200Ding!|r tells your guild.\n"
+        .. "|cffffd200Talents|r - all three trees in one window, with a glowing suggestion for your next point.\n"
+        .. "|cffffd200Rotation helper|r (/urot) - what to press and in what order, and macros that write themselves "
+        .. "(Shaman and Rogue so far). |cffffd200Class helpers|r track your buffs, procs, totems or poisons for you.\n"
+        .. "|cffffd200Goals|r - attunements, class quests, mounts, and how much gold you need for training and riding.",
+        "GameFontHighlightSmall")
+end, "tour")
+
+Page("Tour: gold, bags & crafting", function(p)
+    Text(p, 0, "|cffffd200Bags|r - all your bags in one window with search, sorting, and the gold on every one of your characters.\n"
+        .. "|cffffd200Treasurer|r - auction house prices for what you carry, what to auction and what to sell to a vendor, "
+        .. "one-click posting, and gray junk sold automatically at vendors. At the mailbox it adds up the gold waiting in "
+        .. "your mail and can take it all in one click.\n"
+        .. "|cffffd200Crafting helper|r - levels your profession the lazy way: it picks the cheapest skill-up you can "
+        .. "make from what's in your bags, with one Craft button.", "GameFontHighlightSmall")
+end, "tour")
+
+Page("Tour: staying alive & everything else", function(p)
+    Text(p, 0, "|cffffd200Hazard alarms|r shout \"GET OUT!\" when you stand in something bad. Bigger |cffffd200buff|r icons with "
+        .. "timers, floating |cffffd200combat text|r, enemy |cffffd200nameplates|r with quest icons, and a |cffffd200damage meter|r.\n"
+        .. "|cffffd200Whisper windows|r keep each private conversation in its own little window, and the main chat gets "
+        .. "bigger text and short channel names.\n"
+        .. "For fun: |cffffd200fanfare|r for crits, combos and level-ups, and |cffffd200games|r for raid breaks (/ugames).\n"
+        .. "Everything lives in |cffffd200/ugly|r - one tab per feature, with a search box. Next: let's set up your bars!",
+        "GameFontHighlightSmall")
+end, "tour")
 
 Page("How do you want to play?", function(p)
     local opts = {
@@ -622,23 +708,57 @@ local function Finish()
     if choice.macrosNow and ns.OpenConfigTab then ns.OpenConfigTab("Macros") end
 end
 
+local function Visible(p)
+    if p.kind == "addons" then return choice.path == "new" end
+    if p.kind == "tour" then return choice.path == "new" or choice.path == "tour" end
+    return true
+end
+-- the next (dir = 1) or previous (dir = -1) page this player sees
+local function Step(i, dir)
+    local j = i + dir
+    while pages[j] and not Visible(pages[j]) do j = j + dir end
+    return pages[j] and j or i
+end
+local function FirstSetup()
+    for k, p in ipairs(pages) do if p.kind == "setup" then return k end end
+    return 1
+end
+-- "Tour 2 of 5" / "Step 3 of 9": counts only the pages this player sees of that part
+local function Progress(i)
+    local kind = pages[i].kind
+    if kind == "intro" then return "" end
+    local tourish = (kind == "addons" or kind == "tour")
+    local n, at = 0, 0
+    for k, p in ipairs(pages) do
+        local same = tourish and (p.kind == "addons" or p.kind == "tour") or (not tourish and p.kind == "setup")
+        if same and Visible(p) then n = n + 1 if k == i then at = n end end
+    end
+    return (tourish and "Tour %d of %d" or "Step %d of %d"):format(at, n)
+end
+
 local function Show(i)
     current = i
     for k, p in ipairs(pages) do p:SetShown(k == i) end
     local p = pages[i]
     title:SetText(p.title)
-    stepText:SetText(i == 1 and "" or ("Step %d of %d"):format(i - 1, #pages - 1))
+    stepText:SetText(Progress(i))
     for _, s in ipairs(p.sync) do s() end
     back:SetShown(i > 1)
-    skip:SetShown(i < #pages)
-    nextB.label:SetText(i == 1 and "Quick setup" or (i == #pages and "Let's go!" or "Next"))
+    local inTour = p.kind == "addons" or p.kind == "tour"
+    skip:SetShown(p.kind ~= "intro" and i < #pages)
+    skip.label:SetText(inTour and "Skip tour" or "Skip setup")
+    local nextIsSetup = inTour and pages[Step(i, 1)].kind == "setup"
+    nextB.label:SetText(i == #pages and "Let's go!" or (nextIsSetup and "On to setup" or "Next"))
     Repaint()
 end
-back:SetScript("OnClick", function() Show(math.max(1, current - 1)) end)
+ShowNext = function() Show(Step(current, 1)) end
+back:SetScript("OnClick", function() Show(Step(current, -1)) end)
 nextB:SetScript("OnClick", function()
-    if current == #pages then Finish() else Show(current + 1) end
+    if current == #pages then Finish() else Show(Step(current, 1)) end
 end)
 skip:SetScript("OnClick", function()
+    local kind = pages[current].kind
+    if kind == "addons" or kind == "tour" then Show(FirstSetup()) return end   -- skip the tour, keep the setup
     db = ns.GetDB()
     db.setupDone = true
     f:Hide()
@@ -661,7 +781,7 @@ function ns.ShowWelcome(startAtSetup)
     end
     if not db.modules or not db.setupDone then choice.modules = ns.StyleModules(choice.style) end
     f:Show()
-    Show(startAtSetup and 2 or 1)
+    Show(startAtSetup and FirstSetup() or 1)
 end
 
 function M.init()
