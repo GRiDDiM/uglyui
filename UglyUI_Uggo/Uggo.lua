@@ -123,9 +123,8 @@ local TOOLS = {
     { "What to press", "INV_Misc_Book_07", "/urot", function() Run("UGLYUIROTATION", "", "Rotation helper") end },
     { "Games", "Spell_Fire_Volcano", "/ugames", function() Run("UGLYUIGAMES", "", "Games") end },
 }
-local TOOL, TGAP, TCOLS = 26, 3, 3
+local TOOL, TGAP, TCOLS = 24, 3, 9   -- one row, right under the drag bar
 U.tools = CreateFrame("Frame", nil, U)
-U.tools:SetPoint("TOPLEFT", U.face, "BOTTOMLEFT", 0, -4)
 U.tools:SetSize(TCOLS * TOOL + (TCOLS - 1) * TGAP, math.ceil(#TOOLS / TCOLS) * (TOOL + TGAP) - TGAP)
 U.tools.btns = {}
 for i, t in ipairs(TOOLS) do
@@ -252,11 +251,17 @@ local function Layout()
     U.now:SetPoint("LEFT", U.ask, "RIGHT", 6, 0)
     h = h + 30
     U.bubble:SetHeight(h)
-    local left = 88
+    local top = HDR + 2
     local showTools = not db or db.uggo.toolbar ~= false
     U.tools:SetShown(showTools)
-    if showTools then left = 84 + 4 + U.tools:GetHeight() + 2 end
-    U:SetHeight(HDR + 2 + math.max(left, h + 4))
+    if showTools then
+        U.tools:ClearAllPoints()
+        U.tools:SetPoint("TOPLEFT", U, "TOPLEFT", 4, -top - 1)
+        top = top + 1 + TOOL + 3
+    end
+    U.face:ClearAllPoints()
+    U.face:SetPoint("TOPLEFT", 0, -top)
+    U:SetHeight(top + math.max(88, h + 4))
 end
 
 local function Paint()
@@ -297,7 +302,7 @@ local function Minimize()
     db.uggo.minimized = true
     U:Hide()
     H:ClearAllPoints()
-    H:SetPoint("TOPLEFT", U, "TOPLEFT", 0, -HDR - 2)
+    H:SetPoint("TOPLEFT", U.face, "TOPLEFT", 0, 0)
     H:Show()
 end
 
