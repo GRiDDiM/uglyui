@@ -819,6 +819,27 @@ PAGES[#PAGES + 1] = { "Sidebars", function(p)
     end }
 end }
 
+PAGES[#PAGES + 1] = { "Fishing", function(p)
+    Heading(p, L, -6, "Fishing")
+    Note(p, L, -24, "Everything here works while a fishing pole is in your hands. |cffffd200/ufish|r shows or hides the panel, "
+        .. "|cffffd200/ufish reset|r clears the catch log.")
+    Checkbox(p, L, -60, "Fishing panel", "fish.panel", "Pops up when you equip a pole: skill, lure time, this trip, and what bites in this zone.")
+    Checkbox(p, L, -84, "Double right-click to cast", "fish.easyCast", "Double right-click anywhere in the world to cast. Single right-clicks still work like normal. Not in combat or mounted.")
+    Checkbox(p, L, -108, "Louder splash", "fish.loud", "While you fish: game sounds up, music and ambience off, so you hear the bobber. Your volume comes back when you put the pole away or stop casting for two minutes.")
+    Stepper(p, L, -134, "Sound while fishing", "fish.sfx", 0.1, 0.1, 1, "%.1f", "How loud game sounds get while you fish (1.0 = full).")
+    Checkbox(p, L, -162, "Auto loot while fishing", "fish.autoLoot", "Catches go straight to your bags. Your own auto loot setting comes back afterwards.")
+    Checkbox(p, L, -186, "Lure warning", "fish.lureWarn", "A sound and a chat line when your lure runs out while you're fishing.")
+    PushButton(p, L, -220, 206, "Show the panel", function() if SlashCmdList.UGLYUIFISH then SlashCmdList.UGLYUIFISH("") end end,
+        "Show the panel", "Shows or hides the fishing panel.")
+    PushButton(p, L, -248, 206, "Clear the catch log", function() if ns.FishResetLog then ns.FishResetLog() end end,
+        "Clear the catch log", "Forgets everything you've caught in every zone.")
+    Heading(p, R, -60, "How to fish")
+    Note(p, R, -78, "1. Learn Fishing from a fishing trainer and buy a pole from a fishing supply vendor.\n\n2. Equip the pole and "
+        .. "face some water. Double right-click (or click Cast).\n\n3. When the bobber splashes, right-click it.\n\n"
+        .. "Lures add skill for 10 minutes - more skill, fewer fish get away. If the panel says lots get away, fish easier water "
+        .. "or use a better lure.")
+end }
+
 PAGES[#PAGES + 1] = { "Uggo", function(p)
     local function NoteL(...) local t = Note(...) t:SetPoint("RIGHT", p, "LEFT", R - 14, 0) return t end
     Heading(p, L, -6, "Uggo, your helper bot")
@@ -2451,7 +2472,7 @@ local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
-    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
+    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Fishing", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
     { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice", "Games" } },
     { name = "Help",           pages = { "Uggo", "Debug", "Help / FAQ", "About" } },
 }
@@ -2464,7 +2485,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Fishing"] = "fish",
 }
 do
     local rank = {}
@@ -2649,6 +2670,7 @@ local TAB_ICONS = {
     ["Sidebars"]    = "Interface\\Icons\\INV_Misc_Book_11",
     ["Games"]       = "Interface\\Icons\\Spell_Fire_Volcano",
     ["Uggo"]        = "Interface\\Icons\\INV_Gizmo_02",
+    ["Fishing"]     = "Interface\\Icons\\Trade_Fishing",
     ["Rotation"]    = "Interface\\Icons\\INV_Misc_Book_07",
     ["Controller"]  = "Interface\\Icons\\INV_Gizmo_01",
     ["Mouse"]       = "Interface\\Icons\\Spell_Nature_Lightning",

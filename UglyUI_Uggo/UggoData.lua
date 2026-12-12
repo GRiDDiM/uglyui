@@ -127,6 +127,8 @@ ns.UGGO_KB = {
     { k = "blackwing lair bwl nefarian", a = "Blackwing Lair is at the very top of Blackrock Spire. You need to be attuned through Upper Blackrock Spire." },
     { k = "ahn'qiraj ahnqiraj aq gates", a = "Ahn'Qiraj is in the south of Silithus, behind the big Scarab Wall gate." },
 
+    { k = "fishing fish pole rod cast bobber lure catch", a = "Learn Fishing from a fishing trainer and buy a pole at a fishing supply vendor. Equip the pole, face water and double right-click to cast; right-click the bobber when it splashes. The fishing panel shows your lure and what bites here." },
+
     -- rogue ------------------------------------------------------------------
     { k = "stealth sneak hide invisible rogue", a = "Stealth hides you from most enemies, but you move slower. Sneak up and open with a big attack from stealth - most rogue fights start this way." },
     { k = "combo points combo point builder finisher circles", a = "Builders like Sinister Strike put combo points on your target (up to 5). Finishers like Eviscerate spend them - more points, bigger hit." },
