@@ -1,6 +1,6 @@
 -- UglyUI - Uggo's answers
 -- Each entry: k = words people use when asking, a = Uggo's answer (short!), act = an optional button.
--- Facts follow classic WoW; WoW Forever may have tweaked a few, so the answers say "usually" where it matters.
+-- Facts follow classic WoW plus Forever's new travel routes (Dec 2026); WoW Forever may have tweaked a few, so the answers say "usually" where it matters.
 -- Keep answers to two or three short sentences - one idea at a time.
 
 local ns = UglyUI
@@ -50,10 +50,10 @@ ns.UGGO_KB = {
     -- { A = alliance answer, H = horde answer } when the way differs. Places before the general boat/zep
     -- entries, so "which boat goes to darkshore" answers with Darkshore.
     { k = "ashenvale", a = {
-        A = "From the Eastern Kingdoms: boat from Menethil Harbor (Wetlands) to Auberdine, then run south out of Darkshore into Ashenvale. Astranaar is the Alliance town in the middle.",
+        A = "Take the boat from Stormwind Harbor (west side of Stormwind) to Auberdine in Darkshore, then run south into Ashenvale. Astranaar is the Alliance town in the middle.",
         H = "From Orgrimmar head west into The Barrens, then north from the Crossroads up the road to Ashenvale. Splintertree Post is the Horde camp in the east." } },
     { k = "darkshore auberdine", a = {
-        A = "Boat from Menethil Harbor (Wetlands) or from Rut'theran (Teldrassil) lands in Auberdine, Darkshore's town.",
+        A = "Boats to Auberdine (Darkshore): from Stormwind Harbor (easiest), from Rut'theran (Teldrassil), or on the Menethil loop. Auberdine has several docks - ask the dock guard which pier is yours.",
         H = "Darkshore is Alliance land north of Ashenvale. Get to Ashenvale first (north from the Barrens), then keep going north along the coast." } },
     { k = "teldrassil darnassus rut'theran ruttheran night elf", a = "Boat from Auberdine (Darkshore) to Rut'theran Village. The pink portal in Rut'theran takes you up into Darnassus." },
     { k = "wetlands menethil harbor", a = "The Wetlands are north of Dun Morogh and Loch Modan - take the road north out of Loch Modan through the tunnel. Menethil Harbor is the port on the west coast." },
@@ -65,7 +65,9 @@ ns.UGGO_KB = {
     { k = "redridge lakeshire", a = "Redridge Mountains is east of Elwynn Forest - follow the road east past Goldshire. Lakeshire is the town by the lake." },
     { k = "westfall sentinel hill", a = "Westfall is west of Elwynn Forest - leave Goldshire heading west. Sentinel Hill is the town in the middle." },
     { k = "loch modan thelsamar", a = "Loch Modan is east of Dun Morogh, through the tunnel past Ironforge's east gate. Thelsamar is the town." },
-    { k = "silverpine hillsbrad sepulcher tarren mill southshore", a = "Silverpine Forest is south of Tirisfal (Undercity). Hillsbrad Foothills is south-east of it - Southshore is Alliance, Tarren Mill is Horde. Alliance walk in from the Wetlands through Arathi." },
+    { k = "silverpine hillsbrad sepulcher tarren mill southshore", a = {
+        A = "Hillsbrad Foothills: Southshore is your town. The Menethil boat loop stops there (Menethil -> Southshore -> Auberdine). Or walk from the Wetlands through Arathi.",
+        H = "Silverpine Forest is south of Tirisfal (Undercity), and Hillsbrad is south-east of it. Tarren Mill is your town in Hillsbrad." } },
     { k = "arathi highlands refuge hammerfall", a = "Arathi Highlands is north of the Wetlands, across the big Thandol Span bridge. Refuge Pointe is Alliance, Hammerfall is Horde." },
     { k = "badlands kargath", a = "The Badlands are south of Loch Modan. Horde: Kargath on the west side has your flight point." },
     { k = "dustwallow theramore brackenwall marsh", a = {
@@ -76,21 +78,24 @@ ns.UGGO_KB = {
     { k = "un'goro ungoro crater", a = "Un'Goro Crater is west of Tanaris - follow the path down the ramp from western Tanaris. Marshal's Refuge is the camp on the north cliff." },
     { k = "silithus cenarion hold", a = "Silithus is west of Un'Goro Crater. Cenarion Hold in the north has a flight point for everyone." },
     { k = "stonetalon desolace feralas", a = "Stonetalon Mountains is west of the Barrens and south-west of Ashenvale. Desolace is south of Stonetalon, and Feralas is south of Desolace." },
-    { k = "mulgore thunder bluff tauren", a = "Thunder Bluff is in Mulgore, west of the southern Barrens - take the road west from Camp Taurajo. Ride the elevators up to the city." },
+    { k = "mulgore thunder bluff tauren", a = "Thunder Bluff is in Mulgore, west of the southern Barrens - road west from Camp Taurajo, then ride the elevators up. There's no zeppelin there; Horde fly from Orgrimmar. New: a skycutter from Valanaar lands on the cliffs near Thunder Bluff." },
     { k = "felwood winterspring everlook moonglade", a = "Felwood is north of Ashenvale. Winterspring is north-east of Felwood through the Timbermaw tunnel; Everlook is the goblin town there." },
     { k = "burning steppes searing gorge blackrock mountain", a = "Blackrock Mountain sits between Searing Gorge and Burning Steppes. Alliance walk into Burning Steppes from Redridge; Horde usually fly from Kargath (Badlands) to Flame Crest." },
     { k = "swamp sorrows stonard deadwind blasted lands", a = "Swamp of Sorrows is east of Duskwood through Deadwind Pass. Blasted Lands is south of the swamp. Stonard is the Horde town in the swamp." },
     { k = "plaguelands chillwind bulwark light's hope", a = "Western Plaguelands is north of Hillsbrad - through Alterac or Silverpine. Eastern Plaguelands is east of that. Light's Hope Chapel is the neutral camp in the east." },
     { k = "stormwind ironforge orgrimmar undercity capital city", a = "Capitals: Stormwind (Elwynn Forest) and Ironforge (Dun Morogh), linked by the Deeprun Tram. Orgrimmar (Durotar) and Undercity (Tirisfal), linked by zeppelin. Darnassus and Thunder Bluff are on Kalimdor." },
+    { k = "riverglades farholde rog'mar rogmar powderfuse steamwheedle ferry", a = "The Riverglades (about level 36-44): take the goblin ferry from Steamwheedle Port, east of Gadgetzan in Tanaris - about two minutes. Or walk in from Redridge, Burning Steppes, Swamp of Sorrows or the Badlands." },
+    { k = "hyjal mount", a = "Mount Hyjal: your first trip is on foot from Winterspring (start at Everlook). Once you've got its flight point, it flies to Everlook and back." },
+    { k = "valanaar skycutter skyboat skyship zephras isle skyborne dalaran", a = "Skycutters fly from Valanaar to Dalaran and to the cliffs near Thunder Bluff - both factions can ride. Zephras Isle floats in the sky with no flight path; skycutters are the way on and off." },
     { k = "boat boats ship ships dock harbor sail ocean", a = {
-        A = "Alliance boats: Menethil Harbor (Wetlands) sails to Auberdine (Darkshore) and to Theramore (Dustwallow Marsh). Auberdine sails to Rut'theran (Teldrassil). Booty Bay and Ratchet have a boat everyone can use.",
-        H = "Horde mostly uses zeppelins (ask me about those). The one boat for you: Booty Bay (Stranglethorn) to Ratchet (The Barrens) - everyone can ride it." } },
+        A = "Your boats: Stormwind Harbor <-> Auberdine. A loop Menethil -> Southshore -> Auberdine -> Menethil (one way only - check the next stop). Menethil <-> Theramore. Auberdine <-> Rut'theran. Neutral: Booty Bay <-> Ratchet, and Tanaris <-> Riverglades.",
+        H = "Horde mostly uses zeppelins (ask me about those). Neutral boats you can ride: Booty Bay <-> Ratchet, and the goblin ferry from Steamwheedle Port (east of Gadgetzan, Tanaris) to the Riverglades." } },
     { k = "zeppelin zeppelins zep airship blimp tower", a = {
         H = "Zeppelin towers sit just outside Orgrimmar and Undercity, plus Grom'gol in north Stranglethorn. Orgrimmar - Undercity, Orgrimmar - Grom'gol and Undercity - Grom'gol. Wait on the tower; the zep comes to you.",
         A = "Zeppelins are Horde - their towers are full of guards. Use boats instead: Menethil Harbor in the Wetlands is your port to Kalimdor." } },
     { k = "kalimdor eastern kingdoms other continent cross across switch continents", a = {
-        A = "Eastern Kingdoms to Kalimdor: boat from Menethil Harbor (Wetlands) to Auberdine (Darkshore) or to Theramore (Dustwallow). Or the neutral boat Booty Bay - Ratchet.",
-        H = "Zeppelin from Undercity or Grom'gol to Orgrimmar, and back. Or the neutral boat Booty Bay - Ratchet." } },
+        A = "Easiest: boat from Stormwind Harbor to Auberdine (Darkshore). Also Menethil -> Theramore, the Menethil loop, Booty Bay <-> Ratchet, and the Tanaris <-> Riverglades ferry.",
+        H = "Zeppelin from Undercity or Grom'gol to Orgrimmar, and back. Or the neutral boats: Booty Bay <-> Ratchet, and Tanaris (Steamwheedle Port) <-> Riverglades." } },
     { k = "tram deeprun subway train underground", a = "The Deeprun Tram runs under the mountains between Stormwind and Ironforge - a couple of minutes, free. Enter it in Stormwind's Dwarven District or Ironforge's Tinker Town." },
 
     -- dungeons and raids ---------------------------------------------------------
@@ -114,6 +119,8 @@ ns.UGGO_KB = {
     { k = "dire maul dm", a = "Dire Maul is in the middle of Feralas - a big ruined elf city. East, West and North wings." },
     { k = "scholomance scholo", a = "Scholomance is on the island of Caer Darrow in Western Plaguelands - wade across the lake. You need the Skeleton Key from a quest chain." },
     { k = "stratholme strat", a = "Stratholme is the burned city in the far north of Eastern Plaguelands. Two doors: the main gate (live side) and the service entrance (undead side)." },
+    { k = "krol'dok kroldok stronghold", a = "Krol'dok Stronghold is in the Riverglades - take the goblin ferry from Tanaris, or walk in from Redridge, Burning Steppes, Swamp of Sorrows or the Badlands." },
+    { k = "hall thanes ruins lordaeron excavation site drowned city alcaz prison blackmaw hold shaper's shapers terrace undermine barrow deeps", a = "That's one of Forever's new dungeons, and I don't know where its entrance is yet. Ask in guild chat, or look it up on Wowhead's WoW Forever map." },
     { k = "molten core mc ragnaros", a = "Molten Core is a level 60 raid for 40. It's through Blackrock Depths inside Blackrock Mountain - after the attunement quest, Lothos Riftwaker on the mountain's ledge can teleport you straight in." },
     { k = "onyxia ony lair", a = "Onyxia's Lair is a level 60 raid in southern Dustwallow Marsh, in the Wyrmbog. You need the attunement quest chain first." },
     { k = "zul'gurub zulgurub zg", a = "Zul'Gurub is a 20-player raid in north-east Stranglethorn Vale." },
