@@ -1,0 +1,706 @@
+-- UglyUI - Uggo, the helper bot
+-- A little scrap-metal robot in a panel with a speech bubble. He keeps it to ONE short message at a time:
+--   * "What now?"  - the single most useful next step right now (dead? bags full? quest done? talent point?)
+--   * Ask box      - type a question in plain words; he answers from a built-in list (UggoData.lua)
+--   * First-time tips - one line the first time you meet a vendor, mailbox, flight master, die, etc.
+--   * Nudges       - bags full, gear breaking, quest finished, new spells at the trainer (with cooldowns)
+-- No internet, no real AI: WoW addons can't go online. He never makes things up - when he doesn't know,
+-- he says so. Never talks in combat (except to help when you die). /uggo [question]
+
+local ns = UglyUI
+if not ns then return end
+local db
+
+local M = {
+    key = "uggo",
+    defaults = {
+        enabled   = true,
+        chat      = "normal",   -- "quiet" (only when asked), "normal", "chatty" (also offers a next step now and then)
+        firstTips = true,       -- one-line tips the first time you meet something new
+        sounds    = true,
+        minimized = false,
+        hidden    = false,
+        seen      = {},         -- [tip id] = true: first-time tips already shown
+        trainedAt = 0,          -- the level you last visited your class trainer at
+        point     = { "BOTTOMLEFT", "BOTTOMLEFT", 300, 210 },
+    },
+}
+ns.RegisterModule(M)
+
+local MEDIA = "Interface\\AddOns\\UglyUI_Uggo\\media\\"
+local FACE, BLINK, TALK = MEDIA .. "Uggo", MEDIA .. "UggoBlink", MEDIA .. "UggoTalk"
+local CLASS = select(2, UnitClass("player"))
+local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+
+local function Try(fn, ...) if type(fn) == "function" then return pcall(fn, ...) end end
+local function Slash(key, arg) local f = SlashCmdList and SlashCmdList[key] if f then pcall(f, arg or "") return true end end
+
+---------------------------------------------------------------------------
+-- Buttons Uggo can offer
+---------------------------------------------------------------------------
+local function QuestsReady()
+    local out = {}
+    local I = ns.QuestZoneInfo and ns.QuestZoneInfo()
+    for _, q in ipairs(I and I.quests or {}) do if q.done then out[#out + 1] = q end end
+    return out
+end
+
+local ACT = {
+    map       = { "Open map", function() if ToggleWorldMap then ToggleWorldMap() end end },
+    bags      = { "Open bags", function() if ToggleAllBags then ToggleAllBags() elseif OpenAllBags then OpenAllBags() end end },
+    fill      = { "Fill my bars", function() if ns.FillBars then ns.FillBars(true) end end },
+    talents   = { "Open talents", function()
+        if ns.ToggleTalents then ns.ToggleTalents(true) elseif ToggleTalentFrame then ToggleTalentFrame() end end },
+    questlog  = { "Open quest log", function() if ToggleQuestLog then ToggleQuestLog() end end },
+    turnin    = { "Point the arrow", function()
+        local q = QuestsReady()[1]
+        if q and ns.ArrowSetQuest then ns.ArrowSetQuest(q.id) end end },
+    gearcheck = { "Gear check", function() Slash("UGLYUICHECK", "") end },
+    rotation  = { "What to press", function() Slash("UGLYUIROTATION", "") end },
+    goals     = { "Open goals", function() Slash("UGLYUIGOALS", "") end },
+    games     = { "Play a game", function() Slash("UGLYUIGAMES", "") end },
+    config    = { "Open settings", function() Slash("UGLYUI", "") end },
+    zone      = { "Point the arrow", function()
+        local I = ns.QuestZoneInfo and ns.QuestZoneInfo()
+        local z = I and I.focus
+        if z and ns.ArrowSetQuest then
+            for _, q in ipairs(I.quests or {}) do if q.zone == z and not q.done then ns.ArrowSetQuest(q.id) return end end
+        end
+    end },
+}
+
+---------------------------------------------------------------------------
+-- The panel
+---------------------------------------------------------------------------
+local U = CreateFrame("Frame", "UglyUIUggo", UIParent)
+U:SetSize(352, 100)
+U:SetFrameStrata("MEDIUM")
+U:SetClampedToScreen(true)
+U:SetMovable(true)
+U:Hide()
+
+U.face = CreateFrame("Button", nil, U)
+U.face:SetSize(84, 84)
+U.face:SetPoint("TOPLEFT")
+U.face:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+U.face:RegisterForDrag("LeftButton")
+U.face.tex = U.face:CreateTexture(nil, "ARTWORK")
+U.face.tex:SetAllPoints()
+U.face.tex:SetTexture(FACE)
+
+U.bubble = CreateFrame("Frame", nil, U)
+U.bubble:SetPoint("TOPLEFT", U.face, "TOPRIGHT", 6, -2)
+U.bubble:SetWidth(262)
+U.bubble.edge = U.bubble:CreateTexture(nil, "BACKGROUND", nil, -2)
+U.bubble.edge:SetAllPoints()
+U.bubble.bg = U.bubble:CreateTexture(nil, "BACKGROUND", nil, -1)
+U.bubble.bg:SetPoint("TOPLEFT", 2, -2)
+U.bubble.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+U.tail = U.bubble:CreateTexture(nil, "BACKGROUND", nil, -2)   -- the little point toward Uggo
+U.tail:SetSize(10, 10)
+U.tail:SetPoint("RIGHT", U.bubble, "TOPLEFT", 2, -30)
+U.tail:SetRotation(math.pi / 4)
+
+U.name = U.bubble:CreateFontString(nil, "OVERLAY")
+U.name:SetFont(font, 11, "OUTLINE")
+U.name:SetPoint("TOPLEFT", 10, -7)
+U.name:SetText("UGGO")
+U.close = CreateFrame("Button", nil, U.bubble)
+U.close:SetSize(16, 16)
+U.close:SetPoint("TOPRIGHT", -5, -5)
+U.close.t = U.close:CreateFontString(nil, "OVERLAY")
+U.close.t:SetFont(font, 12, "OUTLINE")
+U.close.t:SetPoint("CENTER")
+U.close.t:SetText("x")
+U.mini = CreateFrame("Button", nil, U.bubble)
+U.mini:SetSize(16, 16)
+U.mini:SetPoint("RIGHT", U.close, "LEFT", -2, 0)
+U.mini.t = U.mini:CreateFontString(nil, "OVERLAY")
+U.mini.t:SetFont(font, 14, "OUTLINE")
+U.mini.t:SetPoint("CENTER", 0, 2)
+U.mini.t:SetText("_")
+
+U.text = U.bubble:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+U.text:SetPoint("TOPLEFT", 10, -22)
+U.text:SetWidth(242)
+U.text:SetJustifyH("LEFT")
+U.text:SetSpacing(2)
+
+U.btns = {}
+for i = 1, 2 do
+    local b = CreateFrame("Button", nil, U.bubble, "UIPanelButtonTemplate")
+    b:SetSize(116, 20)
+    b:Hide()
+    U.btns[i] = b
+end
+
+-- ask row
+U.ask = CreateFrame("EditBox", nil, U.bubble, "InputBoxTemplate")
+U.ask:SetSize(160, 20)
+U.ask:SetAutoFocus(false)
+U.ask:SetMaxLetters(120)
+U.ask.hint = U.ask:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+U.ask.hint:SetPoint("LEFT", 2, 0)
+U.ask.hint:SetText("Ask me something...")
+U.now = CreateFrame("Button", nil, U.bubble, "UIPanelButtonTemplate")
+U.now:SetSize(80, 20)
+U.now:SetText("What now?")
+
+-- minimized: just his head, bouncing when he has something to say
+local H = CreateFrame("Button", "UglyUIUggoHead", UIParent)
+H:SetSize(46, 46)
+H:SetFrameStrata("MEDIUM")
+H:SetClampedToScreen(true)
+H:SetMovable(true)
+H:RegisterForDrag("LeftButton")
+H:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+H:Hide()
+H.tex = H:CreateTexture(nil, "ARTWORK")
+H.tex:SetAllPoints()
+H.tex:SetTexture(FACE)
+H.badge = H:CreateFontString(nil, "OVERLAY")
+H.badge:SetFont(font, 18, "OUTLINE")
+H.badge:SetPoint("TOPRIGHT", 4, 4)
+H.badge:SetTextColor(1, 0.82, 0)
+H.badge:SetText("!")
+H.badge:Hide()
+
+---------------------------------------------------------------------------
+-- Talking: one message at a time, typed out, mouth moving
+---------------------------------------------------------------------------
+local cur = { full = "", shown = 0, acts = nil }
+local pending          -- a message waiting for combat to end (or for you to open him)
+local lastSaid = {}    -- [key] = time, for nudge cooldowns
+
+local function Layout()
+    local h = 22 + math.max(14, U.text:GetStringHeight()) + 8
+    local nb = 0
+    for i, b in ipairs(U.btns) do
+        if b:IsShown() then
+            nb = nb + 1
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", U.bubble, "TOPLEFT", 10 + (i - 1) * 122, -h)
+        end
+    end
+    if nb > 0 then h = h + 24 end
+    U.ask:ClearAllPoints()
+    U.ask:SetPoint("TOPLEFT", U.bubble, "TOPLEFT", 16, -h - 2)
+    U.now:ClearAllPoints()
+    U.now:SetPoint("LEFT", U.ask, "RIGHT", 6, 0)
+    h = h + 30
+    U.bubble:SetHeight(h)
+    U:SetHeight(math.max(88, h + 4))
+end
+
+local function Paint()
+    local r, g, b = ns.BorderRGB()
+    U.bubble.edge:SetColorTexture(r, g, b, 0.95)
+    U.tail:SetColorTexture(r, g, b, 0.95)
+    U.bubble.bg:SetColorTexture(0.03, 0.03, 0.05, 0.94)
+    U.name:SetTextColor(math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, b * 0.6 + 0.4))
+end
+
+local function SetActs(acts)
+    for i, b in ipairs(U.btns) do
+        local a = acts and acts[i]
+        if type(a) == "string" then a = ACT[a] end
+        if a then
+            b:SetText(a[1])
+            b:SetScript("OnClick", function() Try(a[2]) end)
+            b:Show()
+        else
+            b:Hide()
+        end
+    end
+end
+
+local function Open()
+    db.uggo.hidden, db.uggo.minimized = false, false
+    H:Hide()
+    H.badge:Hide()
+    U:Show()
+    Paint()
+    Layout()
+end
+
+local function Minimize()
+    db.uggo.minimized = true
+    U:Hide()
+    H:ClearAllPoints()
+    H:SetPoint("TOPLEFT", U, "TOPLEFT", 0, 0)
+    H:Show()
+end
+
+local function Speak(msg, acts)
+    cur.full, cur.shown, cur.acts = msg or "", 0, acts
+    U.text:SetText("")
+    SetActs(nil)
+    U.text:SetText(cur.full)   -- measure the full size first so the bubble doesn't jump while typing
+    Layout()
+    U.text:SetText("")
+    if db.uggo.sounds then pcall(PlaySound, 856) end
+end
+
+-- the one way anything gets said
+-- opts.key   - cooldown key;  opts.every - seconds before the same key may speak again
+-- opts.urgent - may speak in combat (death help)
+local function Say(msg, acts, opts)
+    if not (db and db.uggo.enabled) or db.uggo.hidden then return end
+    opts = opts or {}
+    if opts.key then
+        local t = lastSaid[opts.key]
+        if t and opts.every and GetTime() - t < opts.every then return end
+        lastSaid[opts.key] = GetTime()
+    end
+    if InCombatLockdown() and not opts.urgent then
+        pending = { msg, acts }
+        return
+    end
+    if db.uggo.minimized and not opts.open then
+        pending = { msg, acts }
+        H.badge:Show()
+        H.bounce = 0
+        return
+    end
+    Open()
+    Speak(msg, acts)
+end
+ns.UggoSay = function(msg) Say(msg, nil, { open = true }) end
+
+-- typing + blinking
+local tick, blinkAt, blinking = 0, GetTime() + 3, false
+U:SetScript("OnUpdate", function(_, dt)
+    tick = tick + dt
+    local now = GetTime()
+    if cur.shown < #cur.full then
+        cur.shown = math.min(#cur.full, cur.shown + math.max(1, math.floor(dt * 75)))
+        -- don't split a multi-byte letter
+        while cur.shown < #cur.full and cur.full:byte(cur.shown + 1) and cur.full:byte(cur.shown + 1) >= 128
+              and cur.full:byte(cur.shown + 1) < 192 do cur.shown = cur.shown + 1 end
+        U.text:SetText(cur.full:sub(1, cur.shown))
+        U.face.tex:SetTexture((math.floor(tick * 8) % 2 == 0) and TALK or FACE)
+        if cur.shown >= #cur.full then
+            U.face.tex:SetTexture(FACE)
+            SetActs(cur.acts)
+            Layout()
+        end
+        return
+    end
+    if blinking and now > blinkAt then
+        blinking = false
+        U.face.tex:SetTexture(FACE)
+        blinkAt = now + 2.5 + math.random() * 4
+    elseif not blinking and now > blinkAt then
+        blinking = true
+        U.face.tex:SetTexture(BLINK)
+        blinkAt = now + 0.14
+    end
+end)
+
+H:SetScript("OnUpdate", function(self, dt)
+    if not self.badge:IsShown() then
+        if self.moved then self.moved = nil self.tex:ClearAllPoints() self.tex:SetAllPoints() end
+        return
+    end
+    self.moved = true
+    self.bounce = (self.bounce or 0) + dt
+    local y = math.abs(math.sin(self.bounce * 5)) * 6
+    self.tex:ClearAllPoints()
+    self.tex:SetPoint("TOPLEFT", 0, y)
+    self.tex:SetPoint("BOTTOMRIGHT", 0, y)
+end)
+
+---------------------------------------------------------------------------
+-- What's going on with you
+---------------------------------------------------------------------------
+local function FreeBagSlots()
+    local free, total = 0, 0
+    for bag = 0, 4 do
+        local f, n
+        if C_Container and C_Container.GetContainerNumFreeSlots then
+            f = C_Container.GetContainerNumFreeSlots(bag)
+            n = C_Container.GetContainerNumSlots(bag)
+        elseif GetContainerNumFreeSlots then
+            f, n = GetContainerNumFreeSlots(bag), GetContainerNumSlots(bag)
+        end
+        free, total = free + (f or 0), total + (n or 0)
+    end
+    return free, total
+end
+
+local function LowestDurability()
+    local low
+    for slot = 1, 18 do
+        local c, m = GetInventoryItemDurability(slot)
+        if c and m and m > 0 then
+            local r = c / m
+            if not low or r < low then low = r end
+        end
+    end
+    return low
+end
+
+local function TalentPoints()
+    local n
+    if UnitCharacterPoints then n = UnitCharacterPoints("player") end
+    if not n and GetUnspentTalentPoints then n = GetUnspentTalentPoints() end
+    return tonumber(n) or 0
+end
+
+local function KnowsSpell(name)
+    if C_Spell and C_Spell.GetSpellInfo then
+        local ok, i = pcall(C_Spell.GetSpellInfo, name)
+        if ok and i then return true end
+    end
+    if GetSpellInfo then return GetSpellInfo(name) ~= nil end
+end
+
+local function TrainerDue()
+    local lvl = UnitLevel("player") or 1
+    local due = lvl - (lvl % 2)
+    return lvl >= 2 and (db.uggo.trainedAt or 0) < due, lvl
+end
+
+-- the single most useful thing to do right now (msg, acts)
+local function NextStep()
+    if UnitIsDeadOrGhost("player") then
+        return "You're dead! Release your spirit, run your ghost back to your body (follow the minimap arrow) and click Resurrect."
+    end
+    local free, total = FreeBagSlots()
+    if total > 0 and free <= 1 then
+        return "Your bags are full! Sell gray junk to any vendor - I'll sell it for you the moment you open one.", { "bags" }
+    end
+    local dur = LowestDurability()
+    if dur and dur < 0.25 then
+        return "Your gear is about to break! Find a vendor with an anvil icon and click Repair All."
+    end
+    local tp = TalentPoints()
+    if tp > 0 then
+        return ("You have %d talent point%s to spend - the glowing one is a good pick."):format(tp, tp == 1 and "" or "s"), { "talents" }
+    end
+    local ready = QuestsReady()
+    if #ready > 0 then
+        return ("\"%s\" is done! Go hand it in - I'll point the arrow."):format(ready[1].title), { "turnin" }
+    end
+    local due, lvl = TrainerDue()
+    if due then
+        return ("You're level %d - your class trainer in town probably has new spells for you."):format(lvl)
+    end
+    if (UnitHealth("player") or 1) / math.max(1, UnitHealthMax("player") or 1) < 0.5 and not InCombatLockdown() then
+        return "You're hurt - sit and eat something before the next fight."
+    end
+    if CLASS == "ROGUE" and KnowsSpell("Poisons") then
+        local mh = GetWeaponEnchantInfo and GetWeaponEnchantInfo()
+        if not mh then return "No poison on your weapons! Put one on from your bags before you fight." end
+    end
+    local I = ns.QuestZoneInfo and ns.QuestZoneInfo()
+    if I and I.focus then
+        local here = GetRealZoneText and GetRealZoneText()
+        local z = I.focus
+        if z.name == here then
+            return ("Keep questing here in %s - you have %d quest%s in this zone."):format(z.name, z.n, z.n == 1 and "" or "s"), { "zone", "questlog" }
+        end
+        return ("Best XP right now: %s - you have %d quest%s there."):format(z.name, z.n, z.n == 1 and "" or "s"), { "zone", "map" }
+    end
+    if I and #(I.quests or {}) == 0 then
+        return "No quests yet! Look for people with a yellow ! over their head in town and talk to them."
+    end
+    return "You're doing great! Keep doing your quests - click one in the tracker and the arrow shows the way."
+end
+ns.UggoNextStep = NextStep
+
+local function WhatNow()
+    local msg, acts = NextStep()
+    Say(msg, acts, { open = true })
+end
+
+---------------------------------------------------------------------------
+-- Answering questions
+---------------------------------------------------------------------------
+local STOP = {}
+for w in ("how do i the a an to what is my where can you get it of for in on with why does are me and or should "
+    .. "which when this that there am i'm im be was it's its we us your just like want need help please uggo hey hi"):gmatch("%S+") do
+    STOP[w] = true
+end
+
+local index   -- { { words = {set}, entry } }
+local function Index()
+    if index then return index end
+    index = {}
+    for _, e in ipairs(ns.UGGO_KB or {}) do
+        local set = {}
+        for w in e.k:lower():gmatch("%w+") do set[w] = true end
+        index[#index + 1] = { set = set, e = e }
+    end
+    return index
+end
+
+local function Answer(q)
+    local low = (q or ""):lower()
+    if low:find("what now") or low:find("what should i do") or low:find("what do i do") then return NextStep() end
+    local words = {}
+    for w in low:gmatch("[%w']+") do
+        w = (ns.UGGO_SYNONYMS or {})[w] or w
+        if not STOP[w] and #w > 1 then words[#words + 1] = w end
+    end
+    if #words == 0 then return "Ask me in a few words - like \"how do I repair\" or \"what are combo points\"." end
+    local best, bestScore = nil, 0
+    for _, it in ipairs(Index()) do
+        local score = 0
+        for _, w in ipairs(words) do
+            if it.set[w] then score = score + 1
+            elseif #w >= 4 then
+                for k in pairs(it.set) do
+                    if #k >= 4 and (k:sub(1, #w) == w or w:sub(1, #k) == k) then score = score + 0.6 break end
+                end
+            end
+        end
+        if score > bestScore then best, bestScore = it.e, score end
+    end
+    if best and bestScore >= 1 then return best.a, best.act and { best.act } or nil end
+    return "Hmm, I don't know that one yet. Try asking another way, or look in /ugly - there's a search box at the top.", { "config" }
+end
+ns.UggoAnswer = Answer
+
+U.ask:SetScript("OnEditFocusGained", function(self) self.hint:Hide() end)
+U.ask:SetScript("OnEditFocusLost", function(self) self.hint:SetShown(self:GetText() == "") end)
+U.ask:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+U.ask:SetScript("OnEnterPressed", function(self)
+    local q = self:GetText()
+    self:SetText("")
+    self:ClearFocus()
+    if q and q:match("%S") then
+        local msg, acts = Answer(q)
+        Say(msg, acts, { open = true })
+    end
+end)
+U.now:SetScript("OnClick", WhatNow)
+
+U.face:SetScript("OnClick", function(_, btn) if btn == "RightButton" then Minimize() else WhatNow() end end)
+U.face:SetScript("OnDragStart", function() U:StartMoving() end)
+U.face:SetScript("OnDragStop", function()
+    U:StopMovingOrSizing()
+    local p, _, rp, x, y = U:GetPoint()
+    db.uggo.point = { p, rp, x, y }
+end)
+U.face:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Uggo")
+    GameTooltip:AddLine("Click: what should I do now?", 1, 1, 1)
+    GameTooltip:AddLine("Right-click: shrink me.  Drag: move me.", 0.7, 0.7, 0.75)
+    GameTooltip:Show()
+end)
+U.face:SetScript("OnLeave", function() GameTooltip:Hide() end)
+U.mini:SetScript("OnClick", Minimize)
+U.close:SetScript("OnClick", function()
+    db.uggo.hidden = true
+    U:Hide()
+    H:Hide()
+    ns.P("Uggo is hiding. Type /uggo to bring him back.")
+end)
+
+H:SetScript("OnClick", function(_, btn)
+    if btn == "RightButton" then return end
+    Open()
+    if pending then
+        local p = pending
+        pending = nil
+        Speak(p[1], p[2])
+    elseif cur.full == "" then
+        WhatNow()
+    end
+end)
+H:SetScript("OnDragStart", function(self) self:StartMoving() end)
+H:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local p, _, rp, x, y = self:GetPoint()
+    db.uggo.point = { p, rp, x, y }
+    U:ClearAllPoints()
+    U:SetPoint(p, UIParent, rp, x, y)
+end)
+H:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Uggo")
+    GameTooltip:AddLine(self.badge:IsShown() and "He has something to tell you - click!" or "Click to open.", 1, 1, 1)
+    GameTooltip:Show()
+end)
+H:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+---------------------------------------------------------------------------
+-- First-time tips and nudges
+---------------------------------------------------------------------------
+local FIRST = {
+    MERCHANT_SHOW = "A vendor! Buy food and drink here, and sell junk. I sell your gray items automatically.",
+    MAIL_SHOW = "A mailbox. Gold from the auction house and things friends send you show up here.",
+    TAXIMAP_OPENED = "A flight master! Every one you talk to is a new place you can fly to from any other.",
+    BANKFRAME_OPENED = "The bank: extra room for things you want to keep but don't need to carry around.",
+    TRAINER_SHOW = "A trainer! Learn your new spells here - then I can put them on your bars.",
+    AUCTION_HOUSE_SHOW = "The auction house! Buy from and sell to other players. Treasurer shows what your stuff is worth.",
+    GROUP_JOINED = "You're in a group! Party chat is /p. Stick close to each other and let the tank go first.",
+}
+local FIRST_ACTS = { TRAINER_SHOW = { "fill" } }
+
+local function First(id, msg, acts)
+    if not db.uggo.firstTips or db.uggo.chat == "quiet" or db.uggo.seen[id] then return end
+    db.uggo.seen[id] = true
+    Say(msg, acts)
+end
+
+local function LevelTips(lvl)
+    local due = lvl % 2 == 0
+    local parts = { ("Ding! Level %d!"):format(lvl) }
+    local acts = {}
+    if TalentPoints() > 0 then parts[#parts + 1] = "You got a talent point to spend." acts[#acts + 1] = "talents" end
+    if due then parts[#parts + 1] = "Your trainer probably has new spells for you." end
+    if CLASS == "ROGUE" then
+        if lvl == 10 then parts[#parts + 1] = "Rogue tip: talents start now - and Sprint is a lifesaver."
+        elseif lvl == 16 then parts[#parts + 1] = "Rogue tip: around now you can usually learn Lockpicking."
+        elseif lvl == 20 then parts[#parts + 1] = "Rogue tip: poisons usually come around level 20 through a class quest - check Goals." acts[#acts + 1] = "goals" end
+    end
+    Say(table.concat(parts, " "), acts)
+end
+
+local doneSeen = {}
+local function CheckQuestsDone()
+    for _, q in ipairs(QuestsReady()) do
+        if not doneSeen[q.id] then
+            doneSeen[q.id] = true
+            if db.uggo.chat ~= "quiet" then
+                Say(("\"%s\" is done! Want the arrow to point at where you hand it in?"):format(q.title), { "turnin" },
+                    { key = "quest" .. q.id })
+            end
+        end
+    end
+end
+
+local ev = CreateFrame("Frame")
+local EVENTS = { "PLAYER_LOGIN", "PLAYER_DEAD", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "UPDATE_INVENTORY_DURABILITY",
+                 "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "QUEST_LOG_UPDATE", "PLAYER_UPDATE_RESTING",
+                 "PLAYER_ENTERING_WORLD" }
+for k in pairs(FIRST) do EVENTS[#EVENTS + 1] = k end
+for _, e in ipairs(EVENTS) do pcall(ev.RegisterEvent, ev, e) end
+
+local questPrimed = false
+ev:SetScript("OnEvent", function(_, e, a1)
+    if not (db and db.uggo.enabled) then return end
+    local U2 = db.uggo
+    if FIRST[e] then
+        if e == "TRAINER_SHOW" then U2.trainedAt = UnitLevel("player") or 0 end
+        First(e, FIRST[e], FIRST_ACTS[e])
+        return
+    end
+    if e == "PLAYER_DEAD" then
+        Say("Oof, you died! Click Release Spirit, run your ghost back to your body (follow the arrow on the minimap) and click Resurrect. "
+            .. "The Spirit Healer can revive you right there, but it costs more.", nil, { urgent = true, key = "dead", every = 30 })
+    elseif e == "PLAYER_LEVEL_UP" then
+        local lvl = tonumber(a1)
+        if lvl and U2.chat ~= "quiet" then C_Timer.After(4, function() LevelTips(lvl) end) end
+    elseif e == "BAG_UPDATE_DELAYED" then
+        if U2.chat == "quiet" then return end
+        local free, total = FreeBagSlots()
+        if total > 0 and free <= 1 then
+            Say("Your bags are full! Sell gray junk at any vendor - I'll do it for you when you open one.", { "bags" },
+                { key = "bags", every = 600 })
+        end
+    elseif e == "UPDATE_INVENTORY_DURABILITY" then
+        if U2.chat == "quiet" then return end
+        local d = LowestDurability()
+        if d and d < 0.25 then
+            Say("Your gear is breaking! Repair at a vendor with an anvil icon.", nil, { key = "repair", every = 900 })
+        end
+    elseif e == "PLAYER_REGEN_DISABLED" then
+        if CLASS == "ROGUE" then First("rogueFight", "Rogue tip: builders like Sinister Strike add combo points, then a finisher like Eviscerate spends them. More points, bigger hit!") end
+    elseif e == "PLAYER_REGEN_ENABLED" then
+        if pending then
+            local p = pending
+            pending = nil
+            C_Timer.After(1, function() Say(p[1], p[2]) end)
+            return
+        end
+        if U2.chat == "quiet" then return end
+        local hp = (UnitHealth("player") or 1) / math.max(1, UnitHealthMax("player") or 1)
+        if hp < 0.4 and not UnitIsDeadOrGhost("player") then
+            local n = (U2.seen.lowHp or 0)
+            if U2.chat == "chatty" or n < 3 then
+                U2.seen.lowHp = n + 1
+                Say("You're low on health - sit and eat some food before the next fight.", nil, { key = "eat", every = 300 })
+            end
+        end
+    elseif e == "QUEST_LOG_UPDATE" then
+        if not questPrimed then
+            for _, q in ipairs(QuestsReady()) do doneSeen[q.id] = true end   -- don't nag about what was done before login
+            questPrimed = true
+            return
+        end
+        C_Timer.After(0.5, CheckQuestsDone)
+    elseif e == "PLAYER_UPDATE_RESTING" then
+        if IsResting and IsResting() then
+            First("rest", "You're in a rest area (an inn or city). Log out here and you build rested XP - double XP from kills for a while.")
+        end
+    elseif e == "PLAYER_ENTERING_WORLD" then
+        local inInst, kind = IsInInstance()
+        if inInst and (kind == "party" or kind == "raid") then
+            First("dungeon", "You're in a dungeon! Stay with your group, let the tank pull, and don't run ahead.")
+        end
+    end
+end)
+
+-- chatty: now and then, out of combat, offer the next step
+C_Timer.NewTicker(240, function()
+    if not (db and db.uggo.enabled) or db.uggo.chat ~= "chatty" or db.uggo.hidden or InCombatLockdown() then return end
+    if U:IsShown() and cur.shown < #cur.full then return end
+    local msg, acts = NextStep()
+    Say(msg, acts, { key = "chatty", every = 230 })
+end)
+
+---------------------------------------------------------------------------
+-- Show / hide, settings
+---------------------------------------------------------------------------
+function ns.UggoShow()
+    if not db then return end
+    db.uggo.hidden = false
+    Open()
+    if cur.full == "" then WhatNow() end
+end
+
+function ns.UggoResetTips()
+    wipe(db.uggo.seen)
+    ns.P("Uggo will show his first-time tips again.")
+end
+
+function M.apply()
+    db = ns.GetDB()
+    local G = db.uggo
+    local p = G.point
+    U:ClearAllPoints()
+    U:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    H:ClearAllPoints()
+    H:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    if not G.enabled or G.hidden then U:Hide() H:Hide() return end
+    Paint()
+    Layout()
+    if G.minimized then U:Hide() H:Show() else H:Hide() U:Show() end
+    if not G.seen.intro then
+        G.seen.intro = true
+        C_Timer.After(6, function()
+            Say("Hi, I'm Uggo! When you're not sure what to do, click me or What now? - or type a question below, like \"how do I repair\".",
+                nil, { open = true })
+        end)
+    end
+end
+
+function M.resetPositions()
+    ns.GetDB().uggo.point = CopyTable(M.defaults.point)
+end
+
+SLASH_UGLYUIUGGO1 = "/uggo"
+SlashCmdList.UGLYUIUGGO = function(msg)
+    if not db then return end
+    msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if msg == "reset" then ns.UggoResetTips() return end
+    ns.UggoShow()
+    if msg ~= "" then
+        local a, acts = Answer(msg)
+        Say(a, acts, { open = true })
+    end
+end

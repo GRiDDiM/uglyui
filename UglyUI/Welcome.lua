@@ -281,7 +281,7 @@ Page("Tour: staying alive & everything else", function(p)
         .. "|cffffd200Whisper windows|r keep each private conversation in its own little window, and the main chat gets "
         .. "bigger text and short channel names.\n"
         .. "For fun: |cffffd200fanfare|r for crits, combos and level-ups, and |cffffd200games|r for raid breaks (/ugames).\n"
-        .. "Everything lives in |cffffd200/ugly|r - one tab per feature, with a search box. Next: let's set up your bars!",
+        .. "Stuck? Ask |cffffd200Uggo|r, the little robot helper. Everything else lives in |cffffd200/ugly|r. Now let's set up your bars!",
         "GameFontHighlightSmall")
 end, "tour")
 
@@ -488,7 +488,9 @@ Page("You're all set!", function(p)
         .. "|cffffd200Profiles tab|r saves your whole setup - and can give each character its own.\n"
         .. "|cffffd200Modules tab|r turns features on and off - off means they don't load at all.\n"
         .. "|cffffd200Fanfare tab|r tunes combos, high scores, victory screens and the announcer.", "GameFontHighlightSmall")
-    Text(p, -110, "Have fun out there. Stay ugly.", "GameFontNormal")
+    Text(p, -110, "Stuck or not sure what to do? Click |cffffd200Uggo|r, the little robot - or type |cffffd200/uggo|r and a question.",
+        "GameFontHighlightSmall")
+    Text(p, -136, "Have fun out there. Stay ugly.", "GameFontNormal")
 end)
 
 ---------------------------------------------------------------------------

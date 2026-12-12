@@ -819,6 +819,30 @@ PAGES[#PAGES + 1] = { "Sidebars", function(p)
     end }
 end }
 
+PAGES[#PAGES + 1] = { "Uggo", function(p)
+    local function NoteL(...) local t = Note(...) t:SetPoint("RIGHT", p, "LEFT", R - 14, 0) return t end
+    Heading(p, L, -6, "Uggo, your helper bot")
+    Note(p, L, -24, "A little robot that tells you the one thing to do next, answers questions in plain words, and gives a "
+        .. "one-line tip the first time you meet something new. He keeps quiet in combat. |cffffd200/uggo|r shows him, "
+        .. "|cffffd200/uggo how do I repair|r asks him something.")
+    Choice(p, L, -90, 206, "How chatty", "uggo.chat", { "quiet", "normal", "chatty" },
+        "Quiet: only when you click him or ask. Normal: first-time tips and important nudges (bags full, gear breaking, quest done, "
+        .. "level up). Chatty: also offers your next step every few minutes.")
+    Checkbox(p, L, -120, "First-time tips", "uggo.firstTips", "One line the first time you meet a vendor, mailbox, flight master, trainer, dungeon and so on.")
+    Checkbox(p, L, -144, "Little sounds", "uggo.sounds", "A soft click when he says something.")
+    PushButton(p, L, -178, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
+        "Show Uggo", "Brings him back if you closed him.")
+    PushButton(p, L, -206, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
+        "Tips again", "Forgets which first-time tips you've seen, so he shows them again.")
+    Heading(p, R, -90, "Using him")
+    Note(p, R, -108, "Click his face (or What now?) for the next thing to do: hand in a quest, spend a talent point, "
+        .. "sell junk, the best zone for XP...\n\nType a question in the box and press Enter: \"how do I repair\", "
+        .. "\"what are combo points\", \"where do I turn in\".\n\nRight-click his face or the _ to shrink him to a head - "
+        .. "it bounces when he has something to say. Drag his face to move him. x hides him (/uggo brings him back).")
+    NoteL(p, L, -244, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
+        .. "and says so when he doesn't know.")
+end }
+
 PAGES[#PAGES + 1] = { "Games", function(p)
     Heading(p, L, -6, "Games")
     Note(p, L, -24, "Little games for raid breaks and long flights. They pause by themselves the moment combat starts, "
@@ -2427,7 +2451,7 @@ local PAGE_GROUPS = {
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
     { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
     { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice", "Games" } },
-    { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
+    { name = "Help",           pages = { "Uggo", "Debug", "Help / FAQ", "About" } },
 }
 local PAGE_ORDER, PAGE_GROUP = {}, {}
 for gi, g in ipairs(PAGE_GROUPS) do
@@ -2438,7 +2462,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo",
 }
 do
     local rank = {}
@@ -2622,6 +2646,7 @@ local TAB_ICONS = {
     ["Standard Bars"] = "Interface\\Icons\\INV_Misc_Bag_08",
     ["Sidebars"]    = "Interface\\Icons\\INV_Misc_Book_11",
     ["Games"]       = "Interface\\Icons\\Spell_Fire_Volcano",
+    ["Uggo"]        = "Interface\\Icons\\INV_Gizmo_02",
     ["Rotation"]    = "Interface\\Icons\\INV_Misc_Book_07",
     ["Controller"]  = "Interface\\Icons\\INV_Gizmo_01",
     ["Mouse"]       = "Interface\\Icons\\Spell_Nature_Lightning",

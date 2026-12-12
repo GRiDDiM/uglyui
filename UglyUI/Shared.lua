@@ -70,6 +70,8 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\Spell_Fire_Volcano", desc = "Little games for raid breaks: Blackrock Lava Run and Teldrassil Treetops, starring your own character. /ugames" },
     { key = "panic",    addon = "UglyUI_Panic",         name = "PANIC bar", cat = "bars", data = "panic", default = true,
       icon = "Interface\\Icons\\INV_Misc_Bomb_04", desc = "A PANIC button in the corner that pops out a bar of emergency stuff: hearthstone, healthstone, potions..." },
+    { key = "uggo",     addon = "UglyUI_Uggo",          name = "Uggo (helper bot)", cat = "bars", data = "uggo", default = true,
+      icon = "Interface\\Icons\\INV_Gizmo_02", desc = "A little helper robot: click What now? for the one thing to do next, type a question in plain words, and get a one-line tip the first time you meet something new. /uggo" },
 }
 -- categories for the Modules tab, in order
 ns.MODULE_CATS = {
