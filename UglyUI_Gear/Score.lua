@@ -20,6 +20,11 @@ local M = {
     defaults = {
         scoreTip     = true,   -- GS / UglyScore on player tooltips
         scoreInspect = true,   -- the gear check next to the inspect window
+        announce     = true,   -- "Announce" in your own gear check: your readiness for a dungeon, in chat
+        announceSpec = true,   -- ...with your spec on the end
+        ding         = true,   -- "Ding!" in guild chat when you level up
+        dingTo       = "guild", -- "guild", "party" or "both"
+        dingReady    = true,   -- ...with the dungeons you're ready for at the new level
         seen         = {},     -- [guid] = { n = name, c = CLASS, l = level, gs, ug, sp = spec, h = how, t = time }
     },
 }
@@ -417,6 +422,194 @@ local function Text(parent, size, justify)
     return fs
 end
 
+---------------------------------------------------------------------------
+-- Ready announce: "[UglyUI] The Stockade (22-30): lvl 21 (1 under), GS 214/180 ready, ..." to party,
+-- raid, guild or say. Click a dungeon row in your own gear check, or the Announce button.
+-- Messages go out straight from a click or a typed command (the game needs that for say).
+---------------------------------------------------------------------------
+local ANN_ALIASES = {
+    stocks = "The Stockade", stockade = "The Stockade", stockades = "The Stockade", sfk = "Shadowfang Keep",
+    bfd = "Blackfathom Deeps", wc = "Wailing Caverns", rfc = "Ragefire Chasm", vc = "The Deadmines",
+    dm = "The Deadmines", deadmines = "The Deadmines", gnomer = "Gnomeregan", gnome = "Gnomeregan",
+    rfk = "Razorfen Kraul", rfd = "Razorfen Downs", ulda = "Uldaman", uld = "Uldaman", zf = "Zul'Farrak",
+    mara = "Maraudon", st = "Sunken Temple", brd = "Blackrock Depths", lbrs = "Lower Blackrock Spire",
+    ubrs = "Upper Blackrock Spire", scholo = "Scholomance", strat = "Stratholme", gy = "SM: Graveyard",
+    lib = "SM: Library", arm = "SM: Armory", armory = "SM: Armory", cath = "SM: Cathedral", ony = "Onyxia's Lair",
+}
+
+local function FindInstance(q)
+    q = (q or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    if q == "" then return end
+    local alias = ANN_ALIASES[q]
+    for _, d in ipairs(INSTANCES) do
+        if (alias and d[1] == alias) or d[1]:lower() == q then return d end
+    end
+    for _, d in ipairs(INSTANCES) do if d[1]:lower():find(q, 1, true) then return d end end
+end
+
+local function ReadyLine(d, res)
+    local gsN, ugN = Needs(d)
+    local l = res.l or UnitLevel("player") or 1
+    local lo, hi = d[2], d[3]
+    local lvlState, lvlText
+    if l < lo - 2 then lvlState, lvlText = 0, (lo - l) .. " levels under"
+    elseif l < lo then lvlState, lvlText = 1, (lo - l) .. " under"
+    elseif l > hi then lvlState, lvlText = 2, "over level"
+    else lvlState, lvlText = 2, "in range" end
+    local function G(have, need)
+        have = have or 0
+        if not need or need <= 0 or have >= need then return 2, "ready" end
+        local r = have / need
+        return (r >= 0.85) and 1 or 0, floor(r * 100) .. "%"
+    end
+    local gsState, gsText = G(res.gs, gsN)
+    -- the verdict goes by level and GS (the number other players know); UglyScore is shown for info
+    local worst = math.min(lvlState, gsState)
+    local verdict = worst == 2 and "READY" or (worst == 1 and "ALMOST READY" or "NOT READY")
+    local range = d[4] and ("level " .. lo .. " raid") or (lo .. "-" .. hi)
+    local spec = (db.gear.announceSpec and res.sp) and (" (" .. res.sp .. ")") or ""
+    return ("[UglyUI] %s (%s): lvl %d (%s), GS %d/%d %s, UglyScore %d - %s%s"):format(
+        d[1], range, l, lvlText, res.gs or 0, gsN, gsText, res.ug or 0, verdict, spec), worst
+end
+
+local ANN_CHANNELS = {
+    { "PARTY", "Party", function() return IsInGroup() end },
+    { "RAID", "Raid", function() return IsInRaid() end },
+    { "INSTANCE_CHAT", "Instance", function() return LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) end },
+    { "GUILD", "Guild", function() return IsInGuild() end },
+    { "SAY", "Say", function() return true end },
+}
+
+local function Announce(d, chatType)
+    if not d then return end
+    local res = SelfScores()
+    local msg = ReadyLine(d, res)
+    SendChatMessage(msg, chatType)
+end
+
+local AP
+local function AnnPanel()
+    if AP then return AP end
+    AP = CreateFrame("Frame", "UglyUIReadyAnnounce", UIParent)
+    AP:SetSize(300, 150)
+    AP:SetFrameStrata("DIALOG")
+    AP:SetClampedToScreen(true)
+    AP:EnableMouse(true)
+    AP:SetMovable(true)
+    AP:RegisterForDrag("LeftButton")
+    AP:SetScript("OnDragStart", AP.StartMoving)
+    AP:SetScript("OnDragStop", AP.StopMovingOrSizing)
+    AP:Hide()
+    tinsert(UISpecialFrames, "UglyUIReadyAnnounce")
+    AP.edge = AP:CreateTexture(nil, "BACKGROUND", nil, -2) AP.edge:SetAllPoints()
+    AP.bg = AP:CreateTexture(nil, "BACKGROUND", nil, -1)
+    AP.bg:SetPoint("TOPLEFT", 2, -2) AP.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+    AP.bg:SetColorTexture(0.025, 0.025, 0.04, 0.97)
+    AP.title = Text(AP, 12)
+    AP.title:SetPoint("TOPLEFT", 10, -8)
+    AP.title:SetText("ANNOUNCE MY READINESS")
+    AP.close = CreateFrame("Button", nil, AP, "UIPanelCloseButton")
+    AP.close:SetPoint("TOPRIGHT", 2, 2)
+    -- < The Stockade >
+    AP.prev = CreateFrame("Button", nil, AP, "UIPanelButtonTemplate")
+    AP.prev:SetSize(24, 20) AP.prev:SetPoint("TOPLEFT", 10, -28) AP.prev:SetText("<")
+    AP.next = CreateFrame("Button", nil, AP, "UIPanelButtonTemplate")
+    AP.next:SetSize(24, 20) AP.next:SetPoint("TOPRIGHT", -10, -28) AP.next:SetText(">")
+    AP.name = AP:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    AP.name:SetPoint("LEFT", AP.prev, "RIGHT", 4, 0) AP.name:SetPoint("RIGHT", AP.next, "LEFT", -4, 0)
+    AP.preview = AP:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    AP.preview:SetPoint("TOPLEFT", 10, -56) AP.preview:SetPoint("RIGHT", -10, 0)
+    AP.preview:SetJustifyH("LEFT") AP.preview:SetJustifyV("TOP") AP.preview:SetWordWrap(true)
+    local function Step(dir)
+        local i = AP.i + dir
+        if i < 1 then i = #INSTANCES elseif i > #INSTANCES then i = 1 end
+        AP.i = i
+        AP:Refresh()
+    end
+    AP.prev:SetScript("OnClick", function() Step(-1) end)
+    AP.next:SetScript("OnClick", function() Step(1) end)
+    AP.btns = {}
+    local w = (300 - 20 - 4 * 4) / #ANN_CHANNELS
+    for k, c in ipairs(ANN_CHANNELS) do
+        local b = CreateFrame("Button", nil, AP, "UIPanelButtonTemplate")
+        b:SetSize(w, 22)
+        b:SetPoint("BOTTOMLEFT", 10 + (k - 1) * (w + 4), 10)
+        b:SetText(c[2])
+        b.c = c
+        b:SetScript("OnClick", function(self)
+            Announce(INSTANCES[AP.i], self.c[1])
+        end)
+        AP.btns[k] = b
+    end
+    function AP:Refresh()
+        local r, g, b = ns.BorderRGB()
+        self.edge:SetColorTexture(r, g, b, 0.95)
+        self.title:SetTextColor(math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, b * 0.6 + 0.4))
+        local d = INSTANCES[self.i]
+        local msg, worst = ReadyLine(d, SelfScores())
+        local col = worst == 2 and "|cff33ff33" or (worst == 1 and "|cffffd200" or "|cffff4444")
+        self.name:SetText(col .. d[1] .. "|r")
+        self.preview:SetText(msg)
+        for _, bt in ipairs(self.btns) do bt:SetEnabled(bt.c[3]() and true or false) end
+        self:SetHeight(56 + self.preview:GetStringHeight() + 44)
+    end
+    return AP
+end
+
+---------------------------------------------------------------------------
+-- Ding! "[UglyUI] Ding! Level 22! GS 214, UglyScore 145. Ready for: Stockade, Shadowfang Keep; almost: Blackfathom Deeps"
+---------------------------------------------------------------------------
+local function DingLine(level)
+    local res = Evaluate("player")
+    res.l = level
+    local msg = ("[UglyUI] Ding! Level %d! GS %d, UglyScore %d"):format(level, res.gs or 0, res.ug or 0)
+    if db.gear.dingReady then
+        local ready, almost = {}, {}
+        for _, d in ipairs(Around(level)) do
+            local _, worst = ReadyLine(d, res)
+            if d[3] < level then worst = -1 end   -- outleveled: not worth announcing
+            local name = d[1]:gsub("^The ", "")
+            if worst == 2 then ready[#ready + 1] = name elseif worst == 1 then almost[#almost + 1] = name end
+        end
+        if #ready > 0 then msg = msg .. ". Ready for: " .. table.concat(ready, ", ") end
+        if #almost > 0 then msg = msg .. (#ready > 0 and "; almost: " or ". Almost ready for: ") .. table.concat(almost, ", ") end
+    end
+    if #msg > 250 then msg = msg:sub(1, 247) .. "..." end
+    return msg
+end
+
+local function Ding(level)
+    if not (db and db.gear.enabled and db.gear.ding) then return end
+    local msg = DingLine(level)
+    local to, sent = db.gear.dingTo or "guild", false
+    if (to == "guild" or to == "both") and IsInGuild() then SendChatMessage(msg, "GUILD") sent = true end
+    if (to == "party" or to == "both") and IsInGroup() then
+        SendChatMessage(msg, (LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE)) and "INSTANCE_CHAT"
+            or (IsInRaid() and "RAID" or "PARTY"))
+        sent = true
+    end
+    if not sent then ns.P((msg:gsub("^%[UglyUI%] ", ""))) end   -- nobody to tell: just for you
+end
+ns.GearDingLine = DingLine
+
+-- open the announce box on an instance (or the first one around your level)
+local function OpenAnnounce(d, anchor)
+    if not (db and db.gear.announce) then return end
+    AnnPanel()
+    local idx
+    if d then for i, x in ipairs(INSTANCES) do if x == d then idx = i end end end
+    if not idx then
+        local first = Around(UnitLevel("player") or 1)[1]
+        for i, x in ipairs(INSTANCES) do if x == first then idx = i end end
+    end
+    AP.i = idx or 1
+    AP:ClearAllPoints()
+    if anchor then AP:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 6, 0) else AP:SetPoint("CENTER", 0, 100) end
+    AP:Refresh()
+    AP:Show()
+end
+ns.GearAnnounce = OpenAnnounce
+
 local function Panel()
     if F then return F end
     F = CreateFrame("Frame", "UglyUIGearCheck", UIParent)
@@ -449,6 +642,21 @@ local function Panel()
     F.close.bg = F.close:CreateTexture(nil, "BACKGROUND") F.close.bg:SetAllPoints()
     F.close.t = Text(F.close, 11, "CENTER") F.close.t:SetPoint("CENTER") F.close.t:SetText("X")
     F.close:SetScript("OnClick", function() F:Hide() end)
+    F.ann = CreateFrame("Button", nil, F)
+    F.ann:SetSize(64, 18)
+    F.ann:SetPoint("RIGHT", F.close, "LEFT", -4, 0)
+    F.ann.bg = F.ann:CreateTexture(nil, "BACKGROUND") F.ann.bg:SetAllPoints()
+    F.ann.t = Text(F.ann, 10, "CENTER") F.ann.t:SetPoint("CENTER") F.ann.t:SetText("Announce")
+    F.ann:SetScript("OnClick", function(self) OpenAnnounce(nil, F) end)
+    F.ann:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Announce my readiness", 1, 0.82, 0)
+        GameTooltip:AddLine("Post your level, GS and UglyScore against what a dungeon asks for, in party, raid, guild or say. "
+            .. "Or click a dungeon row.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    F.ann:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    F.ann:Hide()
     -- who, and how they play
     F.who = Text(F, 12)
     F.who:SetPoint("TOPLEFT", 10, -34) F.who:SetPoint("RIGHT", -10, 0)
@@ -519,9 +727,15 @@ local function Row(i)
         GameTooltip:AddDoubleLine("GS", ("%s%d|r of %d"):format(Mark(res.gs, gsN), res.gs or 0, gsN), 0.8, 0.8, 0.8, 1, 1, 1)
         GameTooltip:AddDoubleLine("UglyScore", ("%s%d|r of %d"):format(Mark(res.ug, ugN), res.ug or 0, ugN), 0.8, 0.8, 0.8, 1, 1, 1)
         GameTooltip:AddLine("Green = ready, yellow = within 15%, red = undergeared.", 0.6, 0.6, 0.6, true)
+        if F.guid == UnitGUID("player") and db.gear.announce then
+            GameTooltip:AddLine("Click: announce your readiness for it in chat", 0.6, 0.8, 1)
+        end
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function(self) self.hl:Hide() GameTooltip:Hide() end)
+    r:SetScript("OnMouseUp", function(self)
+        if F.guid == UnitGUID("player") and self.d then OpenAnnounce(self.d, F) end
+    end)
     rows[i] = r
     return r
 end
@@ -601,7 +815,7 @@ Fill = function(res)
         F.who:SetText(F.whoName or "")
         F.spec:SetText(F.waitText or "Reading their gear...")
         F.gs:SetText("|cff888888-|r") F.ug:SetText("|cff888888-|r")
-        F.empty:SetText("") F.hint:Hide() F:SetHeight(170)
+        F.empty:SetText("") F.hint:Hide() F.ann:Hide() F:SetHeight(170)
         return
     end
     local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[res.c or ""]
@@ -630,6 +844,9 @@ Fill = function(res)
         row:SetPoint("RIGHT", F, "RIGHT", -10, 0)
         row:Show()
     end
+    F.ann:SetShown(F.guid == UnitGUID("player") and db.gear.announce and true or false)
+    F.ann.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1)
+    if AP and AP:IsShown() and F.guid == UnitGUID("player") then AP:Refresh() end
     local hint = F.guid == UnitGUID("player") and res.h ~= "set"
     F.hint:SetShown(hint)
     F:SetHeight(130 + math.max(1, #list) * ROW_H + 30 + (hint and 32 or 0))
@@ -750,6 +967,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
         NoteSet((...))   -- arg1 = worked?, then the set's ID
         selfRes = nil
         if F and F:IsShown() and F.guid == UnitGUID("player") then ns.Guard("Gear check", Measure, "player", F.guid, 0) end
+    elseif event == "PLAYER_LEVEL_UP" then
+        local level = tonumber(arg1)
+        -- a moment later, so the new level has settled and the level-up fanfare has had its turn
+        if level then C_Timer.After(2, function() ns.Guard("Gear check", Ding, level) end) end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         selfRes = nil
         if F and F:IsShown() and F.guid == UnitGUID("player") then ns.Guard("Gear check", Measure, "player", F.guid, 0) end
@@ -760,7 +981,7 @@ function M.init()
     db = ns.GetDB()
     db.gear.seen = type(db.gear.seen) == "table" and db.gear.seen or {}
     Prune()
-    for _, e in ipairs({ "INSPECT_READY", "ADDON_LOADED", "PLAYER_EQUIPMENT_CHANGED", "EQUIPMENT_SWAP_FINISHED" }) do pcall(ev.RegisterEvent, ev, e) end
+    for _, e in ipairs({ "INSPECT_READY", "ADDON_LOADED", "PLAYER_EQUIPMENT_CHANGED", "EQUIPMENT_SWAP_FINISHED", "PLAYER_LEVEL_UP" }) do pcall(ev.RegisterEvent, ev, e) end
     HookTooltips()
     HookInspect()
     if C_EquipmentSet and C_EquipmentSet.UseEquipmentSet then
@@ -769,7 +990,24 @@ function M.init()
     ns.Guard("Gear check", CharButton)
     -- /ucheck = the gear check for your target (or yourself)
     SLASH_UGLYUICHECK1 = "/ucheck"
-    SlashCmdList.UGLYUICHECK = function()
+    SlashCmdList.UGLYUICHECK = function(msg)
+        -- /ucheck party stockade, /ucheck guild sfk, /ucheck say bfd, /ucheck announce
+        local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+        cmd = (cmd or ""):lower()
+        local TYPES = { party = "PARTY", p = "PARTY", raid = "RAID", guild = "GUILD", g = "GUILD", say = "SAY", s = "SAY",
+                        instance = "INSTANCE_CHAT", i = "INSTANCE_CHAT" }
+        if TYPES[cmd] then
+            local d = FindInstance(rest)
+            if not d then ns.P("which dungeon? e.g. /ucheck " .. cmd .. " stockade") return end
+            Announce(d, TYPES[cmd])
+            return
+        elseif cmd == "ding" then
+            ns.P("your Ding! would say: " .. DingLine(UnitLevel("player") or 1))
+            return
+        elseif cmd == "announce" then
+            OpenAnnounce(FindInstance(rest), nil)
+            return
+        end
         local unit = (UnitExists("target") and UnitIsPlayer("target")) and "target" or "player"
         ns.Guard("Gear check", ShowFor, unit)
     end

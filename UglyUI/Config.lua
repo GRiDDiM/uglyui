@@ -36,6 +36,7 @@ local function TargetLabel(t)
     if t.kind == "touch" then return "touch " .. (t.name or t.index) end
     if t.kind == "setnext" then return "Next set" end
     if t.kind == "panic" then return "PANIC button" end
+    if t.kind == "wow" then return t.name or t.bind end
     return "Previous set"
 end
 
@@ -50,6 +51,9 @@ local function CurrentBinding(t)
     elseif t.kind == "touch" then
         local k = db.touch.keys[t.index]
         return "Bound to: " .. ((k and k ~= "") and k or "-")
+    elseif t.kind == "wow" then
+        local keys = { GetBindingKey(t.bind) }
+        return "Bound to: " .. (#keys > 0 and table.concat(keys, ", ") or "-")
     end
     return ""
 end
@@ -81,6 +85,14 @@ local function ShowBindTooltip(owner)
     GameTooltip:Show()
 end
 
+-- standard bars and sidebars: a real WoW keybind (Options > Keybindings shows it too)
+local function SaveWowBindings()
+    if SaveBindings then pcall(SaveBindings, (GetCurrentBindingSet and GetCurrentBindingSet()) or 2) end
+end
+local function ClearWowBinding(cmd)
+    for _, k in ipairs({ GetBindingKey(cmd) }) do SetBinding(k) end
+end
+
 local function Assign(key, fromGamepad)
     if not target or not key or key == "" then return end
     local db = ns.GetDB()
@@ -96,6 +108,13 @@ local function Assign(key, fromGamepad)
                 P("modifiers are your LT/RT layers, so " .. key .. " was bound on its own.")
             end
         end
+    elseif t.kind == "wow" then
+        local full = ns.Combo(CurrentMods(), key)
+        Dedupe(full, "wow", nil)   -- UglyUI's own keys would win over it, so free the key there
+        ClearWowBinding(t.bind)    -- one key per button, like the rest of keybind mode
+        if not SetBinding(full, t.bind) then P("couldn't bind " .. full .. ".") return end
+        SaveWowBindings()
+        key = full
     elseif t.kind == "mouse" or t.kind == "touch" then
         local list = (t.kind == "mouse") and db.mouseKeys or db.touch.keys
         local full = ns.Combo(CurrentMods(), key)
@@ -124,7 +143,8 @@ local function Clear(t)
     local db = ns.GetDB()
     if t.kind == "pad" then db.keys[t.index] = ""; db.padKeys[t.index] = ""
     elseif t.kind == "mouse" then db.mouseKeys[t.index] = ""
-    elseif t.kind == "touch" then db.touch.keys[t.index] = "" end
+    elseif t.kind == "touch" then db.touch.keys[t.index] = ""
+    elseif t.kind == "wow" then ClearWowBinding(t.bind) SaveWowBindings() end
     P(TargetLabel(t) .. " unbound.")
     ns.SafeApply()
 end
@@ -159,7 +179,11 @@ local function MakeOverlay(b)
     o.tex:SetAllPoints()
     o.tex:SetColorTexture(0.2, 0.6, 1, 0.3)
     o.t = { kind = b.kind, index = b.index, name = b.info and b.info.name }
-    o.std = b.kind == "std" or b.kind == "panic"
+    -- standard bars and sidebars bind straight to their WoW action bar keybind
+    if b.kind == "std" and b.def and b.def.bind and b.index then
+        o.t.kind, o.t.bind = "wow", b.def.bind:format(b.index)
+    end
+    o.std = (b.kind == "std" and not o.t.bind) or b.kind == "panic"
     o.panic = b.kind == "panic"
     o:SetScript("OnEnter", function(self)
         if self.std then
@@ -1450,6 +1474,11 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
         "Repairs all your gear whenever you open a vendor that can repair, and says what it cost in chat.")
     Checkbox(p, L, -408, "Theme the auction house", "treasurer.skinAH",
         "Dark backdrop, borders in your color and clean tabs on the auction house window. Turning it off fully needs a /reload.")
+    Heading(p, R, -368, "Mailbox gold")
+    Checkbox(p, R, -388, "Gold-in-the-mail bar", "treasurer.mailGold",
+        "A bar over the mail window: all the gold waiting in your mail, how much came from auctions you sold, and how much you've taken.")
+    Checkbox(p, R, -412, "Say it in chat", "treasurer.mailGoldChat", "One line in chat when the mailbox loads: 'mailbox: 152g waiting - 12 auctions sold for 140g'.")
+    Checkbox(p, R, -436, "Take all gold button", "treasurer.mailTake", "A button on the bar that takes the gold out of every mail (C.O.D. mail is skipped, items stay put).")
     Note(p, R, -62, "How to use it:\n1. Open the auction house.\n2. Click |cffffd200Scan my bags|r (one search per item - a minute or less).\n"
         .. "3. Click |cffffd200Post next|r once per auction, or click any green AUCTION row.\n4. Vendor whatever's marked vendor.\n\n"
         .. "Prices are shared by all your characters and the crafting helper uses them for your materials. "
@@ -1509,8 +1538,19 @@ PAGES[#PAGES + 1] = { "Gear", function(p)
         "Adds a player's GS and UglyScore to their tooltip. Inspects them by itself out of combat.")
     Checkbox(p, L, -372, "Gear check next to the inspect window", "gear.scoreInspect",
         "When you inspect someone: the dungeons and raids around their level, with the GS needed on the left and the UglyScore needed on the right.")
-    NoteL(p, L, -402, "UglyScore is UglyUI's own: it works out the player's spec and scores how well their gear suits it. "
-        .. "/ucheck shows the gear check for your target, or yourself.")
+    Checkbox(p, L, -396, "Announce my readiness", "gear.announce",
+        "In your own gear check: click a dungeon (or Announce) to post '[UglyUI] The Stockade (22-30): lvl 21 (1 under), "
+        .. "GS 214/180 ready, UglyScore 145 - READY' in party, raid, guild or say. Ready / almost / not ready goes by your level and GS.")
+    Checkbox(p, L, -420, "Add my spec to it", "gear.announceSpec", "Puts the spec you're geared for at the end, e.g. (Enhancement).")
+    Checkbox(p, L, -444, "Ding! on level up", "gear.ding",
+        "When you level up: '[UglyUI] Ding! Level 22! GS 214, UglyScore 145. Ready for: Stockade, Shadowfang Keep; almost: Blackfathom Deeps'.")
+    Choice(p, L, -476, 206, "Ding! goes to", "gear.dingTo", { "guild", "party", "both" },
+        "Guild chat, your group (party / raid / instance), or both. If you're in neither it just shows in your own chat.")
+    Checkbox(p, L, -504, "Ding! lists dungeons I'm ready for", "gear.dingReady",
+        "Adds the dungeons around your new level you're geared for (and the ones you're close on). /ucheck ding shows a preview.")
+    NoteL(p, L, -536, "UglyScore is UglyUI's own: it works out the player's spec and scores how well their gear suits it. "
+        .. "/ucheck shows the gear check for your target, or yourself. |cffffd200/ucheck party stockade|r (or guild / say / raid) "
+        .. "announces straight away.")
 end }
 
 PAGES[#PAGES + 1] = { "Crafting", function(p)
@@ -2147,6 +2187,47 @@ PAGES[#PAGES + 1] = { "Quest callouts", function(p)
         .. "get the callouts in instance chat.")
 end }
 
+PAGES[#PAGES + 1] = { "Quest log", function(p)
+    Heading(p, L, -6, "Zone headers in the quest log")
+    Checkbox(p, L, -24, "Quest counts", "quests.logCounts", "How many quests you have in each zone, on the right of its header.")
+    Checkbox(p, L, -48, "Ready to turn in", "quests.logReady", "A green check and how many quests in that zone are done and ready to hand in.")
+    Checkbox(p, L, -72, "Zone tooltips", "quests.logTips", "Hover a zone header: quest levels, XP left, why it is (or isn't) the focus, breadcrumbs.")
+    Heading(p, L, -106, "Best XP zone")
+    Checkbox(p, L, -124, "Highlight the best zone", "quests.logFocus",
+        "A gold bar and a star on the zone worth the most XP for you right now: quest XP, how close each quest is to done, "
+        .. "quests ready to hand in, quest levels against yours, and whether you're already there.")
+    Checkbox(p, L, -148, "Skip dungeons and battlegrounds", "quests.logSkipGroup", "Instance and battleground quests never get picked as the focus.")
+    Stepper(p, L, -178, "Bonus for my zone (%)", "quests.logHere", 5, 0, 100, nil, "Extra weight for the zone you're standing in, since there's no travel. 0 = none.")
+    Checkbox(p, L, -204, "Mark it in the quest tracker", "quests.logTracker", "The star (and breadcrumb marks) on zone rows in UglyUI's quest tracker too.")
+    Heading(p, R, -6, "Breadcrumbs")
+    Checkbox(p, R, -24, "Mark breadcrumb quests", "quests.logBread",
+        "Quests that only send you to talk to someone somewhere else. The zone they send you to gets a blue \194\187, and 'new' if you've never been there.")
+    Checkbox(p, R, -48, "Marks on the continent map", "quests.logMap", "The star and breadcrumb marks under the zone level ranges on the continent map.")
+    Note(p, R, -84, "Blue \194\187 = a breadcrumb quest leads to this zone.\n|cff55ccffnew|r = you haven't explored any of it yet.\n"
+        .. "If the zone has no header in your log yet, the header holding the breadcrumb shows where it goes.\n\n"
+        .. "The focus only moves when another zone is clearly better.")
+    Heading(p, L, -240, "Looking for group")
+    Checkbox(p, L, -258, "LFG / LFM buttons on quests", "quests.lfgButtons",
+        "Two buttons on a quest's details in the quest log. LFG posts 'LFG [quest]'; LFM lets you tick tank / heals / how many DPS first. "
+        .. "The tracker's right-click menu has both too.")
+    Choice(p, L, -290, 206, "Post in", "quests.lfgChannel", { "auto", "general", "trade", "lfg" },
+        "Auto = Trade when you're in a capital city, General everywhere else. LFG = the LookingForGroup channel (if you've joined it).")
+    Checkbox(p, L, -320, "Add my level and class to LFG", "quests.lfgMe", "'LFG [quest] (24) - lvl 21 Shaman'.")
+    Note(p, L, -350, "Posts carry a clickable link to the quest. One post every 15 seconds at most, so a double-click won't spam the channel.")
+        :SetPoint("RIGHT", p, "LEFT", R - 14, 0)
+    Heading(p, R, -240, "Group radar")
+    Checkbox(p, R, -258, "Watch chat for groups", "quests.radar",
+        "Spots LFG / LFM messages in General, Trade, LookingForGroup, say and yell that name one of your quests or a dungeon you have quests for "
+        .. "(short names too: BFD, Gnomer, SFK...).")
+    Checkbox(p, R, -282, "Open the radar on a match", "quests.radarPop", "The radar window pops up when someone matches (not in combat).")
+    Checkbox(p, R, -306, "Sound on a match", "quests.radarSound", "A whisper sound when someone matches.")
+    Checkbox(p, R, -330, "Group quests button on the log", "quests.lfgFinder",
+        "A 'Group quests' button at the bottom of the quest log. It opens a panel on the log's edge with your group and dungeon quests "
+        .. "and LFG / LFM for each. The panel stays closed until you click it.")
+    PushButton(p, R, -360, 206, "Open group radar", function() if ns.QuestRadarToggle then ns.QuestRadarToggle() end end,
+        "Group radar", "Who's grouping for your quests right now, with Whisper and Invite buttons. Also /ugr.")
+end }
+
 PAGES[#PAGES + 1] = { "World Map", function(p)
     Heading(p, L, -6, "World map")
     Checkbox(p, L, -24, "World map tweaks", "worldmap.enabled", "Turn all of these on or off.")
@@ -2265,7 +2346,7 @@ local HELP = table.concat({
     Q("How do I open the settings?") .. "Type /ugly (or /uglyui), click the UglyUI minimap button, pick UglyUI from the Esc menu, or open Options > AddOns > UglyUI.",
     Q("How do I move bars and frames?") .. "Unlock: right-click the minimap button, untick 'Lock bars' on the General tab, or open Blizzard's Edit Mode. Green movers appear on everything - drag them. Closing the settings (or Edit Mode) locks everything again.",
     Q("How do I put spells on the bars?") .. "Drag them from your spellbook. While the bars are locked, hold Alt to drag a spell off a button. Each layout has its own slots: the mouse bar uses 109-120, the touch buttons 85-96, the controller bar shares slots with Blizzard's controller UI, and the Standard bars use Blizzard's normal bar slots.",
-    Q("How do I set keybinds?") .. "General tab > Keybind mode. Hover any button and press a key, scroll the wheel, or click a middle/side mouse button. Right-click clears it, Esc finishes. Standard bars use your normal WoW keybinds instead.",
+    Q("How do I set keybinds?") .. "General tab > Keybind mode. Hover any button and press a key, scroll the wheel, or click a middle/side mouse button. Right-click clears it, Esc finishes. Standard bars and sidebars save it as your normal WoW keybind, so it shows in Options > Keybindings too.",
     Q("How do I redo the first-time setup?") .. "General tab > Run quick setup again, or type /ugly setup.",
     " ",
     "|cff4fe8ffTHE LAYOUTS|r",
@@ -2341,7 +2422,7 @@ local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
-    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "Quest callouts", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
+    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
     { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice", "Games" } },
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
 }
@@ -2354,7 +2435,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter",
 }
 do
     local rank = {}
@@ -2571,6 +2652,7 @@ local TAB_ICONS = {
     ["Treasurer"]   = "Interface\\Icons\\INV_Misc_Coin_02",
     ["Quests"]      = "Interface\\Icons\\INV_Misc_Book_08",
     ["Quest callouts"] = "Interface\\Icons\\INV_Letter_15",
+    ["Quest log"]   = "Interface\\Icons\\INV_Misc_Note_02",
     ["Goals"]       = "Interface\\Icons\\INV_Misc_Book_09",
     ["World Map"]   = "Interface\\Icons\\INV_Misc_Map02",
     ["Buffs"]       = "Interface\\Icons\\Spell_Holy_WordFortitude",

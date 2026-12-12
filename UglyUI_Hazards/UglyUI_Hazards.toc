@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffHazard Alarms|r
 ## Notes: Loud warnings when you stand in bad stuff or take a big hit. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.7-beta
+## Version: 1.5.8-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Spell_Fire_Fire

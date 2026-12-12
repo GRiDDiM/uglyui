@@ -284,7 +284,7 @@ function M.Refresh()
                 local zr = Row()
                 zr.zone = z.name
                 local folded = Q.folded[z.name]
-                y = y + Place(zr, y, 0, (folded and "+ " or "- ") .. z.name .. (folded and ("  |cff888888(" .. #list .. ")|r") or ""),
+                y = y + Place(zr, y, 0, (folded and "+ " or "- ") .. (ns.QuestZoneMark and ns.QuestZoneMark(z.name) or "") .. z.name .. (folded and ("  |cff888888(" .. #list .. ")|r") or ""),
                     fs, br, bg, bb) + 2
                 if not folded then
                     for _, q in ipairs(list) do
@@ -441,6 +441,10 @@ local function OpenMenu(anchor, q)
             StaticPopup_Show("ABANDON_QUEST", q.title)
         end },
     }
+    if ns.QuestLFG and ns.QuestLFMPicker then
+        table.insert(acts, 5, { "LFG in chat", function() ns.QuestLFG(q) end })
+        table.insert(acts, 6, { "LFM in chat (pick roles)...", function() ns.QuestLFMPicker(q, anchor) end })
+    end
     local r, g, b = ns.BorderRGB()
     menu.edge:SetColorTexture(r, g, b, 1)
     for i, a in ipairs(acts) do

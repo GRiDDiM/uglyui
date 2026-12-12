@@ -2,7 +2,19 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
-## Unreleased
+## 1.5.8-beta (2026-12-11)
+- **Quest log zones.** Every zone header in the quest log shows how many quests you have there and how many are ready to turn in. The zone worth the most XP for you right now gets a gold bar and a star. It weighs each quest's XP, how close it is to done, finished quests waiting to be handed in, quest levels against yours, and whether you're already there. Dungeons, battlegrounds, class and profession headers are never picked, and it doesn't flip back and forth between two close zones. **Breadcrumb quests** (go talk to someone somewhere else) put a blue » on the zone they send you to, and "new" when you've never explored it. Hover a zone header for quest levels, XP left and breadcrumbs. The same marks show in the quest tracker and on continent maps. New **Quest log** page in `/ugly`.
+
+- **Looking for group.** LFG and LFM buttons on a quest's details in the quest log (and in the tracker's right-click menu) post the clickable quest link in General, or Trade when you're in a capital city. LFM first lets you tick tank and heals and pick how many DPS, and remembers it. A **Group quests** button at the bottom of the quest log opens a panel with your group and dungeon quests and LFG / LFM for each (closed until you open it). The **group radar** (`/ugr`) watches General, Trade, LookingForGroup, say and yell for people grouping for your quests or dungeons (short names like BFD and SFK too) and lists them with Whisper and Invite buttons. Settings on the Quest log page.
+
+- **Ding!** When you level up, guild chat (or your group) gets `[UglyUI] Ding! Level 22! GS 135, UglyScore 103. Ready for: ...; almost: ...`. Dungeons you've outleveled are left out. `/ucheck ding` shows a preview.
+
+- **Announce your readiness.** In your own gear check, click a dungeon (or the new Announce button), pick any dungeon or raid, and post `[UglyUI] The Stockade (22-30): lvl 22 (in range), GS 135/130 ready, UglyScore 103 - READY` to party, raid, instance, guild or say. Ready / almost / not ready goes by your level and GS. Also `/ucheck party stockade` (or guild, say, raid). Settings on the Gear page.
+
+- **Gold in your mail.** A bar over the mailbox shows all the gold waiting in your mail, how much came from auctions you sold, how much you've taken, and C.O.D. mail. It also says it in chat once, and a **Take all gold** button empties the gold out of every mail. Settings on the Treasurer page.
+
+- **Keybind mode works on standard bars and sidebars.** Hover a button and press a key: it's saved as your normal WoW keybind (so it shows in the game's Key Bindings too). Right-click clears it.
+
 - **New module: Sidebars.** Up to three extra action bars that work with any bar layout (controller, mouse, touchpad or standard bars). Each one: how many buttons (1-12), vertical or horizontal, how many rows or columns, button size, spacing, shape, scale and fade, and drag it anywhere while your bars are unlocked. They use Blizzard's action bars 6, 7 and 8 (slots 145-180), so they never clash with UglyUI's other bars, and the keys you bind to those bars in the game's Key Bindings press them. All off until you turn one on: `/ugly` > Sidebars, or `/usb 1`, `/usb 2`, `/usb 3`. The new-player setup has a sidebar step too: none, one or two on the right, or one along the bottom.
 
 - **New module: Games.** Little games for raid breaks, starring your own character: **Blackrock Lava Run** (jump lava pits, fire jets and falling rocks) and **Teldrassil Treetops** (hop the gaps between branches past thorns, wisps and owls). Grab copper, silver and gold coins, it speeds up the longer you last, keeps your best score per world, and has buttons to brag in party/raid or guild chat. It pauses the moment combat starts and never takes your keys in a fight. `/ugames`, or the Games page in `/ugly`.

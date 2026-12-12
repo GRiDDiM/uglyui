@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffSidebars|r
 ## Notes: Up to three extra action bars that work with any UglyUI bar layout. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.7-beta
+## Version: 1.5.8-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Misc_Book_11

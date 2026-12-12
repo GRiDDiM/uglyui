@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.8-beta", lines = {
+        "|cffffd200Quest log zones|r - each zone in the quest log shows how many quests you have there and how many are ready to turn in. The best zone for XP right now gets a gold bar and a star. Blue \194\187 marks a zone a breadcrumb quest sends you to (|cff55ccffnew|r if you've never been). Settings: |cffffd200/ugly|r > Quest log.",
+        "|cffffd200Looking for group|r - LFG / LFM buttons on quests post the quest link in General (Trade in capitals); LFM lets you pick tank, heals and DPS. The |cffffd200Group quests|r button on the quest log lists your group quests, and the |cffffd200group radar|r (|cffffd200/ugr|r) spots people in chat grouping for them, with Whisper and Invite buttons.",
+        "|cffffd200Ding!|r - when you level up, guild chat gets your new level, GS, UglyScore and the dungeons you're ready for. |cffffd200Announce|r in your gear check posts your readiness for any dungeon to party, guild or say (|cffffd200/ucheck party stockade|r).",
+        "|cffffd200Gold in your mail|r - a bar over the mailbox shows all the gold waiting (how much from auctions sold) with a Take all gold button.",
+        "|cffffd200New modules|r: Sidebars (up to three extra action bars), Games (|cffffd200/ugames|r) and the Rotation helper for Shaman and Rogue (|cffffd200/urot|r). Keybind mode now binds standard bars and sidebars too.",
+    } },
     { version = "1.5.7-beta", lines = {
         "|cffffd200Quest callouts|r - in a group, your quest item pickups, kill counts and finished quests go to party chat. Settings: |cffffd200/ugly|r > Quest callouts, or |cffffd200/uq party|r.",
         "|cffffd200Junk to toss|r - when your bags are nearly full, a copper coin marks grey junk worth almost nothing.",

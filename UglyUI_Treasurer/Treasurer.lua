@@ -27,6 +27,9 @@ local M = {
         openTab   = true,     -- open the auction house on the Treasurer tab
         skinAH    = true,     -- dress the auction house window in your UglyUI theme
         tooltip   = true,     -- "Auction: 12s (2d ago)" in tooltips
+        mailGold  = true,     -- gold-in-your-mail bar over the mail window
+        mailGoldChat = true,  -- ...and one chat line when the mailbox loads
+        mailTake  = true,     -- "Take all gold" button on that bar
         duration  = 2,        -- 1 = 12h, 2 = 24h, 3 = 48h
         undercut  = 1,        -- copper under the cheapest listing (per item)
         postGap   = 0.5,      -- seconds between posts (raise it if the AH says you're posting too fast)
@@ -2389,6 +2392,121 @@ local function CheckInbox()
 end
 
 ---------------------------------------------------------------------------
+-- Mailbox gold: a bar over the mail window with how much gold is waiting in your mail
+---------------------------------------------------------------------------
+local MG = CreateFrame("Frame", "UglyUIMailGold", UIParent)
+MG:SetHeight(40)
+MG:Hide()
+MG.edge = MG:CreateTexture(nil, "BACKGROUND", nil, -2)
+MG.edge:SetAllPoints()
+MG.bg = MG:CreateTexture(nil, "BACKGROUND", nil, -1)
+MG.bg:SetPoint("TOPLEFT", 1, -1) MG.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+MG.coin = MG:CreateTexture(nil, "ARTWORK")
+MG.coin:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
+MG.coin:SetSize(28, 28)
+MG.coin:SetPoint("LEFT", 6, 0)
+MG.coin:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+MG.text = MG:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+MG.text:SetPoint("TOPLEFT", MG.coin, "TOPRIGHT", 8, 0)
+MG.text:SetJustifyH("LEFT")
+MG.sub = MG:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+MG.sub:SetPoint("BOTTOMLEFT", MG.coin, "BOTTOMRIGHT", 8, 0)
+MG.sub:SetJustifyH("LEFT")
+MG.take = CreateFrame("Button", nil, MG, "UIPanelButtonTemplate")
+MG.take:SetSize(104, 22)
+MG.take:SetPoint("RIGHT", -8, 0)
+MG.take:SetText("Take all gold")
+MG.sub:SetPoint("RIGHT", MG.take, "LEFT", -6, 0)
+MG.session = {}
+
+local function MailGoldCount()
+    local t = { gold = 0, n = 0, ah = 0, ahN = 0, other = 0, otherN = 0, cod = 0 }
+    if not (GetInboxNumItems and GetInboxHeaderInfo) then return t end
+    local soldPat = SubjectPattern(AUCTION_SOLD_MAIL_SUBJECT, "Auction successful: %s")
+    local shown, total = GetInboxNumItems()
+    shown = shown or 0
+    for i = 1, shown do
+        local _, _, _, subject, money, cod = GetInboxHeaderInfo(i)
+        if money and money > 0 then
+            t.gold, t.n = t.gold + money, t.n + 1
+            if subject and subject:match(soldPat) then t.ah, t.ahN = t.ah + money, t.ahN + 1
+            else t.other, t.otherN = t.other + money, t.otherN + 1 end
+        end
+        if cod and cod > 0 then t.cod = t.cod + cod end
+    end
+    t.shown, t.total = shown, math.max(total or 0, shown)
+    return t
+end
+ns.TreasurerMailGold = MailGoldCount
+
+local function MailGold()
+    local T = db and db.treasurer
+    if not (T and T.enabled and T.mailGold and MailFrame and MailFrame:IsShown()) then MG:Hide() return end
+    if MG:GetParent() ~= MailFrame then
+        MG:SetParent(MailFrame)
+        MG:ClearAllPoints()
+        MG:SetPoint("BOTTOMLEFT", MailFrame, "TOPLEFT", 0, 4)
+        MG:SetPoint("BOTTOMRIGHT", MailFrame, "TOPRIGHT", 0, 4)
+        MG:SetFrameLevel(MailFrame:GetFrameLevel() + 5)
+    end
+    local r, g, b = ns.BorderRGB()
+    MG.edge:SetColorTexture(r, g, b, 0.9)
+    MG.bg:SetColorTexture(0.025, 0.025, 0.04, 0.96)
+    local t = MailGoldCount()
+    MG.text:SetText("Gold in your mail:  |cffffffff" .. Money(t.gold) .. "|r")
+    local parts = {}
+    if t.ahN > 0 then parts[#parts + 1] = ("%d sold: %s"):format(t.ahN, Money(t.ah)) end
+    if t.otherN > 0 then parts[#parts + 1] = ("other: %s"):format(Money(t.other)) end
+    local got = MG.session.start and GetMoney() - MG.session.start or 0
+    if got > 0 then parts[#parts + 1] = "|cff44ff66taken: " .. Money(got) .. "|r" end
+    if t.cod > 0 then parts[#parts + 1] = "|cffff8040C.O.D. " .. Money(t.cod) .. "|r" end
+    if t.total > t.shown then parts[#parts + 1] = ("|cffaaaaaa+%d mails not loaded yet|r"):format(t.total - t.shown) end
+    if #parts == 0 then parts[1] = t.shown == 0 and "Your mailbox is empty." or "No gold in your mail." end
+    MG.sub:SetText(table.concat(parts, "   "))
+    MG.take:SetShown(T.mailTake and t.gold > 0 and not MG.taking)
+    MG:Show()
+    -- one line in chat the first time the mailbox has loaded
+    if T.mailGoldChat and not MG.session.told and t.shown > 0 then
+        MG.session.told = true
+        if t.gold > 0 then
+            ns.P(("mailbox: %s waiting%s."):format(Money(t.gold),
+                t.ahN > 0 and (" - %d auction%s sold for %s"):format(t.ahN, t.ahN == 1 and "" or "s", Money(t.ah)) or ""))
+        end
+    end
+end
+ns.TreasurerMailGoldRefresh = MailGold
+
+-- takes the gold out of every mail, one at a time (the server needs a moment between them)
+local function TakeNext(tries)
+    if not (MailFrame and MailFrame:IsShown()) or tries > 200 then MG.taking = nil MailGold() return end
+    for i = (GetInboxNumItems() or 0), 1, -1 do
+        local _, _, _, _, money, cod = GetInboxHeaderInfo(i)
+        if money and money > 0 and not (cod and cod > 0) then
+            TakeInboxMoney(i)
+            C_Timer.After(0.6, function() ns.Guard("Treasurer", TakeNext, tries + 1) end)
+            return
+        end
+    end
+    MG.taking = nil
+    MailGold()
+    local got = MG.session.start and GetMoney() - MG.session.start or 0
+    if got > 0 then ns.P("took " .. Money(got) .. " out of your mail.") end
+end
+MG.take:SetScript("OnClick", function()
+    if MG.taking then return end
+    MG.taking = true
+    MG.take:Hide()
+    TakeNext(0)
+end)
+MG.take:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Take all gold")
+    GameTooltip:AddLine("Takes the gold out of every mail (not C.O.D. ones). Items stay in the mail.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+MG.take:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+---------------------------------------------------------------------------
 -- Gray junk at vendors
 ---------------------------------------------------------------------------
 local function SellJunk()
@@ -2530,14 +2648,19 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
         if MP:IsShown() then ns.Guard("Treasurer", ns.TreasurerMail) end
     elseif event == "MAIL_INBOX_UPDATE" then
         ns.Guard("Treasurer", CheckInbox)
+        ns.Guard("Treasurer", MailGold)
     elseif event == "MAIL_SEND_SUCCESS" and MP.sending then
         ns.P(("sent %d item%s to %s."):format(MP.sending.n, MP.sending.n == 1 and "" or "s", MP.sending.alt))
         MP.sending = nil
         C_Timer.After(0.3, function() ns.Guard("Treasurer", ns.TreasurerMail) end)
     elseif event == "MAIL_SHOW" or event == "MAIL_SEND_SUCCESS" then
+        if event == "MAIL_SHOW" then MG.session = { start = GetMoney() } MG.taking = nil end
         C_Timer.After(0.3, function() ns.Guard("Treasurer", ns.TreasurerMail) end)
+        C_Timer.After(0.4, function() ns.Guard("Treasurer", MailGold) end)
     elseif event == "MAIL_CLOSED" then
         MP:Hide()
+        MG:Hide()
+        MG.taking = nil
     end
 end)
 

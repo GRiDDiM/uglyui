@@ -261,7 +261,7 @@ local function ZoneLevels()
                         zoneText[i] = fs
                     end
                     fs:SetFont(font, math.max(8, math.min(16, W * 0.011)), "OUTLINE")
-                    fs:SetText(lo == hi and tostring(lo) or (lo .. "-" .. hi))
+                    fs:SetText((lo == hi and tostring(lo) or (lo .. "-" .. hi)) .. (ns.QuestZoneMapTag and ns.QuestZoneMapTag(z.name) or ""))
                     fs:SetTextColor(col[1], col[2], col[3])
                     fs:ClearAllPoints()
                     fs:SetPoint("CENTER", canvas, "TOPLEFT", x * W, -y * H)

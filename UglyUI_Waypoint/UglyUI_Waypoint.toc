@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffWaypoint Arrow|r
 ## Notes: Floating arrow to your map pin or nearest quest. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.7-beta
+## Version: 1.5.8-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Misc_Spyglass_02

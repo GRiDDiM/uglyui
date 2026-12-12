@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffBuffs|r
 ## Notes: Bigger, easier to read buff and debuff icons. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.7-beta
+## Version: 1.5.8-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
