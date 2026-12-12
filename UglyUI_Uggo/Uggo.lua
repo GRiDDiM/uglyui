@@ -122,8 +122,14 @@ local TOOLS = {
     { "Goals", "INV_Misc_Book_09", "/ugoals", function() Run("UGLYUIGOALS", "", "Goals") end },
     { "What to press", "INV_Misc_Book_07", "/urot", function() Run("UGLYUIROTATION", "", "Rotation helper") end },
     { "Games", "Spell_Fire_Volcano", "/ugames", function() Run("UGLYUIGAMES", "", "Games") end },
+    { "Bags", "INV_Misc_Bag_08", "B", function()
+        if ns.ShowBags then ns.ShowBags() elseif ToggleAllBags then ToggleAllBags() end end },
+    { "World map", "INV_Misc_Map02", "M", function() if ToggleWorldMap then ToggleWorldMap() end end },
+    { "Crafting helper", "Trade_LeatherWorking", "/ucraft", function() Run("UGLYUICRAFT", "", "Crafting") end },
+    { "Macros", "INV_Misc_Book_11", "/ugly > Macros", function()
+        if ns.OpenConfigTab then ns.OpenConfigTab("Macros") else Run("UGLYUI", "", "UglyUI") end end },
 }
-local TOOL, TGAP, TCOLS = 24, 3, 9   -- one row, right under the drag bar
+local TOOL, TGAP, TCOLS = 24, 2, 13   -- one row, right under the drag bar
 U.tools = CreateFrame("Frame", nil, U)
 U.tools:SetSize(TCOLS * TOOL + (TCOLS - 1) * TGAP, math.ceil(#TOOLS / TCOLS) * (TOOL + TGAP) - TGAP)
 U.tools.btns = {}

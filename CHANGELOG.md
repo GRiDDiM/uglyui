@@ -3,7 +3,7 @@
 All releases so far are betas for WoW Forever, published on CurseForge.
 
 ## Unreleased
-- Uggo has a one-row quick-access toolbar under his drag bar: settings, gear check, quest log, talents, group radar, damage meter, goals, what to press and games (toggle in /ugly > Uggo).
+- Uggo has a one-row quick-access toolbar under his drag bar: settings, gear check, quest log, talents, group radar, damage meter, goals, what to press, games, bags, world map, crafting helper and macros (toggle in /ugly > Uggo).
 - Mini-games: "Brag in guild" is now "Brag in say" - game scores stay out of guild chat.
 - Uggo now sits right on top of your chat window (and follows it), has a drag bar on top, and `/uggo home` puts him back.
 - Uggo knows the way: boats, zeppelins, the tram, how to reach most zones, and where every dungeon and raid entrance is (Alliance and Horde directions), including Forever's new routes: Stormwind Harbor, the Menethil-Southshore-Auberdine loop, the Tanaris-Riverglades ferry, skycutters and Hyjal.

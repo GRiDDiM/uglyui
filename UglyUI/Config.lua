@@ -831,7 +831,7 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
     Checkbox(p, L, -120, "First-time tips", "uggo.firstTips", "One line the first time you meet a vendor, mailbox, flight master, trainer, dungeon and so on.")
     Checkbox(p, L, -144, "Little sounds", "uggo.sounds", "A soft click when he says something.")
     Checkbox(p, L, -168, "Quick-access toolbar", "uggo.toolbar", "A row of buttons under his drag bar: settings, gear check, quest log, talents, "
-        .. "group radar, damage meter, goals, what to press and games.")
+        .. "group radar, damage meter, goals, what to press, games, bags, world map, crafting helper and macros.")
     PushButton(p, L, -202, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
         "Show Uggo", "Brings him back if you closed him.")
     PushButton(p, L, -230, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
