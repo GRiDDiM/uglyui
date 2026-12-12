@@ -11,6 +11,7 @@ All releases so far are betas for WoW Forever, published on CurseForge.
 
 - **Settings: every feature's page is always listed.** A feature whose module isn't running shows why on its page (switched off, with a Turn it on button, or new and waiting for a full WoW restart) instead of being missing from the list.
 - **Rotation helper knows spells by Forever's names** (e.g. Fire Nova), and double-checks with the game when a spell isn't found in your spellbook list.
+- **More settings buttons** for things that only had slash commands: My debuffs on enemies (Nameplates page), Replay last level-up (Fanfare), Recent whispers (Chat), and Ugly gear sets (Gear page, opens your character sheet on them).
 - **Spec detection works with WoW Forever's talents.** The Helpers and Rotation modules now read your spec from the newer talent system (it said 'no talent points yet' before).
 
 ## 1.5.7-beta (2026-12-10)

@@ -1488,6 +1488,9 @@ PAGES[#PAGES + 1] = { "Gear", function(p)
     Stepper(p, L, -176, "Ignore changes under %", "gear.minPct", 1, 0, 20, nil, "Smaller differences than this count as 'about the same'.")
     Choice(p, L, -208, 206, "Spec", base .. ".spec", ns.GEAR_SPECS or { "Default" },
         "Which weights to use. Picking a spec loads its starting weights (your edits below are for the current spec).")
+    PushButton(p, L, -290, 206, "Ugly gear sets", function() if ns.OpenGearSets then ns.OpenGearSets() end end,
+        "Open", "Opens your character sheet on Ugly gear sets: save outfits (questing, healing...) and swap with one click. "
+        .. "|cffffd200/ugear name|r swaps to a set by name.")
     PushButton(p, L, -238, 206, "Reset weights to the preset", function() if ns.GearResetWeights then ns.GearResetWeights() end end,
         "Reset", "Put this spec's weights back to UglyUI's starting values.")
     NoteL(p, L, -270, "Weights are 'how much is one point worth'. Crit and hit are per 1%. Weapon DPS only counts on weapons. "
@@ -1690,6 +1693,8 @@ PAGES[#PAGES + 1] = { "Fanfare", function(p)
     Checkbox(p, R, -138, "Game Over screen", "fun.gameover.enabled",
         "When you die: an arcade GAME OVER screen with your score, then CONTINUE (take a rez, use Reincarnation / soulstone, or release) or QUIT (exit the game). Also shows CONTINUE? when you reach your body as a ghost. Replaces the defeat summary.")
     Heading(p, R, -200, "Level-up window")
+    PushButton(p, R, -276, 206, "Last level-up", function() if ns.ShowLastLevelUp then ns.ShowLastLevelUp() end end,
+        "Replay", "Show your last level-up window again (new spells, talents and stats). Also |cffffd200/ugly levelup|r.")
     Stepper(p, R, -218, "Stays for (sec)", "fun.levelup.secs", 5, 5, 120, nil,
         "How long the level-up window stays. It waits while you're in a fight, and hovering it keeps it up. /ugly levelup brings the last one back.")
     PushButton(p, R, -164, 206, "Preview game over", function() ns.GameOverTest() end, "Preview", "Show the Game Over screen now (buttons just close it).")
@@ -1899,6 +1904,8 @@ PAGES[#PAGES + 1] = { "Chat", function(p)
     PushButton(p, R, -24, 206, "Open a test window", function()
         if ns.OpenWhisper then ns.OpenWhisper(UnitName("player")) end
     end, "Test", "Opens a window for yourself so you can see the style.")
+    PushButton(p, L, -262, 206, "Recent whispers", function() if ns.ShowRecentWhispers then ns.ShowRecentWhispers() end end,
+        "Show", "Everyone who whispered you lately - click one to open the conversation.")
     Note(p, R, -56, "Window buttons: invite to group, add friend, who, ignore, clear, minimize and close. Minimized "
         .. "conversations sit in the dock and light up when someone writes.\n\nType |cffffd200/uw name|r to start a conversation.")
 
@@ -1994,6 +2001,8 @@ PAGES[#PAGES + 1] = { "Nameplates", function(p)
     Stepper(p, L, -174, "Width", "plates.width", 5, 60, 220, nil, "Bar width.")
     Stepper(p, L, -200, "Height", "plates.height", 1, 4, 24, nil, "Bar height.")
     Stepper(p, L, -226, "Scale", "plates.scale", 0.05, 0.5, 2, "%.2f", "Overall size.")
+    Checkbox(p, L, -256, "My debuffs on enemies", "plates.debuffs",
+        "Your damage-over-time spells and debuffs above enemy nameplates and under the target frame. Also |cffffd200/uglydots|r.")
 
     Heading(p, R, -6, "Quest highlights")
     Checkbox(p, R, -24, "Quest mob icons", "plates.questIcons", "A quest marker next to enemies you still need for a quest.")

@@ -945,6 +945,13 @@ StaticPopupDialogs.UGLYUI_SAVE_GEARSET = {
 local skinFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 local P            -- the sets panel
 local setsTab
+
+-- open the character sheet on Ugly gear sets (used by the settings window)
+function ns.OpenGearSets()
+    if InCombatLockdown() then ns.P("can't open gear sets in combat.") return end
+    if CharacterFrame and not CharacterFrame:IsShown() and ToggleCharacter then ToggleCharacter("PaperDollFrame") end
+    C_Timer.After(0.15, function() if setsTab and setsTab:IsShown() then setsTab:Click() end end)
+end
 local setRows = {}
 
 -- Buttons sitting just outside a window's right edge (side tabs like the character sheet's and the
