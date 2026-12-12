@@ -838,7 +838,7 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
     Note(p, R, -108, "Click his face (or What now?) for the next thing to do: hand in a quest, spend a talent point, "
         .. "sell junk, the best zone for XP...\n\nType a question in the box and press Enter: \"how do I repair\", "
         .. "\"what are combo points\", \"where do I turn in\".\n\nRight-click his face or the _ to shrink him to a head - "
-        .. "it bounces when he has something to say. Drag his face to move him. x hides him (/uggo brings him back).")
+        .. "it bounces when he has something to say. Drag his face or the bar on top to move him (|cffffd200/uggo home|r puts him back above chat). x hides him (/uggo brings him back).")
     NoteL(p, L, -244, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
         .. "and says so when he doesn't know.")
 end }

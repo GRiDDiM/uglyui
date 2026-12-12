@@ -22,7 +22,7 @@ local M = {
         hidden    = false,
         seen      = {},         -- [tip id] = true: first-time tips already shown
         trainedAt = 0,          -- the level you last visited your class trainer at
-        point     = { "BOTTOMLEFT", "BOTTOMLEFT", 62, 303 },   -- above the chat window
+        point     = nil,        -- nil: sits right on top of the chat window; set once you drag him
     },
 }
 ns.RegisterModule(M)
@@ -79,9 +79,27 @@ U:SetClampedToScreen(true)
 U:SetMovable(true)
 U:Hide()
 
+local HDR = 18   -- height of the drag bar
+U.hdr = CreateFrame("Frame", nil, U)
+U.hdr:SetPoint("TOPLEFT")
+U.hdr:SetPoint("TOPRIGHT")
+U.hdr:SetHeight(HDR)
+U.hdr:EnableMouse(true)
+U.hdr:RegisterForDrag("LeftButton")
+U.hdr.edge = U.hdr:CreateTexture(nil, "BACKGROUND", nil, -2)
+U.hdr.edge:SetAllPoints()
+U.hdr.bg = U.hdr:CreateTexture(nil, "BACKGROUND", nil, -1)
+U.hdr.bg:SetPoint("TOPLEFT", 1, -1)
+U.hdr.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+U.hdr.grip = U.hdr:CreateFontString(nil, "OVERLAY")
+U.hdr.grip:SetFont(font, 10, "OUTLINE")
+U.hdr.grip:SetPoint("CENTER", 0, 0)
+U.hdr.grip:SetText(":::::  drag  :::::")
+U.hdr.grip:SetTextColor(0.55, 0.55, 0.6)
+
 U.face = CreateFrame("Button", nil, U)
 U.face:SetSize(84, 84)
-U.face:SetPoint("TOPLEFT")
+U.face:SetPoint("TOPLEFT", 0, -HDR - 2)
 U.face:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 U.face:RegisterForDrag("LeftButton")
 U.face.tex = U.face:CreateTexture(nil, "ARTWORK")
@@ -101,18 +119,18 @@ U.tail:SetSize(10, 10)
 U.tail:SetPoint("RIGHT", U.bubble, "TOPLEFT", 2, -30)
 U.tail:SetRotation(math.pi / 4)
 
-U.name = U.bubble:CreateFontString(nil, "OVERLAY")
+U.name = U.hdr:CreateFontString(nil, "OVERLAY")
 U.name:SetFont(font, 11, "OUTLINE")
-U.name:SetPoint("TOPLEFT", 10, -7)
+U.name:SetPoint("LEFT", 8, 0)
 U.name:SetText("UGGO")
-U.close = CreateFrame("Button", nil, U.bubble)
+U.close = CreateFrame("Button", nil, U.hdr)
 U.close:SetSize(16, 16)
-U.close:SetPoint("TOPRIGHT", -5, -5)
+U.close:SetPoint("RIGHT", -3, 0)
 U.close.t = U.close:CreateFontString(nil, "OVERLAY")
 U.close.t:SetFont(font, 12, "OUTLINE")
 U.close.t:SetPoint("CENTER")
 U.close.t:SetText("x")
-U.mini = CreateFrame("Button", nil, U.bubble)
+U.mini = CreateFrame("Button", nil, U.hdr)
 U.mini:SetSize(16, 16)
 U.mini:SetPoint("RIGHT", U.close, "LEFT", -2, 0)
 U.mini.t = U.mini:CreateFontString(nil, "OVERLAY")
@@ -121,7 +139,7 @@ U.mini.t:SetPoint("CENTER", 0, 2)
 U.mini.t:SetText("_")
 
 U.text = U.bubble:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-U.text:SetPoint("TOPLEFT", 10, -22)
+U.text:SetPoint("TOPLEFT", 10, -9)
 U.text:SetWidth(242)
 U.text:SetJustifyH("LEFT")
 U.text:SetSpacing(2)
@@ -173,7 +191,7 @@ local pending          -- a message waiting for combat to end (or for you to ope
 local lastSaid = {}    -- [key] = time, for nudge cooldowns
 
 local function Layout()
-    local h = 22 + math.max(14, U.text:GetStringHeight()) + 8
+    local h = 9 + math.max(14, U.text:GetStringHeight()) + 8
     local nb = 0
     for i, b in ipairs(U.btns) do
         if b:IsShown() then
@@ -189,7 +207,7 @@ local function Layout()
     U.now:SetPoint("LEFT", U.ask, "RIGHT", 6, 0)
     h = h + 30
     U.bubble:SetHeight(h)
-    U:SetHeight(math.max(88, h + 4))
+    U:SetHeight(HDR + 2 + math.max(88, h + 4))
 end
 
 local function Paint()
@@ -197,6 +215,8 @@ local function Paint()
     U.bubble.edge:SetColorTexture(r, g, b, 0.95)
     U.tail:SetColorTexture(r, g, b, 0.95)
     U.bubble.bg:SetColorTexture(0.03, 0.03, 0.05, 0.94)
+    U.hdr.edge:SetColorTexture(r, g, b, 0.95)
+    U.hdr.bg:SetColorTexture(0.08, 0.08, 0.11, 0.96)
     U.name:SetTextColor(math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, b * 0.6 + 0.4))
 end
 
@@ -227,7 +247,7 @@ local function Minimize()
     db.uggo.minimized = true
     U:Hide()
     H:ClearAllPoints()
-    H:SetPoint("TOPLEFT", U, "TOPLEFT", 0, 0)
+    H:SetPoint("TOPLEFT", U, "TOPLEFT", 0, -HDR - 2)
     H:Show()
 end
 
@@ -419,7 +439,8 @@ end
 ---------------------------------------------------------------------------
 local STOP = {}
 for w in ("how do i the a an to what is my where can you get it of for in on with why does are me and or should "
-    .. "which when this that there am i'm im be was it's its we us your just like want need help please uggo hey hi"):gmatch("%S+") do
+    .. "which when this that there am i'm im be was it's its we us your just like want need help please uggo hey hi "
+    .. "go going goto reach route way located location from"):gmatch("%S+") do
     STOP[w] = true
 end
 
@@ -457,7 +478,13 @@ local function Answer(q)
         end
         if score > bestScore then best, bestScore = it.e, score end
     end
-    if best and bestScore >= 1 then return best.a, best.act and { best.act } or nil end
+    if best and bestScore >= 1 then
+        local a = best.a
+        if type(a) == "table" then   -- directions differ by faction: { A = alliance, H = horde }
+            a = (UnitFactionGroup("player") == "Horde") and (a.H or a.A) or (a.A or a.H)
+        end
+        return a, best.act and { best.act } or nil
+    end
     return "Hmm, I don't know that one yet. Try asking another way, or look in /ugly - there's a search box at the top.", { "config" }
 end
 ns.UggoAnswer = Answer
@@ -477,12 +504,26 @@ end)
 U.now:SetScript("OnClick", WhatNow)
 
 U.face:SetScript("OnClick", function(_, btn) if btn == "RightButton" then Minimize() else WhatNow() end end)
-U.face:SetScript("OnDragStart", function() U:StartMoving() end)
-U.face:SetScript("OnDragStop", function()
+local function DragStart() U:StartMoving() end
+local function DragStop()
     U:StopMovingOrSizing()
-    local p, _, rp, x, y = U:GetPoint()
-    db.uggo.point = { p, rp, x, y }
+    local x, y = U:GetLeft(), U:GetBottom()
+    if not (x and y) then return end
+    db.uggo.point = { "BOTTOMLEFT", "BOTTOMLEFT", math.floor(x + 0.5), math.floor(y + 0.5) }
+    U:ClearAllPoints()
+    U:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", db.uggo.point[3], db.uggo.point[4])
+end
+U.face:SetScript("OnDragStart", DragStart)
+U.face:SetScript("OnDragStop", DragStop)
+U.hdr:SetScript("OnDragStart", DragStart)
+U.hdr:SetScript("OnDragStop", DragStop)
+U.hdr:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Drag to move Uggo")
+    GameTooltip:AddLine("/uggo home puts him back above your chat.", 0.7, 0.7, 0.75)
+    GameTooltip:Show()
 end)
+U.hdr:SetScript("OnLeave", function() GameTooltip:Hide() end)
 U.face:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine("Uggo")
@@ -513,10 +554,14 @@ end)
 H:SetScript("OnDragStart", function(self) self:StartMoving() end)
 H:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
-    local p, _, rp, x, y = self:GetPoint()
-    db.uggo.point = { p, rp, x, y }
+    local x, y = self:GetLeft(), self:GetBottom()
+    if not (x and y) then return end
+    x, y = math.floor(x + 0.5), math.floor(y + 0.5)
+    db.uggo.point = { "BOTTOMLEFT", "BOTTOMLEFT", x, y }
+    self:ClearAllPoints()
+    self:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y)
     U:ClearAllPoints()
-    U:SetPoint(p, UIParent, rp, x, y)
+    U:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y)
 end)
 H:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -668,17 +713,34 @@ function ns.UggoResetTips()
     ns.P("Uggo will show his first-time tips again.")
 end
 
+-- where he sits: your dragged spot, or just above the chat window (following it if the chat moves)
+function ns.UggoPlace()
+    local p = db.uggo.point
+    U:ClearAllPoints()
+    H:ClearAllPoints()
+    if p then
+        U:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+        H:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+        return
+    end
+    local tab, chat = _G.ChatFrame1Tab, _G.ChatFrame1
+    if tab then
+        U:SetPoint("BOTTOMLEFT", tab, "TOPLEFT", 0, 6)
+    elseif chat then
+        U:SetPoint("BOTTOMLEFT", chat, "TOPLEFT", -4, 34)
+    else
+        U:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 40, 300)
+    end
+    H:SetPoint("BOTTOMLEFT", U, "BOTTOMLEFT", 0, 0)
+end
+
 function M.apply()
     db = ns.GetDB()
     local G = db.uggo
-    -- the first default spot was out in the open; move anyone who never dragged him to the new one
+    -- the old fixed default spots: anyone still on one never dragged him, so let him sit on the chat window
     local p = G.point
-    if p and p[1] == "BOTTOMLEFT" and p[3] == 300 and p[4] == 210 then G.point = CopyTable(M.defaults.point) end
-    p = G.point
-    U:ClearAllPoints()
-    U:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-    H:ClearAllPoints()
-    H:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    if p and p[1] == "BOTTOMLEFT" and ((p[3] == 300 and p[4] == 210) or (p[3] == 62 and p[4] == 303)) then G.point = nil end
+    ns.UggoPlace()
     if not G.enabled or G.hidden then U:Hide() H:Hide() return end
     Paint()
     Layout()
@@ -693,7 +755,8 @@ function M.apply()
 end
 
 function M.resetPositions()
-    ns.GetDB().uggo.point = CopyTable(M.defaults.point)
+    ns.GetDB().uggo.point = nil
+    if db then ns.UggoPlace() end
 end
 
 SLASH_UGLYUIUGGO1 = "/uggo"
@@ -701,6 +764,7 @@ SlashCmdList.UGLYUIUGGO = function(msg)
     if not db then return end
     msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if msg == "reset" then ns.UggoResetTips() return end
+    if msg == "home" then db.uggo.point = nil ns.UggoPlace() ns.P("Uggo is back above your chat.") return end
     ns.UggoShow()
     if msg ~= "" then
         local a, acts = Answer(msg)

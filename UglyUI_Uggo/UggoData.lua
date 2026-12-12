@@ -46,6 +46,80 @@ ns.UGGO_KB = {
     { k = "macro macros sequence", a = "Macros are buttons that run commands. UglyUI's macro editor builds them by drag and drop, and the rotation helper writes some for you." },
     { k = "duel pvp player versus fight player", a = "Right-click a player's portrait and choose Duel to challenge them. Being flagged for PvP means players of the other faction can attack you." },
 
+    -- getting places: boats, zeppelins, zones --------------------------------
+    -- { A = alliance answer, H = horde answer } when the way differs. Places before the general boat/zep
+    -- entries, so "which boat goes to darkshore" answers with Darkshore.
+    { k = "ashenvale", a = {
+        A = "From the Eastern Kingdoms: boat from Menethil Harbor (Wetlands) to Auberdine, then run south out of Darkshore into Ashenvale. Astranaar is the Alliance town in the middle.",
+        H = "From Orgrimmar head west into The Barrens, then north from the Crossroads up the road to Ashenvale. Splintertree Post is the Horde camp in the east." } },
+    { k = "darkshore auberdine", a = {
+        A = "Boat from Menethil Harbor (Wetlands) or from Rut'theran (Teldrassil) lands in Auberdine, Darkshore's town.",
+        H = "Darkshore is Alliance land north of Ashenvale. Get to Ashenvale first (north from the Barrens), then keep going north along the coast." } },
+    { k = "teldrassil darnassus rut'theran ruttheran night elf", a = "Boat from Auberdine (Darkshore) to Rut'theran Village. The pink portal in Rut'theran takes you up into Darnassus." },
+    { k = "wetlands menethil harbor", a = "The Wetlands are north of Dun Morogh and Loch Modan - take the road north out of Loch Modan through the tunnel. Menethil Harbor is the port on the west coast." },
+    { k = "booty bay stranglethorn stv grom'gol gromgol", a = {
+        A = "Stormwind -> south through Elwynn -> Duskwood -> south into Stranglethorn Vale, then follow the road all the way to the bottom: Booty Bay. From Kalimdor, take the Ratchet boat. Grab the flight point there!",
+        H = "Zeppelin from Orgrimmar or Undercity to Grom'gol (north Stranglethorn), then follow the road south to Booty Bay at the bottom. From the Barrens, the Ratchet boat goes straight there." } },
+    { k = "ratchet barrens crossroads", a = "The Barrens is right west of Orgrimmar and Durotar. The Crossroads is the town in the middle, and Ratchet is on the east coast - its boat goes to Booty Bay." },
+    { k = "duskwood darkshire", a = "Duskwood is just south of Elwynn Forest - take the road south out of Goldshire. Darkshire is the town on the east side." },
+    { k = "redridge lakeshire", a = "Redridge Mountains is east of Elwynn Forest - follow the road east past Goldshire. Lakeshire is the town by the lake." },
+    { k = "westfall sentinel hill", a = "Westfall is west of Elwynn Forest - leave Goldshire heading west. Sentinel Hill is the town in the middle." },
+    { k = "loch modan thelsamar", a = "Loch Modan is east of Dun Morogh, through the tunnel past Ironforge's east gate. Thelsamar is the town." },
+    { k = "silverpine hillsbrad sepulcher tarren mill southshore", a = "Silverpine Forest is south of Tirisfal (Undercity). Hillsbrad Foothills is south-east of it - Southshore is Alliance, Tarren Mill is Horde. Alliance walk in from the Wetlands through Arathi." },
+    { k = "arathi highlands refuge hammerfall", a = "Arathi Highlands is north of the Wetlands, across the big Thandol Span bridge. Refuge Pointe is Alliance, Hammerfall is Horde." },
+    { k = "badlands kargath", a = "The Badlands are south of Loch Modan. Horde: Kargath on the west side has your flight point." },
+    { k = "dustwallow theramore brackenwall marsh", a = {
+        A = "Boat from Menethil Harbor (Wetlands) to Theramore, the Alliance island town in Dustwallow Marsh.",
+        H = "Dustwallow Marsh is east of the southern Barrens - take the road east from the Barrens. Brackenwall Village is the Horde camp in the north." } },
+    { k = "thousand needles great lift shimmering flats", a = "From the southern Barrens, ride the Great Lift down into Thousand Needles. The Shimmering Flats racetrack is in the south-east." },
+    { k = "tanaris gadgetzan", a = "Tanaris is south of Thousand Needles - cross the Shimmering Flats and keep going south. Gadgetzan is the goblin town; there's a flight point." },
+    { k = "un'goro ungoro crater", a = "Un'Goro Crater is west of Tanaris - follow the path down the ramp from western Tanaris. Marshal's Refuge is the camp on the north cliff." },
+    { k = "silithus cenarion hold", a = "Silithus is west of Un'Goro Crater. Cenarion Hold in the north has a flight point for everyone." },
+    { k = "stonetalon desolace feralas", a = "Stonetalon Mountains is west of the Barrens and south-west of Ashenvale. Desolace is south of Stonetalon, and Feralas is south of Desolace." },
+    { k = "mulgore thunder bluff tauren", a = "Thunder Bluff is in Mulgore, west of the southern Barrens - take the road west from Camp Taurajo. Ride the elevators up to the city." },
+    { k = "felwood winterspring everlook moonglade", a = "Felwood is north of Ashenvale. Winterspring is north-east of Felwood through the Timbermaw tunnel; Everlook is the goblin town there." },
+    { k = "burning steppes searing gorge blackrock mountain", a = "Blackrock Mountain sits between Searing Gorge and Burning Steppes. Alliance walk into Burning Steppes from Redridge; Horde usually fly from Kargath (Badlands) to Flame Crest." },
+    { k = "swamp sorrows stonard deadwind blasted lands", a = "Swamp of Sorrows is east of Duskwood through Deadwind Pass. Blasted Lands is south of the swamp. Stonard is the Horde town in the swamp." },
+    { k = "plaguelands chillwind bulwark light's hope", a = "Western Plaguelands is north of Hillsbrad - through Alterac or Silverpine. Eastern Plaguelands is east of that. Light's Hope Chapel is the neutral camp in the east." },
+    { k = "stormwind ironforge orgrimmar undercity capital city", a = "Capitals: Stormwind (Elwynn Forest) and Ironforge (Dun Morogh), linked by the Deeprun Tram. Orgrimmar (Durotar) and Undercity (Tirisfal), linked by zeppelin. Darnassus and Thunder Bluff are on Kalimdor." },
+    { k = "boat boats ship ships dock harbor sail ocean", a = {
+        A = "Alliance boats: Menethil Harbor (Wetlands) sails to Auberdine (Darkshore) and to Theramore (Dustwallow Marsh). Auberdine sails to Rut'theran (Teldrassil). Booty Bay and Ratchet have a boat everyone can use.",
+        H = "Horde mostly uses zeppelins (ask me about those). The one boat for you: Booty Bay (Stranglethorn) to Ratchet (The Barrens) - everyone can ride it." } },
+    { k = "zeppelin zeppelins zep airship blimp tower", a = {
+        H = "Zeppelin towers sit just outside Orgrimmar and Undercity, plus Grom'gol in north Stranglethorn. Orgrimmar - Undercity, Orgrimmar - Grom'gol and Undercity - Grom'gol. Wait on the tower; the zep comes to you.",
+        A = "Zeppelins are Horde - their towers are full of guards. Use boats instead: Menethil Harbor in the Wetlands is your port to Kalimdor." } },
+    { k = "kalimdor eastern kingdoms other continent cross across switch continents", a = {
+        A = "Eastern Kingdoms to Kalimdor: boat from Menethil Harbor (Wetlands) to Auberdine (Darkshore) or to Theramore (Dustwallow). Or the neutral boat Booty Bay - Ratchet.",
+        H = "Zeppelin from Undercity or Grom'gol to Orgrimmar, and back. Or the neutral boat Booty Bay - Ratchet." } },
+    { k = "tram deeprun subway train underground", a = "The Deeprun Tram runs under the mountains between Stormwind and Ironforge - a couple of minutes, free. Enter it in Stormwind's Dwarven District or Ironforge's Tinker Town." },
+
+    -- dungeons and raids ---------------------------------------------------------
+    { k = "dungeons where list all locations entrance find dungeon", a = "Ask me about one by name, like \"where is Deadmines\". Early ones: Ragefire, Wailing Caverns, Deadmines, Shadowfang, Blackfathom, Stockade. The gear check shows the ones you're ready for.", act = "gearcheck" },
+    { k = "ragefire chasm rfc", a = "Ragefire Chasm is inside Orgrimmar, in the Cleft of Shadow. Alliance can't really get there." },
+    { k = "wailing caverns wc", a = "Wailing Caverns is in The Barrens, south-west of the Crossroads. The cave mouth is in the cliff above the oasis - follow the path up the hill." },
+    { k = "deadmines vc vancleef van cleef moonbrook", a = "The Deadmines is in Westfall: go to the ruined town of Moonbrook in the south, find the mine entrance in the big house, and follow the tunnel down." },
+    { k = "shadowfang keep sfk", a = "Shadowfang Keep is the castle in southern Silverpine Forest, above the village of Pyrewood. Horde reach it from Undercity; Alliance come up from Hillsbrad." },
+    { k = "blackfathom deeps bfd", a = "Blackfathom Deeps is on the north-west coast of Ashenvale (Zoram Strand). The entrance is partly underwater by the temple ruins." },
+    { k = "stockade stockades stocks prison", a = "The Stockade is a prison inside Stormwind City. Alliance only, really - Horde would have to fight through the whole city." },
+    { k = "gnomeregan gnomer", a = "Gnomeregan is in western Dun Morogh, the old gnome city. Follow the road west from Kharanos to the big entrance." },
+    { k = "razorfen kraul rfk", a = "Razorfen Kraul is in the southern Barrens, at the bottom west near the Thousand Needles border. Big bramble entrance." },
+    { k = "razorfen downs rfd", a = "Razorfen Downs is on the southern edge of the Barrens, right by the Great Lift to Thousand Needles." },
+    { k = "scarlet monastery sm graveyard library armory cathedral", a = "Scarlet Monastery is in the north-east of Tirisfal Glades. It has four wings: Graveyard (easiest), Library, Armory, Cathedral." },
+    { k = "uldaman uld", a = "Uldaman is in the north of the Badlands, dug into the mountain. The front entrance is through a cave full of dwarves." },
+    { k = "zul'farrak zulfarrak zf", a = "Zul'Farrak is in north-west Tanaris - head west from Gadgetzan into the troll city." },
+    { k = "maraudon mara", a = "Maraudon is in Desolace, in the west. Several entrances, all down in the valley with the centaur." },
+    { k = "sunken temple atal'hakkar st", a = "The Sunken Temple is in the Swamp of Sorrows, in the Pool of Tears lake. Swim down to the temple in the middle." },
+    { k = "blackrock depths brd emperor", a = "Blackrock Depths is inside Blackrock Mountain (between Searing Gorge and Burning Steppes). Go in, then down the chains to the bottom - the portal is there." },
+    { k = "blackrock spire lbrs ubrs upper lower", a = "Blackrock Spire is inside Blackrock Mountain too - go up the chains to the top instead of down. Upper Spire needs a key from a quest in Lower." },
+    { k = "dire maul dm", a = "Dire Maul is in the middle of Feralas - a big ruined elf city. East, West and North wings." },
+    { k = "scholomance scholo", a = "Scholomance is on the island of Caer Darrow in Western Plaguelands - wade across the lake. You need the Skeleton Key from a quest chain." },
+    { k = "stratholme strat", a = "Stratholme is the burned city in the far north of Eastern Plaguelands. Two doors: the main gate (live side) and the service entrance (undead side)." },
+    { k = "molten core mc ragnaros", a = "Molten Core is a level 60 raid for 40. It's through Blackrock Depths inside Blackrock Mountain - after the attunement quest, Lothos Riftwaker on the mountain's ledge can teleport you straight in." },
+    { k = "onyxia ony lair", a = "Onyxia's Lair is a level 60 raid in southern Dustwallow Marsh, in the Wyrmbog. You need the attunement quest chain first." },
+    { k = "zul'gurub zulgurub zg", a = "Zul'Gurub is a 20-player raid in north-east Stranglethorn Vale." },
+    { k = "blackwing lair bwl nefarian", a = "Blackwing Lair is at the very top of Blackrock Spire. You need to be attuned through Upper Blackrock Spire." },
+    { k = "ahn'qiraj ahnqiraj aq gates", a = "Ahn'Qiraj is in the south of Silithus, behind the big Scarab Wall gate." },
+
     -- rogue ------------------------------------------------------------------
     { k = "stealth sneak hide invisible rogue", a = "Stealth hides you from most enemies, but you move slower. Sneak up and open with a big attack from stealth - most rogue fights start this way." },
     { k = "combo points combo point builder finisher circles", a = "Builders like Sinister Strike put combo points on your target (up to 5). Finishers like Eviscerate spend them - more points, bigger hit." },
