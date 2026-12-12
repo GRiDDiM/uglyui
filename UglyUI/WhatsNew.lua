@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.9-beta", lines = {
+        "|cffffd200Uggo, your helper bot|r - click him or |cffffd200What now?|r for the one thing to do next, or ask in plain words (\"how do I get to Booty Bay\"). He knows boats, zeppelins, zones and every dungeon entrance. Quick buttons along his top open your most-used windows. |cffffd200/uggo|r",
+        "|cffffd200New: Fishing|r - with a pole on, double right-click to cast, a louder splash, a lure timer with one-click lure, and a catch log per zone. |cffffd200/ufish|r, settings in |cffffd200/ugly|r > Fishing.",
+        "|cffffd200Welcome tour and Fill your bars|r - setup asks if you're new to WoW, gives a short tour, and can put your spells on your bars (|cffffd200/ufill|r any time).",
+        "|cffffd200Working features are on by default|r - the look you pick (Minimal / Balanced / Extravagant) only changes visuals and sound now.",
+        "Mini-game scores brag in |cffffd200say|r instead of guild chat.",
+    } },
     { version = "1.5.8-beta", lines = {
         "|cffffd200Quest log zones|r - each zone in the quest log shows how many quests you have there and how many are ready to turn in. The best zone for XP right now gets a gold bar and a star. Blue \194\187 marks a zone a breadcrumb quest sends you to (|cff55ccffnew|r if you've never been). Settings: |cffffd200/ugly|r > Quest log.",
         "|cffffd200Looking for group|r - LFG / LFM buttons on quests post the quest link in General (Trade in capitals); LFM lets you pick tank, heals and DPS. The |cffffd200Group quests|r button on the quest log lists your group quests, and the |cffffd200group radar|r (|cffffd200/ugr|r) spots people in chat grouping for them, with Whisper and Invite buttons.",

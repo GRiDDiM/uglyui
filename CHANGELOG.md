@@ -2,7 +2,7 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
-## Unreleased
+## 1.5.9-beta (2026-12-12)
 - New Fishing module: with a pole on, double right-click to cast, a louder splash (music and ambience go quiet), auto loot while fishing, a lure timer with one-click lure, and a catch log per zone that tells you when too many fish get away. /ufish, settings in /ugly > Fishing.
 - Uggo has a one-row quick-access toolbar under his drag bar: settings, gear check, quest log, talents, group radar, damage meter, goals, what to press, games, bags, world map, crafting helper and macros (toggle in /ugly > Uggo).
 - Mini-games: "Brag in guild" is now "Brag in say" - game scores stay out of guild chat.
