@@ -3,6 +3,7 @@
 All releases so far are betas for WoW Forever, published on CurseForge.
 
 ## Unreleased
+- Mini-games: "Brag in guild" is now "Brag in say" - game scores stay out of guild chat.
 - Uggo now sits right on top of your chat window (and follows it), has a drag bar on top, and `/uggo home` puts him back.
 - Uggo knows the way: boats, zeppelins, the tram, how to reach most zones, and where every dungeon and raid entrance is (Alliance and Horde directions), including Forever's new routes: Stormwind Harbor, the Menethil-Southshore-Auberdine loop, the Tanaris-Riverglades ferry, skycutters and Hyjal.
 - **New module: Uggo, your helper bot.** A little scrap-metal robot in a panel with a speech bubble, one short message at a time. Click him (or **What now?**) for the single most useful next step: hand in a finished quest, spend a talent point, sell junk when your bags are full, repair, visit your trainer, or the best zone for XP. Type a question in plain words ("how do I repair", "what are combo points") and he answers from a built-in list of WoW basics, rogue basics and every UglyUI feature, with a button when there's something to open. He gives one-line tips the first time you meet a vendor, mailbox, flight master, trainer, dungeon or die, nudges you when your bags are full or gear is breaking, and never talks in combat (except to help when you die). He works offline and says so when he doesn't know. Quiet / Normal / Chatty on the new Uggo page in `/ugly`; shrink him to a bouncing head; `/uggo` and `/uggo <question>`.

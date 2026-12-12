@@ -422,14 +422,14 @@ local function Brag(channel)
     pcall(SendChatMessage, msg, channel)
 end
 
-local bragParty, bragGuild, playBtn, worldBtn
+local bragParty, bragSay, playBtn, worldBtn
 
 local function BragButtons()
     local inGroup = IsInGroup and IsInGroup()
     local raid = IsInRaid and IsInRaid()
     bragParty:SetText(raid and "Brag in raid" or "Brag in party")
     bragParty:SetShown(state == "over" and inGroup and true or false)
-    bragGuild:SetShown(state == "over" and IsInGuild and IsInGuild() and true or false)
+    bragSay:SetShown(state == "over")
 end
 
 function Banner(big, small)
@@ -616,8 +616,9 @@ playBtn = Button("Play", 90, function() if state == "run" then Pause() else Jump
 playBtn:SetPoint("LEFT", worldBtn, "RIGHT", 6, 0)
 bragParty = Button("Brag in party", 120, function() Brag((IsInRaid and IsInRaid()) and "RAID" or "PARTY") end)
 bragParty:SetPoint("BOTTOMRIGHT", -12, 12)
-bragGuild = Button("Brag in guild", 120, function() Brag("GUILD") end)
-bragGuild:SetPoint("RIGHT", bragParty, "LEFT", -6, 0)
+-- game scores go to /say, never guild chat (guilds asked us to keep them out)
+bragSay = Button("Brag in say", 120, function() Brag("SAY") end)
+bragSay:SetPoint("RIGHT", bragParty, "LEFT", -6, 0)
 local tip = W:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 tip:SetPoint("LEFT", playBtn, "RIGHT", 10, 0)
 tip:SetText("Space / W / Up / click: jump   P: pause   Esc: close")
