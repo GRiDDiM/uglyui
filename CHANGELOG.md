@@ -2,6 +2,9 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## Unreleased
+- **Working features are on by default.** The look you pick in setup (Minimal / Balanced / Extravagant) now only decides the visual and sound extras: screen edge art, fanfare, XP bar, ticker, minimap style, unit frames, nameplates, combat text and the chat / friends themes. Everything that does a job, such as the gear check, Ding!, quests and the quest log, bags, Treasurer, talents, crafting, goals, buffs, damage meter, rotation helper and sidebars, is on whatever look you pick. Players whose setup left those off get them turned on once, with a chat line saying which (switch any off again in `/ugly` > Modules). Changing the look in settings later never turns off a working feature.
+
 ## 1.5.8-beta (2026-12-11)
 - **Quest log zones.** Every zone header in the quest log shows how many quests you have there and how many are ready to turn in. The zone worth the most XP for you right now gets a gold bar and a star. It weighs each quest's XP, how close it is to done, finished quests waiting to be handed in, quest levels against yours, and whether you're already there. Dungeons, battlegrounds, class and profession headers are never picked, and it doesn't flip back and forth between two close zones. **Breadcrumb quests** (go talk to someone somewhere else) put a blue » on the zone they send you to, and "new" when you've never explored it. Hover a zone header for quest levels, XP left and breadcrumbs. The same marks show in the quest tracker and on continent maps. New **Quest log** page in `/ugly`.
 

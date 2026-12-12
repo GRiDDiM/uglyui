@@ -243,15 +243,23 @@ ns.STYLE_LEVELS = {
     { key = "balanced", name = "Balanced", desc = "Normal size, soft edge glow, energy XP bar, victory screens and key sounds." },
     { key = "extravagant", name = "Extravagant", desc = "Everything on: edge art and crackle, ticker, score HUD, announcer voice, all the fanfare." },
 }
--- which optional modules each flair level loads (everything for Extravagant)
+-- The flair level only decides the look-and-sound modules. Everything that does a job (gear check,
+-- quests, bags, Treasurer, helpers...) always follows its own default, whatever the flair level.
+local VISUAL_MODULES = { viewport = true, fanfare = true, xpbar = true, ticker = true, minimap = true,
+                         frames = true, plates = true, fct = true, chatpane = true, friends = true }
+ns.VISUAL_MODULES = VISUAL_MODULES
+-- which look-and-sound modules each flair level loads (all of them for Extravagant)
 local STYLE_MODULES = {
-    minimal  = { drawer = true, hazards = true, arrow = true, chat = true, helpers = true, macros = true, xpbar = true, panic = true },
-    balanced = { drawer = true, hazards = true, arrow = true, chat = true, helpers = true, macros = true, xpbar = true, panic = true,
-                 viewport = true, fanfare = true, frames = true, minimap = true, plates = true, fct = true },
+    minimal  = { xpbar = true },
+    balanced = { viewport = true, fanfare = true, frames = true, minimap = true, plates = true, fct = true, xpbar = true,
+                 chatpane = true, friends = true },
 }
 function ns.StyleModules(key)
     local out, set = {}, STYLE_MODULES[key]
-    for _, m in ipairs(ns.MODULE_LIST or {}) do out[m.key] = (set == nil) or set[m.key] or false end
+    for _, m in ipairs(ns.MODULE_LIST or {}) do
+        if VISUAL_MODULES[m.key] then out[m.key] = (set == nil) or set[m.key] or false
+        else out[m.key] = m.default and true or false end
+    end
     return out
 end
 
@@ -292,7 +300,10 @@ function ns.ApplyStyleLevel(key, keepModules)
     if not keepModules and ns.MODULE_LIST then
         local want = ns.StyleModules(key)
         for _, m in ipairs(ns.MODULE_LIST) do
-            if (db.modules and db.modules[m.key] or false) ~= want[m.key] then ns.SetModule(m.key, want[m.key]) end
+            -- changing the flair level later only swaps look-and-sound modules; it never turns off a working feature
+            if VISUAL_MODULES[m.key] and (db.modules and db.modules[m.key] or false) ~= want[m.key] then
+                ns.SetModule(m.key, want[m.key])
+            end
         end
     end
     if ns.ApplyFCTPreset then ns.ApplyFCTPreset(ext and "extravagant" or (min and "minimal" or "basic")) end

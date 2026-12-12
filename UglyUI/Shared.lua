@@ -154,6 +154,24 @@ end
 function ns.LoadModules()
     local db = DB()
     if type(db.modules) ~= "table" then db.modules = {} end
+    -- once (1.5.9): the setup used to leave working features like the gear check, quests and bags off on the
+    -- Minimal and Balanced looks. Turn those back on; the look only decides the visual and sound modules now.
+    if not db.functionalOn and next(db.modules) ~= nil then
+        local turned = {}
+        for _, m in ipairs(ns.MODULE_LIST) do
+            if m.default and db.modules[m.key] == false and not (ns.VISUAL_MODULES and ns.VISUAL_MODULES[m.key]) then
+                db.modules[m.key] = true
+                if m.data then ns.Sub(m.data).enabled = true end
+                turned[#turned + 1] = m.name
+            end
+        end
+        if #turned > 0 then
+            C_Timer.After(8, function()
+                P("turned on: " .. table.concat(turned, ", ") .. ". Switch any of them off in /ugly > Modules.")
+            end)
+        end
+    end
+    db.functionalOn = true
     for _, m in ipairs(ns.MODULE_LIST) do
         if db.modules[m.key] == nil then Seed(db, m) end
         if db.modules[m.key] then TryLoad(m) end
