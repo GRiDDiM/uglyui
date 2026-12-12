@@ -3,6 +3,7 @@
 All releases so far are betas for WoW Forever, published on CurseForge.
 
 ## Unreleased
+- **Fill your bars.** A new step in the quick setup offers to put your spells on the bars you picked: the spells you know at your level, most useful first, on empty buttons only (nothing you already placed is moved). Shaman and Rogue get the rotation helper's order; every class gets its class spells before racials and the rest. Run it again after you learn new spells with **Fill my bars** on the General tab or `/ufill`.
 - **Working features are on by default.** The look you pick in setup (Minimal / Balanced / Extravagant) now only decides the visual and sound extras: screen edge art, fanfare, XP bar, ticker, minimap style, unit frames, nameplates, combat text and the chat / friends themes. Everything that does a job, such as the gear check, Ding!, quests and the quest log, bags, Treasurer, talents, crafting, goals, buffs, damage meter, rotation helper and sidebars, is on whatever look you pick. Players whose setup left those off get them turned on once, with a chat line saying which (switch any off again in `/ugly` > Modules). Changing the look in settings later never turns off a working feature.
 
 ## 1.5.8-beta (2026-12-11)

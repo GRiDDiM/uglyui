@@ -607,6 +607,9 @@ PAGES[#PAGES + 1] = { "General", function(p)
         .. "Controller buttons work on the controller bar. Right-click a button to clear it, Esc to finish.")
     bindBtn.Refresh = function(self) self:SetText(cfg.bindActive and "Done binding" or "Keybind mode") end
     widgets[#widgets + 1] = bindBtn
+    PushButton(p, R, -232, 206, "Fill my bars", function() if ns.FillBars then ns.FillBars(true) end end, "Fill my bars",
+        "Puts the spells you know on the empty buttons of the bars you use, most useful first (Shaman and Rogue in the rotation "
+        .. "helper's order). Nothing already on a button is moved. Run it after you learn new spells. Also /ufill.")
     Note(p, L, -262, "Drag spells and macros onto the bars (unlock the bars, or hold Alt). Mouse bar = action slots "
         .. "109-120. Controller bar and touchpad share the same slots as Blizzard's controller UI, so all three show the same spells.")
 

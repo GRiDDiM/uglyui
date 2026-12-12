@@ -72,7 +72,7 @@ stepText:SetPoint("TOPRIGHT", 0, -2)
 local pages = {}
 local current = 1
 local choice = { layout = "mouse", withMouse = false, hideBlizz = true, sidebars = "none", theme = "lightning", style = "balanced",
-                 helpers = { totems = true, imbue = true, procs = true, hud = true }, macrosNow = false,
+                 helpers = { totems = true, imbue = true, procs = true, hud = true }, macrosNow = false, fillBars = true,
                  modules = {} }
 
 -- small widgets -------------------------------------------------------------
@@ -255,6 +255,21 @@ Page("Want some sidebars?", function(p)
     p.sync[1] = function() for _, x in ipairs(cards) do x.sel:SetShown(x.key == choice.sidebars) end end
 end)
 
+Page("Fill your bars?", function(p)
+    Text(p, 0, "UglyUI can put your spells on the bars you just picked: the spells you know right now at your level, "
+        .. "most useful first, on the empty buttons. Nothing already on a button is moved or replaced.", "GameFontHighlightSmall")
+    local yes = Card(p, 300, 52, "Interface\\Icons\\INV_Misc_Book_09", "Fill them for me", "Your class spells, best first, on the empty buttons.",
+        function() choice.fillBars = true p.sync[1]() end)
+    yes:SetPoint("TOPLEFT", 0, -50)
+    local no = Card(p, 300, 52, "Interface\\Icons\\INV_Misc_PocketWatch_01", "I'll do it myself", "Drag spells from your spellbook (P) onto the bars.",
+        function() choice.fillBars = false p.sync[1]() end)
+    no:SetPoint("TOPLEFT", 312, -50)
+    Text(p, -118, "Shaman and Rogue get the rotation helper's order (your main attacks first). Every class gets its "
+        .. "class spells before the rest. After you level up and learn new spells, |cffffd200Fill my bars|r on the General "
+        .. "tab (/ugly) or |cffffd200/ufill|r adds the new ones to empty buttons.", "GameFontDisableSmall")
+    p.sync[1] = function() yes.sel:SetShown(choice.fillBars) no.sel:SetShown(not choice.fillBars) end
+end)
+
 Page("Pick a theme", function(p)
     local cards = {}
     for i, th in ipairs(ns.THEMES) do
@@ -390,6 +405,167 @@ Page("You're all set!", function(p)
     Text(p, -110, "Have fun out there. Stay ugly.", "GameFontNormal")
 end)
 
+---------------------------------------------------------------------------
+-- Fill my bars: the spells you know, most useful first, onto the empty buttons of the bars you use.
+-- Never moves or replaces anything; spells already on a bar are skipped. Out of combat only.
+---------------------------------------------------------------------------
+local BOOK = BOOKTYPE_SPELL or "spell"
+local function P(msg) ns.P(msg) end
+local SKIP_SPELLS = {}
+for _, n in ipairs({ "Attack", "Auto Attack", "First Aid", "Cooking", "Fishing", "Alchemy", "Blacksmithing", "Enchanting",
+    "Engineering", "Herbalism", "Find Herbs", "Mining", "Find Minerals", "Smelting", "Skinning", "Tailoring",
+    "Leatherworking", "Disenchant", "Jewelcrafting", "Prospecting", "Inscription", "Milling", "Basic Campfire",
+    "Survey", "Archaeology", "Riding", "Track Humanoids" }) do SKIP_SPELLS[n] = true end
+
+local function SpellName(id)
+    if not id then return end
+    if C_Spell and C_Spell.GetSpellName then local ok, n = pcall(C_Spell.GetSpellName, id) if ok and n then return n end end
+    if GetSpellInfo then return (GetSpellInfo(id)) end
+end
+
+-- every active spell in your spellbook, highest rank only, in spellbook order (class tabs, then General)
+local function Spellbook()
+    local order, byName = {}, {}
+    local function add(e)
+        if not e.name or SKIP_SPELLS[e.name] then return end
+        if byName[e.name] then
+            for k, v in pairs(e) do byName[e.name][k] = v end   -- a later rank replaces the earlier one
+        else
+            byName[e.name] = e
+            order[#order + 1] = e
+        end
+    end
+    local SB = C_SpellBook
+    if SB and SB.GetNumSpellBookSkillLines and SB.GetSpellBookItemInfo then
+        local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+        local SPELL = Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell or 1
+        for t = 1, SB.GetNumSpellBookSkillLines() or 0 do
+            local li = SB.GetSpellBookSkillLineInfo(t)
+            if li and not li.shouldHide and not (li.offSpecID and li.offSpecID ~= 0) then
+                for k = li.itemIndexOffset + 1, li.itemIndexOffset + li.numSpellBookItems do
+                    local ok, it = pcall(SB.GetSpellBookItemInfo, k, bank)
+                    if ok and it and it.itemType == SPELL and not it.isPassive and not it.isOffSpec and it.spellID then
+                        add({ id = it.spellID, name = it.name, tab = t, index = k, bank = bank })
+                    end
+                end
+            end
+        end
+    elseif GetNumSpellTabs then
+        for t = 1, GetNumSpellTabs() or 0 do
+            local _, _, offset, num = GetSpellTabInfo(t)
+            for k = (offset or 0) + 1, (offset or 0) + (num or 0) do
+                local kind, id = GetSpellBookItemInfo(k, BOOK)
+                local passive = IsPassiveSpell and IsPassiveSpell(k, BOOK)
+                if kind == "SPELL" and id and not passive then
+                    add({ id = id, name = GetSpellBookItemName(k, BOOK), tab = t, index = k, bank = BOOK })
+                end
+            end
+        end
+    end
+    return order, byName
+end
+
+-- the order to place them in: the rotation helper's picks for your class first, then class spells, then the rest
+local function FillOrder()
+    local order, byName = Spellbook()
+    local out, used = {}, {}
+    local function take(e) if e and not used[e.name] then used[e.name] = true out[#out + 1] = e end end
+    local R = ns.ROTATIONS and ns.ROTATIONS[ns.PLAYER_CLASS]
+    if R and R.specs then
+        local spec = (ns.WornSpecSet and ns.WornSpecSet()) or (ns.GearSpec and ns.GearSpec() ~= "" and ns.GearSpec()) or R.default
+        local sets = R.specs[spec] or R.specs[R.default] or {}
+        for _, set in ipairs(sets) do
+            for _, step in ipairs(set.steps or {}) do
+                local names = type(step[1]) == "table" and step[1] or { step[1] }
+                for _, n in ipairs(names) do if byName[n] then take(byName[n]) break end end
+            end
+        end
+    end
+    for _, e in ipairs(order) do if e.tab ~= 1 then take(e) end end   -- class tabs
+    for _, e in ipairs(order) do take(e) end                          -- General: racials and the like
+    return out
+end
+
+-- the empty-able buttons of the bars you use, most reachable first
+local function FillSlots()
+    local db, slots = ns.GetDB(), {}
+    local function add(s) if s then slots[#slots + 1] = s end end
+    if db.showPad and ns.PadSlot then
+        for page = 1, (ns.NUM_PAGES or 4) do
+            for i = 1, 7 do add(ns.PadSlot(db.set or 1, page, i)) end   -- A (8) stays jump
+        end
+    end
+    if db.std and db.std.enabled and ns.STD_BARS then
+        for _, def in ipairs(ns.STD_BARS) do
+            if db.std.bars and db.std.bars[def.key] then for i = 1, 12 do add(def.start + i - 1) end end
+        end
+    end
+    if db.touch and db.touch.show and ns.TouchSlot then for g = 1, 20 do add(ns.TouchSlot(g)) end end
+    if db.showMouse then for j = 1, 12 do add(108 + j) end end
+    local sb = db.sidebars and db.sidebars.bars
+    if sb and ns.ModuleOn and ns.ModuleOn("sidebars") then
+        local starts = { 145, 157, 169 }
+        for n = 1, 3 do
+            local S = sb[n]
+            if type(S) == "table" and S.on then
+                for i = 1, math.max(1, math.min(12, tonumber(S.buttons) or 12)) do add(starts[n] + i - 1) end
+            end
+        end
+    end
+    return slots
+end
+
+local function Pickup(e)
+    ClearCursor()
+    if C_Spell and C_Spell.PickupSpell then pcall(C_Spell.PickupSpell, e.id)
+    elseif PickupSpell then pcall(PickupSpell, e.id) end
+    if not (GetCursorInfo and GetCursorInfo()) then
+        if C_SpellBook and C_SpellBook.PickupSpellBookItem then pcall(C_SpellBook.PickupSpellBookItem, e.index, e.bank)
+        elseif PickupSpellBookItem then pcall(PickupSpellBookItem, e.index, e.bank) end
+    end
+    return GetCursorInfo and GetCursorInfo() == "spell"
+end
+
+function ns.FillBars(verbose)
+    if InCombatLockdown() then P("can't fill your bars in combat - try again after the fight.") return 0 end
+    local onBar = {}
+    for s = 1, 180 do
+        local kind, id = GetActionInfo(s)
+        if kind == "spell" and id then local n = SpellName(id) if n then onBar[n] = true end end
+    end
+    local queue = {}
+    for _, e in ipairs(FillOrder()) do if not onBar[e.name] then queue[#queue + 1] = e end end
+    local placed, names, q = 0, {}, 1
+    for _, slot in ipairs(FillSlots()) do
+        if q > #queue then break end
+        if not HasAction(slot) then
+            while q <= #queue do
+                local e = queue[q]
+                q = q + 1
+                if Pickup(e) then
+                    PlaceAction(slot)
+                    ClearCursor()
+                    if HasAction(slot) then placed = placed + 1 names[#names + 1] = e.name break end
+                end
+            end
+        end
+    end
+    ClearCursor()
+    if verbose then
+        if placed > 0 then
+            P(("put %d spell%s on your bars: %s."):format(placed, placed == 1 and "" or "s", table.concat(names, ", ")))
+        elseif #queue == 0 then
+            P("every spell you know is already on your bars.")
+        else
+            P("no empty buttons left on your bars - turn on a sidebar (/ugly > Sidebars) for more room.")
+        end
+    end
+    return placed
+end
+
+SLASH_UGLYUIFILL1 = "/ufill"
+SlashCmdList.UGLYUIFILL = function() ns.FillBars(true) end
+
 -- navigation -----------------------------------------------------------------
 local back = Btn(f, 110, 28, "Back", function() end)
 back:SetPoint("BOTTOMLEFT", 24, 16)
@@ -441,6 +617,8 @@ local function Finish()
     ns.SafeApply()
     ns.Sfx("start")
     f:Hide()
+    -- a moment later, once the bars (and sidebars) the setup turned on have been built
+    if choice.fillBars and ns.FillBars then C_Timer.After(1.5, function() ns.FillBars(true) end) end
     if choice.macrosNow and ns.OpenConfigTab then ns.OpenConfigTab("Macros") end
 end
 
