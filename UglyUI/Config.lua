@@ -2352,9 +2352,11 @@ do
     for i, n in ipairs(PAGE_ORDER) do rank[n] = i end
     table.sort(PAGES, function(a, b) return (rank[a[1]] or 99) < (rank[b[1]] or 99) end)
 end
-local function PageAvailable(def)
+-- every page shows in the list; a page whose module isn't running explains how to get it (see BuildPage)
+local function PageAvailable(def) return true end
+local function PageModuleMissing(def)
     local mod = PAGE_MODULE[def[1]]
-    return not mod or ns.ModuleLoaded(mod)
+    return mod and not ns.ModuleLoaded(mod) and mod or nil
 end
 
 ---------------------------------------------------------------------------
@@ -2685,9 +2687,50 @@ local function BuildConfig()
         end
         sub:SetText("|cff888888-|r  " .. PAGES[n][1])
     end
+    -- placeholder for a feature whose module isn't loaded: why, and how to fix it
+    local function MissingPage(i, mod)
+        local pg, def = pages[i], PAGES[i]
+        if not pg.missing then
+            local f = CreateFrame("Frame", nil, pg)
+            f:SetAllPoints()
+            pg.missing = f
+            Heading(f, L, -6, def[1])
+            f.note = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            f.note:SetPoint("TOPLEFT", L, -30)
+            f.note:SetWidth(470)
+            f.note:SetJustifyH("LEFT")
+            f.note:SetSpacing(4)
+            f.btn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+            f.btn:SetSize(160, 24)
+            f.btn:SetText("Turn it on")
+            f.btn:SetScript("OnClick", function()
+                ns.SetModule(mod, true)
+                C_Timer.After(0.2, function() if cfg and cfg.ShowPageByName then cfg.ShowPageByName(def[1]) end end)
+            end)
+        end
+        local f, m = pg.missing, ns.MODULE_BY_KEY[mod]
+        local name = m and m.name or def[1]
+        local folder = m and m.addon or ("UglyUI_" .. def[1])
+        if ns.ModuleOn(mod) then
+            f.note:SetText(("|cffffd200%s isn't running yet.|r\n\nIt's switched on, but WoW only finds new addon folders "
+                .. "after a full restart. Exit the game completely and start it again - a /reload isn't enough.\n\n"
+                .. "Still missing after that? Make sure |cffffd200%s|r is ticked in the AddOns list on the character screen."):format(name, folder))
+            f.btn:Hide()
+        else
+            f.note:SetText(("|cffffd200%s is switched off.|r\n\n%s\n\nTurn it on here or on the Modules page."):format(name, m and m.desc or ""))
+            f.btn:ClearAllPoints()
+            f.btn:SetPoint("TOPLEFT", f.note, "BOTTOMLEFT", 0, -14)
+            f.btn:Show()
+        end
+        f:Show()
+    end
+
     local function BuildPage(i)
         local pg, def = pages[i], PAGES[i]
-        if pg.built or not PageAvailable(def) then return end
+        if pg.built then return end
+        local mod = PageModuleMissing(def)
+        if mod then MissingPage(i, mod) return end
+        if pg.missing then pg.missing:Hide() end
         pg.built = true
         building = i
         local ok, err = pcall(def[2], pg)

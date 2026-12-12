@@ -514,8 +514,16 @@ local active = SPECS[1]
 local function IsSpec(n) for _, s in ipairs(SPECS) do if s == n then return true end end end
 
 local function TalentSpec()
-    if not (GetNumTalentTabs and GetTalentTabInfo) then return end
     local best, most = nil, 0
+    -- the Talents module reads WoW Forever's newer talent system (the old per-tree count is always 0 there)
+    if ns.TalentTreesSpent then
+        for _, tr in ipairs(ns.TalentTreesSpent()) do
+            local name = SPEC_ALIAS[tr.name] or tr.name
+            if IsSpec(name) and tr.spent > most then best, most = name, tr.spent end
+        end
+        if best then return best end
+    end
+    if not (GetNumTalentTabs and GetTalentTabInfo) then return end
     for tab = 1, GetNumTalentTabs() or 0 do
         local r = { pcall(GetTalentTabInfo, tab) }
         local name, spent

@@ -253,6 +253,20 @@ local function Read()
     return ReadClassic()
 end
 
+-- points spent in each tree, for other modules working out your spec: { { name =, spent = }, ... }.
+-- Works with WoW Forever's newer talent system, where the old per-tree count always says 0. Cached briefly.
+local spentAt, spentList = -100, {}
+function ns.TalentTreesSpent()
+    if GetTime() - spentAt > 3 then
+        spentAt = GetTime()
+        spentList = {}
+        if pcall(Read) then
+            for i, tr in ipairs(trees) do spentList[i] = { name = tr.name, spent = tr.spent or 0 } end
+        end
+    end
+    return spentList
+end
+
 -- your rank in a talent, by name (0 if you don't have it). Used by the Gear module so talents like
 -- Mental Dexterity (Intellect -> attack power) count in gear scores. Cached for a few seconds.
 local rankCache, rankAt = {}, -100
