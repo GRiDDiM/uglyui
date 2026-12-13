@@ -234,22 +234,72 @@ end
 -- before 20, no trinkets before 40). Raids: blues at the item level below (our own guess, not Blizzard's).
 -- Ready = at least that (green), close = 85% of it (yellow), under that = red.
 ---------------------------------------------------------------------------
+-- Starting levels are WoW Forever's (Dec 2026: the game's group finder, Blizzard's list of the new
+-- dungeons, and guides that copy the in-game numbers). On top of that, SyncLevels() below reads the
+-- group finder's own levels at run time whenever the game offers them, so a Blizzard change fixes itself.
 local INSTANCES = {
     { "Ragefire Chasm", 13, 18 }, { "Hall of Thanes", 13, 18 }, { "Ruins of Lordaeron", 15, 20 },
-    { "Wailing Caverns", 17, 25 }, { "The Deadmines", 18, 23 }, { "Blackfathom Deeps", 20, 30 },
-    { "Shadowfang Keep", 22, 30 }, { "The Stockade", 22, 30 }, { "Excavation Site", 24, 29 },
-    { "SM: Graveyard", 26, 36 }, { "City of Dalaran", 28, 33 }, { "Gnomeregan", 29, 38 },
-    { "SM: Library", 29, 39 }, { "Razorfen Kraul", 30, 40 }, { "SM: Armory", 32, 42 },
-    { "SM: Cathedral", 35, 45 }, { "The Drowned City", 35, 40 }, { "Razorfen Downs", 40, 50 },
-    { "Krol'dok Stronghold", 40, 55 }, { "Uldaman", 42, 52 }, { "Zul'Farrak", 44, 54 }, { "Maraudon", 46, 55 },
-    { "Alcaz Prison", 48, 53 }, { "Sunken Temple", 52, 58 }, { "Blackrock Depths", 52, 60 },
-    { "Dire Maul", 54, 60 }, { "Blackmaw Hold", 55, 60 }, { "Lower Blackrock Spire", 55, 60 },
-    { "Upper Blackrock Spire", 56, 60 }, { "Scholomance", 58, 60 }, { "Stratholme", 58, 60 },
-    { "Shaper's Terrace", 58, 60 },
+    { "The Deadmines", 16, 24 }, { "Wailing Caverns", 17, 25 }, { "Shadowfang Keep", 18, 28 },
+    { "Blackfathom Deeps", 22, 30 }, { "The Stockade", 24, 30 }, { "Razorfen Kraul", 24, 32 },
+    { "Excavation Site", 24, 29 }, { "Gnomeregan", 25, 34 }, { "SM: Graveyard", 26, 36 },
+    { "City of Dalaran", 28, 33 }, { "SM: Library", 29, 39 }, { "SM: Armory", 32, 42 },
+    { "Razorfen Downs", 34, 44 }, { "SM: Cathedral", 35, 45 }, { "Uldaman", 35, 45 },
+    { "The Drowned City", 35, 40 }, { "Krol'dok Stronghold", 40, 45 }, { "Zul'Farrak", 42, 50 },
+    { "Maraudon", 42, 52 }, { "Sunken Temple", 45, 55 }, { "Blackrock Depths", 48, 58 },
+    { "Alcaz Prison", 48, 53 }, { "Lower Blackrock Spire", 53, 60 }, { "Dire Maul", 54, 60 },
+    { "Upper Blackrock Spire", 55, 60 }, { "Stratholme", 55, 60 }, { "Blackmaw Hold", 55, 60 },
+    { "Scholomance", 57, 60 }, { "Shaper's Terrace", 58, 60 },
     -- raids: name, level, level, item level, "raid size"
     { "Barrow Deeps", 60, 60, 58, "10" }, { "Hyjal Summit", 60, 60, 61, "20" }, { "Onyxia's Lair", 60, 60, 63, "40" },
 }
 ns.GEAR_CHECK_INSTANCES = INSTANCES
+
+-- the group finder's own levels, when the game has them: match activity names to ours
+local function Norm(n)
+    n = (n or ""):lower():gsub("^sm:", "scarlet monastery "):gsub("^the ", ""):gsub("stormwind ", "")
+    return (n:gsub("[^%a]", ""))
+end
+local synced = {}
+local function SyncLevels()
+    local L = C_LFGList
+    if not (L and L.GetAvailableCategories and L.GetAvailableActivities and L.GetActivityInfoTable) then return 0 end
+    local byName = {}
+    for _, d in ipairs(INSTANCES) do if not d[4] then byName[Norm(d[1])] = d end end
+    local n = 0
+    local okC, cats = pcall(L.GetAvailableCategories)
+    for _, cat in ipairs(okC and cats or {}) do
+        local okA, acts = pcall(L.GetAvailableActivities, cat)
+        for _, id in ipairs(okA and acts or {}) do
+            local okI, t = pcall(L.GetActivityInfoTable, id)
+            if okI and type(t) == "table" then
+                local key = Norm(t.fullName or t.shortName)
+                local d = byName[key]
+                if not d then   -- "Scarlet Monastery - Graveyard" and the like: unique containment only
+                    local hit
+                    for k, x in pairs(byName) do
+                        if #key >= 6 and (k:find(key, 1, true) or key:find(k, 1, true)) then
+                            if hit then hit = false break end
+                            hit = x
+                        end
+                    end
+                    d = hit or nil
+                end
+                local function Pos(...) for i = 1, select("#", ...) do local v = tonumber((select(i, ...))) if v and v > 0 then return v end end end
+                local lo = Pos(t.minLevelSuggestion, t.minLevel)
+                local hi = Pos(t.maxLevelSuggestion, t.maxLevel)
+                if d and lo and lo >= 1 and lo <= 60 then
+                    d[2] = lo
+                    if hi and hi >= lo and hi <= 60 then d[3] = hi end
+                    d.gsNeed, d.ugNeed = nil, nil
+                    synced[d[1]] = true
+                    n = n + 1
+                end
+            end
+        end
+    end
+    return n
+end
+ns.GearSyncLevels = SyncLevels
 
 local function RefSlots(level)
     if level < 20 then return FULL - 0.5625 - 1.125 - 1.125 end
@@ -982,6 +1032,7 @@ function M.init()
     db.gear.seen = type(db.gear.seen) == "table" and db.gear.seen or {}
     Prune()
     for _, e in ipairs({ "INSPECT_READY", "ADDON_LOADED", "PLAYER_EQUIPMENT_CHANGED", "EQUIPMENT_SWAP_FINISHED", "PLAYER_LEVEL_UP" }) do pcall(ev.RegisterEvent, ev, e) end
+    C_Timer.After(10, function() pcall(SyncLevels) end)
     HookTooltips()
     HookInspect()
     if C_EquipmentSet and C_EquipmentSet.UseEquipmentSet then
@@ -1003,6 +1054,13 @@ function M.init()
             return
         elseif cmd == "ding" then
             ns.P("your Ding! would say: " .. DingLine(UnitLevel("player") or 1))
+            return
+        elseif cmd == "levels" then
+            local n = SyncLevels()
+            ns.P(("dungeon levels (%d from the game's group finder, marked *):"):format(n))
+            for _, d in ipairs(INSTANCES) do
+                if not d[4] then ns.P(("  %s %d-%d%s"):format(d[1], d[2], d[3], synced[d[1]] and " *" or "")) end
+            end
             return
         elseif cmd == "announce" then
             OpenAnnounce(FindInstance(rest), nil)
