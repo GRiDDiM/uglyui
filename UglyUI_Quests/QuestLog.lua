@@ -687,6 +687,9 @@ local function Post(msg)
     if wait > 0 then ns.P(("wait %d more seconds before posting again."):format(math.ceil(wait))) return end
     lastPost = GetTime()
     SendChatMessage(msg, "CHANNEL", nil, id)
+    -- echo it: a chat tab that doesn't show General would make the post look like it never happened
+    local label = type(name) == "string" and ((name:match("^([^%-]+)") or name):gsub("%s+$", "")) or "chat"
+    ns.P(("posted in %s (/%d): %s"):format(label, id, msg))
 end
 
 local function LevelTag(q) return (q.level and q.level > 0) and (" (" .. q.level .. ")") or "" end
@@ -1020,6 +1023,7 @@ local function Reply(e)
         SendChatMessage(msg, "CHANNEL", nil, id)
     end
     lastReply = GetTime()
+    ns.P(("posted in %s: %s"):format(WhereLabel(e), msg))
 end
 
 local function MakeRadar()
