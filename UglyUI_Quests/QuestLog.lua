@@ -894,18 +894,20 @@ end
 local function ShortName(who) return (who or ""):match("^([^%-]+)") or who end
 
 local RadarRefresh
-local function RadarMatch(text, who)
+local function RadarMatch(text, who, ev, chanIndex, guid)
     if not (db and db.quests.radar) or type(text) ~= "string" or (ns.IsSecret and ns.IsSecret(text)) then return end
-    if ShortName(who) == UnitName("player") then return end
+    -- skip your own posts (by GUID: a name with spaces or a realm can fool a plain name check)
+    if type(guid) == "string" and guid ~= "" and guid == UnitGUID("player") then return end
+    if ShortName(who) == UnitName("player") or who == (GetUnitName and GetUnitName("player", true)) then return end
     local low = text:lower()
     local kind = LFKind(low)
     if not kind then return end
-    local what
+    local what, quest
     local qid = tonumber(text:match("|Hquest:(%d+)"))
-    if qid then local q = QuestByID(qid) if q and Info().quests and q.zone then what = q.title end end
+    if qid then local q = QuestByID(qid) if q and Info().quests and q.zone then what, quest = q.title, q end end
     if not what then
         for _, k in ipairs(RadarKeys()) do
-            if low:find(k[1], 1, k[3]) then what = k[2] break end
+            if low:find(k[1], 1, k[3]) then what, quest = k[2], k.q break end
         end
     end
     if not what then return end
@@ -916,7 +918,11 @@ local function RadarMatch(text, who)
         if e.who == who and e.what == what and now - e.t < 300 then fresh = false end   -- same person reposting
         if e.who == who or now - e.t > 900 then table.remove(radar, j) end
     end
-    table.insert(radar, 1, { who = who, text = text, kind = kind, what = what, t = now })
+    -- where they said it, so Reply answers in the same place (General /1, Trade, say, yell)
+    local where
+    if ev == "CHAT_MSG_CHANNEL" then where = tonumber(chanIndex)
+    elseif ev == "CHAT_MSG_YELL" then where = "YELL" else where = "SAY" end
+    table.insert(radar, 1, { who = who, text = text, kind = kind, what = what, q = quest, where = where, t = now })
     while #radar > 12 do table.remove(radar) end
     if fresh then
         if db.quests.radarSound and PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081) end
@@ -935,9 +941,39 @@ local function Invite(who)
     elseif InviteUnit then pcall(InviteUnit, who) end
 end
 
+-- answer them in the channel they posted in. Has to run from a click (the game requires it).
+local lastReply = 0
+local function ReplyText(e)
+    local name = ShortName(e.who)
+    local thing = e.q and QuestLink(e.q) or e.what
+    local me = ("lvl %d %s"):format(UnitLevel("player") or 0, UnitClass("player") or "")
+    if e.kind == "LFM" then
+        return ("%s - I'm on %s too, can I join? (%s)"):format(name, thing, me)
+    end
+    return ("%s - I'm on %s too, want to group? I can invite you. (%s)"):format(name, thing, me)
+end
+local function WhereLabel(e)
+    if e.where == "SAY" then return "say" elseif e.where == "YELL" then return "yell" end
+    local _, name = GetChannelName(e.where or 0)
+    return type(name) == "string" and ((name:match("^([^%-]+)") or name):gsub("%s+$", "")) or ("/" .. tostring(e.where))
+end
+local function Reply(e)
+    local wait = 15 - (GetTime() - lastReply)
+    if wait > 0 then ns.P(("wait %d more seconds before posting again."):format(math.ceil(wait))) return end
+    local msg = ReplyText(e)
+    if e.where == "SAY" or e.where == "YELL" then
+        SendChatMessage(msg, e.where)
+    else
+        local id = tonumber(e.where)
+        if not id or (GetChannelName(id) or 0) == 0 then ns.P("you've left the channel they posted in.") return end
+        SendChatMessage(msg, "CHANNEL", nil, id)
+    end
+    lastReply = GetTime()
+end
+
 local function MakeRadar()
     RF = CreateFrame("Frame", "UglyUIGroupRadar", UIParent)
-    RF:SetSize(330, 46)
+    RF:SetSize(390, 46)
     RF:SetFrameStrata("HIGH")
     RF:SetClampedToScreen(true)
     RF:EnableMouse(true)
@@ -970,17 +1006,39 @@ local function RadarRow(i)
     local r = RF.rows[i]
     if r then return r end
     r = CreateFrame("Frame", nil, RF)
-    r:SetSize(310, 20)
+    r:SetSize(370, 20)
     r:SetPoint("TOPLEFT", 10, -26 - (i - 1) * 22)
     r:EnableMouse(true)
     r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.text:SetPoint("LEFT")
-    r.text:SetPoint("RIGHT", -112, 0)
+    r.text:SetPoint("RIGHT", -166, 0)
     r.text:SetJustifyH("LEFT") r.text:SetWordWrap(false)
     r.w = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
     r.w:SetSize(58, 18) r.w:SetPoint("RIGHT", -52, 0) r.w:SetText("Whisper")
     r.inv = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
     r.inv:SetSize(50, 18) r.inv:SetPoint("RIGHT") r.inv:SetText("Invite")
+    r.rep = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+    r.rep:SetSize(50, 18) r.rep:SetPoint("RIGHT", r.w, "LEFT", -4, 0) r.rep:SetText("Reply")
+    r.rep:SetScript("OnClick", function(self) Reply(self:GetParent().e) end)
+    r.rep:SetScript("OnEnter", function(self)
+        local e = self:GetParent().e
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Reply in " .. WhereLabel(e))
+        GameTooltip:AddLine(ReplyText(e), 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r.rep:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    for _, b in ipairs({ r.w, r.inv }) do
+        b:SetScript("OnEnter", function(self)
+            local e = self:GetParent().e
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            if self == r.w then GameTooltip:AddLine("Whisper " .. ShortName(e.who))
+            else GameTooltip:AddLine("Invite " .. ShortName(e.who) .. " to your group")
+                GameTooltip:AddLine("Goes by name - no need to target them.", 0.8, 0.8, 0.85) end
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
     r.w:SetScript("OnClick", function(self) Whisper(self:GetParent().e.who) end)
     r.inv:SetScript("OnClick", function(self) Invite(self:GetParent().e.who) end)
     r:SetScript("OnEnter", function(self)
@@ -1028,8 +1086,8 @@ end
 
 local radarEv = CreateFrame("Frame")
 for _, e in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL" }) do pcall(radarEv.RegisterEvent, radarEv, e) end
-radarEv:SetScript("OnEvent", function(_, _, text, who)
-    if db then pcall(RadarMatch, text, who) end
+radarEv:SetScript("OnEvent", function(_, ev, text, who, _, _, _, _, _, chanIndex, _, _, _, guid)
+    if db then pcall(RadarMatch, text, who, ev, chanIndex, guid) end
 end)
 -- ages tick over while it's open
 C_Timer.NewTicker(30, function() if RF and RF:IsShown() then pcall(RadarRefresh) end end)

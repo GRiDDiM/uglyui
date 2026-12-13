@@ -2,6 +2,9 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## Unreleased
+- Group radar: a **Reply** button answers someone right in the channel they posted in (General /1, Trade, say or yell), with the quest link and your level and class. Your own LFG / LFM posts no longer show up in your radar.
+
 ## 1.5.9-beta (2026-12-12)
 - New Fishing module: with a pole on, double right-click to cast, a louder splash (music and ambience go quiet), auto loot while fishing, a lure timer with one-click lure, and a catch log per zone that tells you when too many fish get away. /ufish, settings in /ugly > Fishing.
 - Uggo has a one-row quick-access toolbar under his drag bar: settings, gear check, quest log, talents, group radar, damage meter, goals, what to press, games, bags, world map, crafting helper and macros (toggle in /ugly > Uggo).
