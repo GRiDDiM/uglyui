@@ -2,7 +2,7 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
-## Unreleased
+## 1.5.10-beta (2026-12-12)
 - **Skip quests.** Pick a quest in the quest log and click **Skip**: it leaves your tracker, zone counts and the best-zone focus, and won't be auto-accepted again. A **Skip list** button at the bottom of your quests shows quests that look worth skipping (gray ones, and quests for dungeons you've outgrown - never class quests or the Onyxia attunement), what you've skipped, and can abandon every skipped quest at once (asks first). Toggle the suggestions in /ugly > Quest log.
 - **Uggo knows dungeons and raids.** He tells you when a dungeon opens up at your level (WoW Forever levels) and how many of its quests you have, reminds you around level 50 that Onyxia's Lair is the only raid needing an attunement and where your faction's chain starts, mentions City of Dalaran's key, and points at the Skip list when your log fills with skippable quests. Ask him about attunements or skipping quests too.
 - Uggo: the drag bar and quick buttons sit under him now, and his speech bubble grows upward when there's more to say.

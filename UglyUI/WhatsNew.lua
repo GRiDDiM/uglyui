@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.10-beta", lines = {
+        "|cffffd200Skip quests|r - pick a quest in the quest log and click |cffffd200Skip|r: it leaves your tracker and counts and won't be auto-accepted again. The |cffffd200Skip list|r at the bottom of your quests suggests gray quests and ones for dungeons you've outgrown, and can abandon all skipped quests at once.",
+        "|cffffd200Advertise|r - pick a quest, click Advertise, choose LFG or LFM healer / tank / dps. It posts in General (Trade in capitals) and confirms in your chat.",
+        "|cffffd200Uggo knows dungeons|r - he tells you when a dungeon opens at your level, and about Onyxia's attunement around 50. His drag bar and quick buttons now sit under him.",
+        "|cffffd200Group radar Reply|r - answer someone in the channel they posted in. Your own posts no longer show up.",
+        "Dungeon levels now match WoW Forever (read from the group finder when possible, |cffffd200/ucheck levels|r). Quest callouts to party only say finished objectives and quests - no more kill spam.",
+    } },
     { version = "1.5.9-beta", lines = {
         "|cffffd200Uggo, your helper bot|r - click him or |cffffd200What now?|r for the one thing to do next, or ask in plain words (\"how do I get to Booty Bay\"). He knows boats, zeppelins, zones and every dungeon entrance. Quick buttons along his top open your most-used windows. |cffffd200/uggo|r",
         "|cffffd200New: Fishing|r - with a pole on, double right-click to cast, a louder splash, a lure timer with one-click lure, and a catch log per zone. |cffffd200/ufish|r, settings in |cffffd200/ugly|r > Fishing.",
