@@ -3,6 +3,7 @@
 All releases so far are betas for WoW Forever, published on CurseForge.
 
 ## Unreleased
+- **Advertise** button on a quest's details in the quest log (replaces the LFG / LFM pair): pick LFG, LFM healer, LFM tank, LFM dps or LFM anyone and it posts `LFG [quest]` or `LFM healer [quest]` in General (Trade in capitals). The Group quests panel's LFM and the tracker menu use the same picker.
 - Group radar: a **Reply** button answers someone right in the channel they posted in (General /1, Trade, say or yell), with the quest link and your level and class. Your own LFG / LFM posts no longer show up in your radar.
 
 ## 1.5.9-beta (2026-12-12)

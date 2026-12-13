@@ -693,12 +693,7 @@ local function LevelTag(q) return (q.level and q.level > 0) and (" (" .. q.level
 
 function ns.QuestLFG(q)
     if not (q and q.id) then return end
-    local me = ""
-    if db.quests.lfgMe then
-        local cls = UnitClass("player")
-        me = (" - lvl %d %s"):format(UnitLevel("player") or 0, cls or "")
-    end
-    Post("LFG " .. QuestLink(q) .. LevelTag(q) .. me)
+    Post("LFG " .. QuestLink(q))
 end
 
 local function NeedText()
@@ -810,6 +805,63 @@ local function SelectedQuest()
     return QuestByID(qid)
 end
 
+-- Advertise: pick the quest, click Advertise, pick what you're after - it posts right away.
+--   "LFG [quest]"  or  "LFM healer [quest]" (tank / dps / any)
+local ADV = CreateFrame("Frame", "UglyUIAdvertise", UIParent)
+ADV:SetSize(176, 10)
+ADV:SetFrameStrata("DIALOG")
+ADV:SetClampedToScreen(true)
+ADV:EnableMouse(true)
+ADV:Hide()
+tinsert(UISpecialFrames, "UglyUIAdvertise")
+ADV.edge = ADV:CreateTexture(nil, "BACKGROUND", nil, -2) ADV.edge:SetAllPoints()
+ADV.bg = ADV:CreateTexture(nil, "BACKGROUND", nil, -1)
+ADV.bg:SetPoint("TOPLEFT", 1, -1) ADV.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+ADV.title = ADV:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+ADV.title:SetPoint("TOPLEFT", 8, -7) ADV.title:SetPoint("RIGHT", -8, 0)
+ADV.title:SetJustifyH("LEFT") ADV.title:SetWordWrap(false)
+local ADV_CHOICES = {
+    { "LFG - I need a group", "LFG" },
+    { "LFM - need a healer", "LFM healer" },
+    { "LFM - need a tank", "LFM tank" },
+    { "LFM - need dps", "LFM dps" },
+    { "LFM - anyone", "LFM" },
+}
+ADV.btns = {}
+for i, c in ipairs(ADV_CHOICES) do
+    local b = CreateFrame("Button", nil, ADV, "UIPanelButtonTemplate")
+    b:SetSize(160, 20)
+    b:SetPoint("TOPLEFT", 8, -24 - (i - 1) * 22)
+    b:SetText(c[1])
+    b:SetScript("OnClick", function()
+        local q = ADV.q
+        ADV:Hide()
+        if q then Post(c[2] .. " " .. QuestLink(q)) end
+    end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Post in " .. ChannelLabel())
+        GameTooltip:AddLine(c[2] .. " [" .. ((ADV.q and ADV.q.title) or "quest") .. "]", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ADV.btns[i] = b
+end
+ADV:SetHeight(24 + #ADV_CHOICES * 22 + 6)
+
+function ns.QuestAdvertise(q, anchor)
+    if not (q and q.id) then ns.P("pick a quest in your quest log first.") return end
+    if ADV:IsShown() and ADV.q == q then ADV:Hide() return end
+    ADV.q = q
+    local r, g, b = ns.BorderRGB()
+    ADV.edge:SetColorTexture(r, g, b, 0.95)
+    ADV.bg:SetColorTexture(0.025, 0.025, 0.04, 0.97)
+    ADV.title:SetText("Advertise in " .. ChannelLabel() .. ": " .. (q.title or ""))
+    ADV:ClearAllPoints()
+    if anchor then ADV:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 4) else ADV:SetPoint("CENTER") end
+    ADV:Show()
+end
+
 local detailBtns
 local function DetailButtons()
     local df = _G.QuestMapFrame and QuestMapFrame.DetailsFrame
@@ -831,11 +883,10 @@ local function DetailButtons()
             return b
         end
         detailBtns = {
-            lfg = Btn("LFG", "Posts 'LFG [this quest]' in %s."),
-            lfm = Btn("LFM", "Pick the roles you need, then post 'LFM [this quest]' in %s."),
+            lfg = Btn("Advertise", "Post 'LFG [this quest]' or 'LFM healer / tank / dps [this quest]' in %s."),
         }
-        detailBtns.lfg:SetScript("OnClick", function() ns.QuestLFG(SelectedQuest()) end)
-        detailBtns.lfm:SetScript("OnClick", function(self) ns.QuestLFMPicker(SelectedQuest(), self) end)
+        detailBtns.lfg:SetWidth(84)
+        detailBtns.lfg:SetScript("OnClick", function(self) ns.QuestAdvertise(SelectedQuest(), self) end)
         local below = df and (df.AbandonButton or df.ShareButton)
         if below then
             detailBtns.lfg:SetPoint("BOTTOMLEFT", below, "TOPLEFT", 0, 4)
@@ -844,10 +895,10 @@ local function DetailButtons()
         else
             detailBtns.lfg:SetPoint("TOPRIGHT", host, "TOPRIGHT", -66, -6)
         end
-        detailBtns.lfm:SetPoint("LEFT", detailBtns.lfg, "RIGHT", 4, 0)
     end
     local on = db.quests.lfgButtons
-    detailBtns.lfg:SetShown(on) detailBtns.lfm:SetShown(on)
+    detailBtns.lfg:SetShown(on)
+    if not on then ADV:Hide() end
 end
 
 ---------------------------------------------------------------------------
@@ -1161,7 +1212,7 @@ local function FinderRow(i)
     r.lfm = B("LFM", 40, -42)
     r.lfg = B("LFG", 40, -84)
     r.lfg:SetScript("OnClick", function(self) ns.QuestLFG(self:GetParent().q) end)
-    r.lfm:SetScript("OnClick", function(self) ns.QuestLFMPicker(self:GetParent().q, FP) end)
+    r.lfm:SetScript("OnClick", function(self) ns.QuestAdvertise(self:GetParent().q, self) end)
     r.find:SetScript("OnClick", function(self)
         local q = self:GetParent().q
         local box, sp = SearchBox()

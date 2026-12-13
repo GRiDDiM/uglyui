@@ -2257,13 +2257,12 @@ PAGES[#PAGES + 1] = { "Quest log", function(p)
         .. "If the zone has no header in your log yet, the header holding the breadcrumb shows where it goes.\n\n"
         .. "The focus only moves when another zone is clearly better.")
     Heading(p, L, -240, "Looking for group")
-    Checkbox(p, L, -258, "LFG / LFM buttons on quests", "quests.lfgButtons",
-        "Two buttons on a quest's details in the quest log. LFG posts 'LFG [quest]'; LFM lets you tick tank / heals / how many DPS first. "
-        .. "The tracker's right-click menu has both too.")
+    Checkbox(p, L, -258, "Advertise button on quests", "quests.lfgButtons",
+        "Pick a quest in the quest log and click Advertise: post 'LFG [quest]' or 'LFM healer / tank / dps [quest]'. "
+        .. "The Group quests panel and the tracker's right-click menu have it too.")
     Choice(p, L, -290, 206, "Post in", "quests.lfgChannel", { "auto", "general", "trade", "lfg" },
         "Auto = Trade when you're in a capital city, General everywhere else. LFG = the LookingForGroup channel (if you've joined it).")
-    Checkbox(p, L, -320, "Add my level and class to LFG", "quests.lfgMe", "'LFG [quest] (24) - lvl 21 Shaman'.")
-    Note(p, L, -350, "Posts carry a clickable link to the quest. One post every 15 seconds at most, so a double-click won't spam the channel.")
+    Note(p, L, -322, "Posts carry a clickable link to the quest. One post every 15 seconds at most, so a double-click won't spam the channel.")
         :SetPoint("RIGHT", p, "LEFT", R - 14, 0)
     Heading(p, R, -240, "Group radar")
     Checkbox(p, R, -258, "Watch chat for groups", "quests.radar",

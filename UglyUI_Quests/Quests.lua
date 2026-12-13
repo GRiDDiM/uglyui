@@ -443,7 +443,8 @@ local function OpenMenu(anchor, q)
     }
     if ns.QuestLFG and ns.QuestLFMPicker then
         table.insert(acts, 5, { "LFG in chat", function() ns.QuestLFG(q) end })
-        table.insert(acts, 6, { "LFM in chat (pick roles)...", function() ns.QuestLFMPicker(q, anchor) end })
+        table.insert(acts, 6, { "LFM in chat (healer / tank / dps)...", function()
+            if ns.QuestAdvertise then ns.QuestAdvertise(q, anchor) else ns.QuestLFMPicker(q, anchor) end end })
     end
     local r, g, b = ns.BorderRGB()
     menu.edge:SetColorTexture(r, g, b, 1)
