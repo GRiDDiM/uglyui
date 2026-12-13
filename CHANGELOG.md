@@ -3,6 +3,7 @@
 All releases so far are betas for WoW Forever, published on CurseForge.
 
 ## Unreleased
+- Uggo: the drag bar and quick buttons sit under him now, and his speech bubble grows upward when there's more to say.
 - **Quieter quest callouts.** By default party chat only hears about finished objectives (`Gray Wolf slain: 8/8 (done)`) and quests ready to turn in, not every kill and item pickup. Turn kill counts and pickups back on in /ugly > Quest callouts.
 - **Dungeon levels match WoW Forever.** The gear check, Ding! and readiness announcements used the old Classic levels (the Stockade said 22; Forever's is 24). Starting levels are updated for every dungeon, and UglyUI now also reads the levels straight from the game's group finder when it can, so future changes fix themselves. `/ucheck levels` lists them.
 - **Advertise** button on a quest's details in the quest log (replaces the LFG / LFM pair): pick LFG, LFM healer, LFM tank, LFM dps or LFM anyone and it posts `LFG [quest]` or `LFM healer [quest]` in General (Trade in capitals). The Group quests panel's LFM and the tracker menu use the same picker.

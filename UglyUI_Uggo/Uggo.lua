@@ -82,8 +82,8 @@ U:Hide()
 
 local HDR = 18   -- height of the drag bar
 U.hdr = CreateFrame("Frame", nil, U)
-U.hdr:SetPoint("TOPLEFT")
-U.hdr:SetPoint("TOPRIGHT")
+U.hdr:SetPoint("BOTTOMLEFT")      -- drag bar along his bottom edge; everything else stacks above it
+U.hdr:SetPoint("BOTTOMRIGHT")
 U.hdr:SetHeight(HDR)
 U.hdr:EnableMouse(true)
 U.hdr:RegisterForDrag("LeftButton")
@@ -100,7 +100,7 @@ U.hdr.grip:SetTextColor(0.55, 0.55, 0.6)
 
 U.face = CreateFrame("Button", nil, U)
 U.face:SetSize(84, 84)
-U.face:SetPoint("TOPLEFT", 0, -HDR - 2)
+U.face:SetPoint("BOTTOMLEFT", 0, HDR + 2)
 U.face:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 U.face:RegisterForDrag("LeftButton")
 U.face.tex = U.face:CreateTexture(nil, "ARTWORK")
@@ -157,7 +157,7 @@ for i, t in ipairs(TOOLS) do
 end
 
 U.bubble = CreateFrame("Frame", nil, U)
-U.bubble:SetPoint("TOPLEFT", U.face, "TOPRIGHT", 6, -2)
+U.bubble:SetPoint("BOTTOMLEFT", U.face, "BOTTOMRIGHT", 6, 0)   -- bottom stays put, a long answer grows upward
 U.bubble:SetWidth(262)
 U.bubble.edge = U.bubble:CreateTexture(nil, "BACKGROUND", nil, -2)
 U.bubble.edge:SetAllPoints()
@@ -166,7 +166,7 @@ U.bubble.bg:SetPoint("TOPLEFT", 2, -2)
 U.bubble.bg:SetPoint("BOTTOMRIGHT", -2, 2)
 U.tail = U.bubble:CreateTexture(nil, "BACKGROUND", nil, -2)   -- the little point toward Uggo
 U.tail:SetSize(10, 10)
-U.tail:SetPoint("RIGHT", U.bubble, "TOPLEFT", 2, -30)
+U.tail:SetPoint("RIGHT", U.bubble, "BOTTOMLEFT", 2, 42)
 U.tail:SetRotation(math.pi / 4)
 
 U.name = U.hdr:CreateFontString(nil, "OVERLAY")
@@ -257,17 +257,18 @@ local function Layout()
     U.now:SetPoint("LEFT", U.ask, "RIGHT", 6, 0)
     h = h + 30
     U.bubble:SetHeight(h)
-    local top = HDR + 2
+    -- from the bottom up: drag bar, quick buttons, then Uggo and his bubble
+    local base = HDR + 2
     local showTools = not db or db.uggo.toolbar ~= false
     U.tools:SetShown(showTools)
     if showTools then
         U.tools:ClearAllPoints()
-        U.tools:SetPoint("TOPLEFT", U, "TOPLEFT", 4, -top - 1)
-        top = top + 1 + TOOL + 3
+        U.tools:SetPoint("BOTTOMLEFT", U, "BOTTOMLEFT", 4, base + 1)
+        base = base + 1 + TOOL + 3
     end
     U.face:ClearAllPoints()
-    U.face:SetPoint("TOPLEFT", 0, -top)
-    U:SetHeight(top + math.max(88, h + 4))
+    U.face:SetPoint("BOTTOMLEFT", 0, base)
+    U:SetHeight(base + math.max(84, h) + 2)
 end
 
 local function Paint()
