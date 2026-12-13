@@ -32,6 +32,9 @@ local M = {
         radarSound   = true,
         radarPoint   = nil,
         lfgFinder    = true,   -- "Group quests" button on the quest log (the panel itself starts closed)
+        skip         = {},     -- quests you chose to skip: [questID] = title. Left out of counts, focus and the tracker,
+                               -- never auto-accepted again
+        skipHints    = true,   -- point out quests that look worth skipping (gray, or for a dungeon you've outgrown)
     },
 }
 ns.RegisterModule(M)
@@ -303,7 +306,8 @@ end
 ---------------------------------------------------------------------------
 -- The analysis
 ---------------------------------------------------------------------------
-local info = { zones = {}, byName = {}, crumbs = {}, focus = nil }
+local info = { zones = {}, byName = {}, crumbs = {}, focus = nil, skipped = {}, hints = {} }
+local skippedList = {}
 local dirty = true
 local lastFocus
 
@@ -315,6 +319,7 @@ local function Analyze()
     local zones, byName, crumbs = {}, {}, {}
     local cur
     local quests = {}
+    skippedList = {}
     for i = 1, NumEntries() do
         local title, level, isHeader, qid, done, hidden = Entry(i)
         if isHeader then
@@ -334,6 +339,10 @@ local function Analyze()
             if not done and nObj > 0 and frac >= 1 then done = true end
             local q = { id = qid, i = i, title = title, level = level, done = done, nObj = nObj, frac = frac,
                         zone = cur, tag = Tag(qid), api = ApiXP(qid) }
+            if Q.skip and Q.skip[qid] then
+                q.skipped = true
+                skippedList[#skippedList + 1] = q
+            else
             quests[#quests + 1] = q
             cur.n = cur.n + 1
             if done then cur.ready = cur.ready + 1 end
@@ -350,6 +359,7 @@ local function Analyze()
                     crumbs[#crumbs + 1] = q
                 end
             end
+            end   -- not skipped
         end
     end
 
@@ -404,7 +414,14 @@ local function Analyze()
        and not keep.isOther and not (Q.logSkipGroup and keep.isGroup) then best = keep end
     local changed = (best and best.name) ~= lastFocus
     lastFocus = best and best.name
-    info = { zones = zones, byName = byName, crumbs = crumbs, focus = Q.logFocus and best or nil, quests = quests }
+    -- quests that look worth skipping, and why
+    local hints = {}
+    for _, q in ipairs(quests) do
+        q.hint = ns.QuestSkipHint and ns.QuestSkipHint(q, p) or nil
+        if q.hint then hints[#hints + 1] = q end
+    end
+    info = { zones = zones, byName = byName, crumbs = crumbs, focus = Q.logFocus and best or nil, quests = quests,
+             skipped = skippedList, hints = hints }
     if changed and ns.QuestsChanged then ns.QuestsChanged() end
     return info
 end
@@ -612,6 +629,12 @@ end
 ns.QuestLogZonesChanged = Soon
 
 local hooked
+function ns.QuestLogRefresh()
+    dirty = true
+    Soon()
+    if ns.QuestsChanged then ns.QuestsChanged() end
+end
+
 local function Hook()
     if hooked then return end
     hooked = true
@@ -902,7 +925,34 @@ local function DetailButtons()
     local on = db.quests.lfgButtons
     detailBtns.lfg:SetShown(on)
     if not on then ADV:Hide() end
+    if not detailBtns.skip then
+        local b = CreateFrame("Button", nil, host, "UIPanelButtonTemplate")
+        b:SetSize(64, 22)
+        b:SetFrameLevel(host:GetFrameLevel() + 20)
+        b:SetPoint("LEFT", detailBtns.lfg, "RIGHT", 4, 0)
+        b:SetScript("OnClick", function(self)
+            local q = SelectedQuest()
+            if q then ns.QuestSkipToggle(q) end
+            self:GetScript("OnShow")(self)
+        end)
+        b:SetScript("OnShow", function(self)
+            local q = SelectedQuest()
+            self:SetText(q and db.quests.skip[q.id] and "Unskip" or "Skip")
+        end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Skip this quest")
+            GameTooltip:AddLine("It drops out of your tracker, zone counts and focus, and won't be auto-accepted again. "
+                .. "The Skip list at the bottom of your quests can abandon all skipped quests at once.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        detailBtns.skip = b
+    end
+    detailBtns.skip:SetShown(true)
+    detailBtns.skip:GetScript("OnShow")(detailBtns.skip)
 end
+ns.QuestSelected = function() return SelectedQuest() end
 
 ---------------------------------------------------------------------------
 -- Group radar: people in chat looking for a group for one of your quests or dungeons

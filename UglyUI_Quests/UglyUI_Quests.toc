@@ -11,3 +11,4 @@
 
 Quests.lua
 QuestLog.lua
+QuestSkip.lua

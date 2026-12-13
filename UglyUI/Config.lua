@@ -851,18 +851,20 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
         .. "level up). Chatty: also offers your next step every few minutes.")
     Checkbox(p, L, -120, "First-time tips", "uggo.firstTips", "One line the first time you meet a vendor, mailbox, flight master, trainer, dungeon and so on.")
     Checkbox(p, L, -144, "Little sounds", "uggo.sounds", "A soft click when he says something.")
-    Checkbox(p, L, -168, "Quick-access toolbar", "uggo.toolbar", "A row of buttons under his drag bar: settings, gear check, quest log, talents, "
+    Checkbox(p, L, -168, "Quick-access toolbar", "uggo.toolbar", "A row of buttons above his drag bar: settings, gear check, quest log, talents, "
         .. "group radar, damage meter, goals, what to press, games, bags, world map, crafting helper and macros.")
-    PushButton(p, L, -202, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
+    Checkbox(p, L, -192, "Dungeon and raid reminders", "uggo.dungeons", "He tells you when a dungeon opens up at your level, "
+        .. "about raid attunements around level 50, and when quests in your log look worth skipping.")
+    PushButton(p, L, -226, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
         "Show Uggo", "Brings him back if you closed him.")
-    PushButton(p, L, -230, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
+    PushButton(p, L, -254, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
         "Tips again", "Forgets which first-time tips you've seen, so he shows them again.")
     Heading(p, R, -90, "Using him")
     Note(p, R, -108, "Click his face (or What now?) for the next thing to do: hand in a quest, spend a talent point, "
         .. "sell junk, the best zone for XP...\n\nType a question in the box and press Enter: \"how do I repair\", "
         .. "\"what are combo points\", \"where do I turn in\".\n\nRight-click his face or the _ to shrink him to a head - "
         .. "it bounces when he has something to say. Drag his face or the bar on top to move him (|cffffd200/uggo home|r puts him back above chat). x hides him (/uggo brings him back).")
-    NoteL(p, L, -264, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
+    NoteL(p, L, -288, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
         .. "and says so when he doesn't know.")
 end }
 
@@ -2275,6 +2277,13 @@ PAGES[#PAGES + 1] = { "Quest log", function(p)
         .. "and LFG / LFM for each. The panel stays closed until you click it.")
     PushButton(p, R, -360, 206, "Open group radar", function() if ns.QuestRadarToggle then ns.QuestRadarToggle() end end,
         "Group radar", "Who's grouping for your quests right now, with Whisper and Invite buttons. Also /ugr.")
+    Heading(p, L, -380, "Skipping quests")
+    Checkbox(p, L, -398, "Suggest quests to skip", "quests.skipHints",
+        "The Skip list (bottom of your quests) points out gray quests and quests for dungeons you've outgrown. "
+        .. "Never class quests or the Onyxia attunement.")
+    Note(p, L, -426, "Pick a quest and click Skip: it leaves your tracker, zone counts and focus, and won't be auto-accepted again. "
+        .. "The Skip list can abandon every skipped quest at once.")
+        :SetPoint("RIGHT", p, "LEFT", R - 14, 0)
 end }
 
 PAGES[#PAGES + 1] = { "World Map", function(p)

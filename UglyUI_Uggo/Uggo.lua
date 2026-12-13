@@ -24,6 +24,8 @@ local M = {
         seen      = {},         -- [tip id] = true: first-time tips already shown
         trainedAt = 0,          -- the level you last visited your class trainer at
         point     = nil,        -- nil: sits right on top of the chat window; set once you drag him
+        dungeons  = true,       -- tell me when a dungeon opens up at my level, and about attunements
+        told      = {},         -- [dungeon or tip] = true: already said
     },
 }
 ns.RegisterModule(M)
@@ -53,6 +55,9 @@ local ACT = {
     talents   = { "Open talents", function()
         if ns.ToggleTalents then ns.ToggleTalents(true) elseif ToggleTalentFrame then ToggleTalentFrame() end end },
     questlog  = { "Open quest log", function() if ToggleQuestLog then ToggleQuestLog() end end },
+    skiplist  = { "Open skip list", function()
+        if ToggleQuestLog then ToggleQuestLog() end
+        C_Timer.After(0.3, function() if ns.QuestSkipPanelToggle then ns.QuestSkipPanelToggle() end end) end },
     turnin    = { "Point the arrow", function()
         local q = QuestsReady()[1]
         if q and ns.ArrowSetQuest then ns.ArrowSetQuest(q.id) end end },
@@ -667,6 +672,87 @@ local function LevelTips(lvl)
     Say(table.concat(parts, " "), acts)
 end
 
+---------------------------------------------------------------------------
+-- Dungeons opening up, attunements, and quests worth skipping
+---------------------------------------------------------------------------
+local function DNorm(n)
+    n = (n or ""):lower():gsub("^sm:", "scarlet monastery "):gsub("^the ", ""):gsub("stormwind ", "")
+    return (n:gsub("[^%a]", ""))
+end
+local HORDE_ONLY = { ["Ragefire Chasm"] = true, ["Ruins of Lordaeron"] = true }
+local ALLY_ONLY = { ["The Stockade"] = true }
+
+-- how many quests in your log sit under this dungeon's header
+local function DungeonQuests(name)
+    local I = ns.QuestZoneInfo and ns.QuestZoneInfo()
+    if not I then return 0 end
+    local key, n = DNorm(name), 0
+    for _, z in ipairs(I.zones or {}) do
+        local k = DNorm(z.name)
+        if k == key or (#k >= 6 and key:find(k, 1, true)) then n = n + (z.n or 0) end
+    end
+    return n
+end
+
+local function DungeonTips(lvl, quietCatchUp)
+    local U2 = db.uggo
+    if not U2.dungeons or U2.chat == "quiet" then return end
+    U2.told = type(U2.told) == "table" and U2.told or {}
+    local horde = UnitFactionGroup("player") == "Horde"
+    local open = {}
+    for _, d in ipairs(ns.GEAR_CHECK_INSTANCES or {}) do
+        local name = d[1]
+        if not d[4] and not U2.told[name] and lvl >= d[2] and lvl <= math.min(d[3], d[2] + 2)
+           and not (horde and ALLY_ONLY[name]) and not (not horde and HORDE_ONLY[name]) then
+            open[#open + 1] = d
+        end
+        -- outgrown or already past: never bring it up later
+        if not d[4] and lvl > d[2] + 2 then U2.told[name] = true end
+    end
+    if quietCatchUp then
+        -- first time Uggo sees this character: just remember what's already open
+        for _, d in ipairs(open) do U2.told[d[1]] = true end
+        return
+    end
+    local msg
+    if #open > 0 then
+        local d = open[1]
+        for _, x in ipairs(open) do U2.told[x[1]] = true end
+        local have = DungeonQuests(d[1])
+        msg = ("%s is open to you now (%d-%d)! Its quests are spread around the world, not at the door - grab them before you go "
+            .. "(your guild knows where, or look up its quest list). You have %d of its quests right now."):format(d[1], d[2], d[3], have)
+        if #open > 1 then
+            local more = {}
+            for i = 2, math.min(4, #open) do more[#more + 1] = open[i][1] end
+            msg = msg .. " Also open: " .. table.concat(more, ", ") .. "."
+        end
+        if d[1] == "City of Dalaran" then msg = msg .. " City of Dalaran needs a key - one per group is enough." end
+    end
+    if lvl >= 50 and not U2.told.onyAttune then
+        U2.told.onyAttune = true
+        msg = (msg and (msg .. " ") or "") .. (horde
+            and "Raid prep: Onyxia's Lair is the only raid that needs an attunement (the Drakefire Amulet). The Horde chain starts with "
+                .. "'Warlord's Command' from Warlord Goretooth in Kargath, Badlands. Barrow Deeps and Hyjal Summit need nothing."
+            or "Raid prep: Onyxia's Lair is the only raid that needs an attunement (the Drakefire Amulet). The Alliance chain starts with "
+                .. "'Dragonkin Menace' from Helendis Riverhorn at Morgan's Vigil, Burning Steppes. Barrow Deeps and Hyjal Summit need nothing.")
+    end
+    if msg then Say(msg, { "questlog" }, { key = "dungeons", every = 5 }) end
+end
+
+local skipNagged = false
+local function SkipTip()
+    if skipNagged or not db.uggo.dungeons or db.uggo.chat == "quiet" or not ns.QuestZoneInfo then return end
+    local I = ns.QuestZoneInfo() or {}
+    local hints = #(I.hints or {})
+    local count = #(I.quests or {})
+    if hints >= 3 or (hints >= 1 and count >= 30) then
+        skipNagged = true
+        Say(("%d quests in your log look worth skipping (too low for you, or for a dungeon you've outgrown). "
+            .. "The Skip list shows them - skip what you don't want and it'll stop cluttering your tracker."):format(hints),
+            { "skiplist" }, { key = "skip", every = 3600 })
+    end
+end
+
 local doneSeen = {}
 local function CheckQuestsDone()
     for _, q in ipairs(QuestsReady()) do
@@ -701,7 +787,10 @@ ev:SetScript("OnEvent", function(_, e, a1)
             .. "The Spirit Healer can revive you right there, but it costs more.", nil, { urgent = true, key = "dead", every = 30 })
     elseif e == "PLAYER_LEVEL_UP" then
         local lvl = tonumber(a1)
-        if lvl and U2.chat ~= "quiet" then C_Timer.After(4, function() LevelTips(lvl) end) end
+        if lvl and U2.chat ~= "quiet" then
+            C_Timer.After(4, function() LevelTips(lvl) end)
+            C_Timer.After(20, function() if not InCombatLockdown() then DungeonTips(lvl) end end)
+        end
     elseif e == "BAG_UPDATE_DELAYED" then
         if U2.chat == "quiet" then return end
         local free, total = FreeBagSlots()
@@ -745,6 +834,16 @@ ev:SetScript("OnEvent", function(_, e, a1)
             First("rest", "You're in a rest area (an inn or city). Log out here and you build rested XP - double XP from kills for a while.")
         end
     elseif e == "PLAYER_ENTERING_WORLD" then
+        if not U2.dungeonsPrimed then
+            U2.dungeonsPrimed = true
+            C_Timer.After(15, function() DungeonTips(UnitLevel("player") or 1, true) end)
+        else
+            C_Timer.After(30, function()
+                if InCombatLockdown() then return end
+                DungeonTips(UnitLevel("player") or 1)
+                C_Timer.After(60, SkipTip)
+            end)
+        end
         local inInst, kind = IsInInstance()
         if inInst and (kind == "party" or kind == "raid") then
             First("dungeon", "You're in a dungeon! Stay with your group, let the tank pull, and don't run ahead.")

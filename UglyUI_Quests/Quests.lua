@@ -143,7 +143,7 @@ local function ReadLog()
         if isHeader then
             cur = { name = title or "?", quests = {}, i = #zones + 1 }
             zones[#zones + 1] = cur
-        elseif qid and title and not hiddenQ then
+        elseif qid and title and not hiddenQ and not (ns.QuestSkipped and ns.QuestSkipped(qid)) then
             count = count + 1
             if not cur then cur = { name = "Quests", quests = {}, i = 0 } zones[#zones + 1] = cur end
             local objs = Objectives(qid, i)
@@ -1025,7 +1025,8 @@ local function AutoGossip()
     end
     if Q.autoAccept and G.GetAvailableQuests then
         for i, q in ipairs(G.GetAvailableQuests() or {}) do
-            if (Q.autoTrivial or not q.isTrivial) and Fresh(q.questID or q.title) then
+            local skipped = ns.QuestSkipped and (ns.QuestSkipped(q.questID) or ns.QuestSkipped(q.title))
+            if (Q.autoTrivial or not q.isTrivial) and not skipped and Fresh(q.questID or q.title) then
                 G.SelectAvailableQuest(q.questID or i)
                 return
             end
@@ -1047,7 +1048,8 @@ local function AutoGreeting()
         for i = 1, GetNumAvailableQuests() or 0 do
             local trivial = GetAvailableQuestInfo and GetAvailableQuestInfo(i)
             local title = GetAvailableTitle and GetAvailableTitle(i)
-            if (Q.autoTrivial or not trivial) and Fresh(title or i) then SelectAvailableQuest(i) return end
+            local skipped = ns.QuestSkipped and ns.QuestSkipped(title)
+            if (Q.autoTrivial or not trivial) and not skipped and Fresh(title or i) then SelectAvailableQuest(i) return end
         end
     end
 end
@@ -1065,6 +1067,11 @@ auto:SetScript("OnEvent", function(_, e)
         ns.Guard("Quests", AutoGreeting)
     elseif e == "QUEST_DETAIL" then
         if not Q.autoAccept or Paused() or FromPlayer() then return end
+        local qt = GetTitleText and GetTitleText()
+        if ns.QuestSkipped and ((GetQuestID and ns.QuestSkipped(GetQuestID())) or ns.QuestSkipped(qt)) then
+            ns.P("you skipped this quest before, so it wasn't auto-accepted. Accept it yourself if you want it back.")
+            return
+        end
         -- a short wait so the quest-giver spot gets learned first
         C_Timer.After(0.1, function()
             if QuestFrame and QuestFrame:IsShown() and not Paused() then
