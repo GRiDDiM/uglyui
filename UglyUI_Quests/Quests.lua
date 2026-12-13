@@ -39,8 +39,8 @@ local M = {
         autoTurnIn = true,     -- hand in finished quests without clicking (stops when you must pick a reward)
         autoTrivial = false,   -- ...also auto-take grey (low level) quests
         callouts   = true,     -- tell your party about quest progress (only while grouped)
-        callItems  = true,     -- ...each quest item you pick up (Wolf Pelt: 3/8)
-        callStep   = true,     -- ...every step of every objective, kills too (Wolves slain: 3/8)
+        callItems  = false,    -- ...each quest item you pick up (Wolf Pelt: 3/8)
+        callStep   = false,    -- ...every step of every objective, kills too (Wolves slain: 3/8)
         callDone   = true,     -- ...when a quest is ready to turn in
         callAccept = false,    -- ...when you pick up a quest
         callTurnIn = false,    -- ...when you turn one in
@@ -1255,7 +1255,14 @@ for _, e in ipairs(EVENTS) do pcall(ev.RegisterEvent, ev, e) end
 function M.apply()
     db = ns.GetDB()
     local Q = db.quests
-    if (Q.callV or 0) < 2 then Q.callStep = true Q.callV = 2 end   -- kill counts became on by default
+    if (Q.callV or 0) < 3 then
+        -- groups found every kill and pickup too chatty: by default only finished objectives and finished quests
+        if (Q.callV or 0) >= 1 and (Q.callStep or Q.callItems) then
+            C_Timer.After(8, function() ns.P("quest callouts now only say finished objectives and finished quests. "
+                .. "Kill counts and item pickups are back in /ugly > Quest callouts if you want them.") end)
+        end
+        Q.callStep, Q.callItems, Q.callV = false, false, 3
+    end
     HookMap()
     ns.Guard("Quests", SkinNPC)
     HideBlizz(Q.enabled and Q.hideBlizz)
