@@ -14,7 +14,7 @@ local TURN_TIME, OPP_TIME = 45, 120
 local MEDIA = "Interface\\AddOns\\UglyPets_Pack\\media\\"
 local FX, SFX = MEDIA .. "fx\\", MEDIA .. "sfx\\"
 
-local PW, PH = 760, 548                -- panel
+local PW, PH = 760, 572                -- panel
 local AW, AH = 744, 372                -- arena (512x256 art, scaled up)
 local GROUND = 60                      -- feet line above the arena's bottom edge
 local SLOT_X = { 196, 548 }
@@ -310,7 +310,7 @@ local function Build()
     F:SetClampedToScreen(true)
     if F.SetBackdrop then
         F:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
-        F:SetBackdropColor(0.05, 0.05, 0.08, 0.97) F:SetBackdropBorderColor(0.55, 0.9, 0.4, 1)
+        F:SetBackdropColor(0.05, 0.05, 0.08, 1) F:SetBackdropBorderColor(0.55, 0.9, 0.4, 1)
     end
     -- the stage: arena art, pets and effects; clipped so effects stay inside, and shaken as one piece
     F.stage = CreateFrame("Frame", nil, F)
@@ -377,9 +377,13 @@ local function Build()
     for i = 1, 3 do
         local fs = F:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         fs:SetPoint("TOPLEFT", F.pass, "BOTTOMLEFT", 2, -8 - (i - 1) * 14)
-        fs:SetPoint("RIGHT", F, "RIGHT", -10, 0) fs:SetJustifyH("LEFT")
+        fs:SetPoint("RIGHT", F, "RIGHT", -220, 0) fs:SetJustifyH("LEFT")
         F.log[i] = fs
     end
+    F.logo = F:CreateTexture(nil, "ARTWORK")
+    F.logo:SetTexture(MEDIA .. "logo")
+    F.logo:SetSize(184, 92)
+    F.logo:SetPoint("BOTTOMRIGHT", F, "BOTTOMRIGHT", -12, 4)
     BuildResult()
     F:SetScript("OnHide", function() StopAnims() end)
     F:Hide()
@@ -740,7 +744,8 @@ local function Refresh()
         if b.SetBackdropBorderColor then b:SetBackdropBorderColor(usable and r or 0.25, usable and g or 0.25, usable and bl or 0.3, 1) end
     end
     F.pass:SetEnabled(not busy)
-    F.forfeit:SetText(st.over and (cur.mode == "practice" and "Again" or "Rematch") or "Forfeit")
+    F.forfeit:SetText("Forfeit")
+    F.forfeit:SetShown(not st.over)          -- when it's over, the result screen has Again / Close
     F.forfeit:SetEnabled(not cur.playing)
     F.sound:SetText(Opt().battleSound == false and "Sound: off" or "Sound: on")
     F.round:SetText(st.over and "" or ("Round %d"):format(st.round))
@@ -866,7 +871,7 @@ local function ShowResult(winner, why)
     elseif won then sub = ("Your %s beat %s's %s in %d rounds"):format(PetName(mine.key), opp, PetName(theirs.key), math.max(1, st.round - 1))
     elseif draw then sub = ("Nobody came out on top after %d rounds"):format(math.max(1, st.round - 1))
     else sub = ("%s's %s beat your %s in %d rounds"):format(opp, PetName(theirs.key), PetName(mine.key), math.max(1, st.round - 1)) end
-    R.sub:SetText(sub)
+    R.sub:SetText((sub:gsub("^%l", string.upper)))
     local champ = (won or draw) and mine or theirs
     local def = ns.PETS_BY_KEY and ns.PETS_BY_KEY[champ.key]
     if ns.PetsLook and def then def = ns.PetsLook(def) end
@@ -874,7 +879,7 @@ local function ShowResult(winner, why)
         R.pet:SetTexture(def.idle)
         local col = 8
         R.pet:SetTexCoord(col / ANG + 0.5 / 2048, (col + 1) / ANG - 0.5 / 2048, 0.5 / 128, 1 - 0.5 / 128)
-        R.pet:SetDesaturated(not (won or draw))
+        R.pet:SetDesaturated(false)
     end
     R.petName:SetText((won or draw) and ("Your " .. PetName(mine.key)) or (PetName(theirs.key) .. " wins"))
     R.hdrMe:SetText("You") R.hdrThem:SetText(cur.oppName or "Computer")

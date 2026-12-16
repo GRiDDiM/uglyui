@@ -2,6 +2,11 @@
 
 Optional add-on for UglyUI (needs UglyUI 1.5.12-beta or newer), for WoW Forever.
 
+## 1.1.1-beta (unreleased)
+- **Ugly Pets logo** in the battle panel's corner.
+- Only one Again button when a battle ends (the result screen's); the bottom one hides.
+- The result line starts with a capital ("The computer's Sprout beat..."), the winning pet shows in full color, and the panel is fully opaque.
+
 ## 1.1.0-beta (2026-12-15)
 - **Smaller download: WoW-style look only.** The classic cartoon sheets are gone, so it is about half the size of 1.0. (UglyUI 1.5.14-beta also drops the now-unused Look option.)
 - **Turns play out one at a time.** Each pet's move now lands on its own turn: the attacker moves, its effect hits, the numbers pop, then the other pet goes. (Before, both health bars dropped at once.)
