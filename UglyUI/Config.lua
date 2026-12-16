@@ -999,8 +999,6 @@ PAGES[#PAGES + 1] = { "Pets", function(p)
         elseif #list > 8 then bnote:Hide() brows[8].fs:SetText(("+%d more - /upets who"):format(#list - 7)) brows[8].b:Hide()
         else bnote:Hide() end
     end }
-    Choice(p, R, y - 164, 206, "Look", "pets.style", { "WoW", "classic" },
-        "WoW: painted models in a World of Warcraft style. Classic: the original cartoon pets. Also |cffffd200/upets style wow|r or |cffffd200classic|r.")
 end }
 
 PAGES[#PAGES + 1] = { "Games", function(p)

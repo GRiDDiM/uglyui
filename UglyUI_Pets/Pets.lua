@@ -9,7 +9,6 @@
 -- /upets                 show / hide your pet
 -- /upets <name>          switch pets (/upets list shows them all)
 -- /upets size 1.2        bigger or smaller
--- /upets style wow|classic   WoW-style painted models (default) or the original cartoon ones
 -- /upets side auto|left|right   auto (default) lets the pet pick the side that suits your turns and camera
 -- /upets fade swim|indoors|combat|mobs   toggle each fade: fades out while you swim, inside buildings and in combat
 --                        (back in a moment after the fight), and goes see-through over nameplated mobs
@@ -20,7 +19,7 @@
 -- /upets reset           back to the defaults
 -- Other addons can add pets: put { key=, name=, desc=, walk=, idle=, height=, cellScale=, feet= } in the global
 -- table UGLY_PETS_EXTRA (or call UglyUI.PetsRegister(def) once UglyUI_Pets is loaded). A pet can also carry
--- wow = { walk=, idle=, cellScale=, feet=, shadow=, stride= } - its WoW-style sheets, used unless the style is "classic". Sheets: 2048x1024 walk
+-- wow = { walk=, idle=, cellScale=, feet=, shadow=, stride= } - optional alternate sheets; used when present (older data). Sheets: 2048x1024 walk
 -- (16 angles across, 8 frames down) and 2048x128 idle; column 0 = walking away, 4 = facing left, 8 = facing you.
 
 local ns = UglyUI
@@ -29,7 +28,7 @@ if not ns then return end
 local ANG, FR = 16, 8
 local TAU = math.pi * 2
 
-local DEFAULTS = { enabled = true, show = true, pet = "uggo", random = false, size = 0.75, style = "WoW", side = "auto", pitch = 18, camHeight = 1.6,
+local DEFAULTS = { enabled = true, show = true, pet = "uggo", random = false, size = 0.75, side = "auto", pitch = 18, camHeight = 1.6,
                    x = 0, y = 0, turn = 1, back = 2.4, out = 1.3,
                    fadeSwim = true, fadeIndoors = true, fadeCombat = true, fadeMobs = true }
 local FADE_OUT, FADE_IN = 4, 1.8   -- alpha per second: quick to duck out, gentle coming back
@@ -108,10 +107,10 @@ local function Find(text)
     return hit
 end
 ns.PetsFind = Find
--- the pet as drawn in the chosen style: its wow sheets (and their metrics) unless the style is "classic"
+-- the pet as drawn: its wow sheets (and their metrics) when the data has them, otherwise its own
 local function Look(pet, o)
     o = o or Opt()
-    if pet and type(pet.wow) == "table" and pet.wow.walk and pet.wow.idle and not (o and o.style == "classic") then
+    if pet and type(pet.wow) == "table" and pet.wow.walk and pet.wow.idle then
         if not pet._look then pet._look = setmetatable(pet.wow, { __index = pet }) end
         return pet._look
     end
@@ -472,9 +471,6 @@ local function Cmd(rest)
         ns.P(Pet(o).name .. " is your pet now.")
     elseif cmd == "size" and tonumber(a) then
         o.size = math.max(0.3, math.min(3, tonumber(a)))
-    elseif cmd == "style" and (a == "wow" or a == "classic") then
-        o.style = (a == "wow") and "WoW" or "classic"
-        ns.P(a == "wow" and "Pets use the WoW-style models." or "Pets use the classic cartoon models.")
     elseif cmd == "side" and (a == "auto" or a == "left" or a == "right") then
         o.side = a
         ns.P(a == "auto" and "Your pet picks its own side now." or ("Your pet sticks to your " .. a .. "."))
@@ -502,16 +498,16 @@ local function Cmd(rest)
         S.debug = not S.debug
         ns.P("Pet debug " .. (S.debug and "on" or "off"))
     elseif cmd == "reset" then
-        local keep, style = o.pet, o.style
+        local keep = o.pet
         local db = ns.GetDB()
-        db.pets = { migrated = true, pet = keep, style = style }
+        db.pets = { migrated = true, pet = keep }
         Opt()
         ns.P("Your pet is back to the default settings.")
     elseif Find(rest) then
         local pet = ns.PetsSet(Find(rest).key)
         ns.P(pet.name .. " is following you now.")
     else
-        ns.P("/upets [on|off] | <pet name> | list | random | size 0.75 | style wow|classic | side auto|left|right | fade swim|indoors|combat|mobs | pitch 18 | height 1.6 | move x y | back 2.4 | turn 1 | debug | reset")
+        ns.P("/upets [on|off] | <pet name> | list | random | size 0.75 | side auto|left|right | fade swim|indoors|combat|mobs | pitch 18 | height 1.6 | move x y | back 2.4 | turn 1 | debug | reset")
         return
     end
     Refresh()

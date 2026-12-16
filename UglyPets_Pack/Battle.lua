@@ -451,7 +451,7 @@ local function SetSprite(slot, key)
     local s = F.sprites[slot]
     local def = ns.PETS_BY_KEY and ns.PETS_BY_KEY[key]
     if ns.PetsLook and def then def = ns.PetsLook(def) end
-    def = def or { idle = "Interface\\AddOns\\UglyUI_Pets\\media\\uggo_idle" }
+    def = def or { idle = "Interface\\AddOns\\UglyUI_Pets\\media\\uggo_wow_idle" }
     s.idle, s.walk = def.idle, def.walk
     s.col = slot == 1 and 12 or 4
     s.size = math.min(240, 170 * (def.height or 1) * (def.cellScale or 1.2))

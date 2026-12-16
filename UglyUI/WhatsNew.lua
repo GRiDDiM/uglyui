@@ -9,6 +9,10 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.14-beta", lines = {
+        "|cffffd200One look for the pets|r - all pets use the WoW-style 3D models now; the classic cartoon look is gone, so downloads stay small.",
+        "|cffffd200Ugly Pets Pack 1.1|r - pet battles now play out turn by turn with an animation, effect and sound for every ability, hit and crit toasts, and a victory screen with stats.",
+    } },
     { version = "1.5.13-beta", lines = {
         "|cffffd200Important or skippable|r - every quest's details in the quest log now say |cffffd200important|r (a dungeon, raid, attunement, class or Cozy Sleeping Bag quest, or a step on the way to one) or |cffffd200skippable|r. Covers WoW Forever's new dungeons and raids, and works without any other addon.",
         "|cffffd200Uggo knows more|r - the quests for every dungeon, how to get each attunement and key, the new raid quests and the sleeping bag steps. Ask him!",

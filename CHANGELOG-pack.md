@@ -2,7 +2,8 @@
 
 Optional add-on for UglyUI (needs UglyUI 1.5.12-beta or newer), for WoW Forever.
 
-## 1.1.0-beta (unreleased)
+## 1.1.0-beta (2026-12-15)
+- **Smaller download: WoW-style look only.** The classic cartoon sheets are gone, so it is about half the size of 1.0. (UglyUI 1.5.14-beta also drops the now-unused Look option.)
 - **Turns play out one at a time.** Each pet's move now lands on its own turn: the attacker moves, its effect hits, the numbers pop, then the other pet goes. (Before, both health bars dropped at once.)
 - **An animation and effect for every ability**: pets run in, leap, belly-slide or wind up and throw; zaps, beams, fireballs, snowballs, bones, bubbles, mud, spores, hearts and ghosts fly across; slashes, POWs and splats on impact; buffs with rings, sparkles and a jelly shield; stun stars and Zzz over stunned pets.
 - **Hit toasts**: big damage numbers, CRITICAL! (with screen shake), STRONG!, weak..., MISS, DODGE!, IMMUNE, plus words like Shielded! or Stunned! when an effect lands.
