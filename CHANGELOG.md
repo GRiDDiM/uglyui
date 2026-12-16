@@ -2,7 +2,7 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
-## 1.5.15-beta (unreleased)
+## 1.5.15-beta (2026-12-16)
 - **Up to 3 pets follow you.** /ugly > Pets > Followers (1-3) or `/upets follow 3`: your pet walks on one side, the next on the other side and the third behind you. Pets 2 and 3 come from your Ugly Pets Pack battle team.
 - The Pets page's practice button is now **Battle team & practice**: pick your team of 3 and fight a computer team or a boss (needs Ugly Pets Pack 1.2).
 
