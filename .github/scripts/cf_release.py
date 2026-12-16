@@ -6,6 +6,8 @@ version's section of CHANGELOG.md as the changelog, zips every UglyUI / UglyUI_*
 are in the repo) and posts it to the CurseForge upload API.
 
 Env: CF_API_TOKEN (needed to look up game versions and to upload), CF_PROJECT_ID.
+--pack builds the separate Ugly Pets Pack instead: the UglyPets_Pack folder alone, its own .toc version and
+CHANGELOG-pack.md, uploaded to the pack's CurseForge project.
 """
 import argparse, glob, json, os, re, sys, urllib.request, uuid, zipfile
 
@@ -26,27 +28,27 @@ def toc_version(path):
     return None
 
 
-def changelog_for(version):
-    text = open("CHANGELOG.md", encoding="utf-8").read()
+def changelog_for(version, path="CHANGELOG.md"):
+    text = open(path, encoding="utf-8").read()
     m = re.search(r"^## " + re.escape(version) + r"\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
     if not m or not m.group(1).strip():
-        fail(f"CHANGELOG.md has no section for {version}")
+        fail(f"{path} has no section for {version}")
     return m.group(1).strip()
 
 
-def build_zip(version):
-    folders = sorted(d for d in glob.glob("UglyUI*") if os.path.isdir(d))
-    if "UglyUI" not in folders:
-        fail("UglyUI folder missing")
+def build_zip(version, pack=False):
+    folders = ["UglyPets_Pack"] if pack else sorted(d for d in glob.glob("UglyUI*") if os.path.isdir(d))
+    if not os.path.isdir(folders[0]) or (not pack and "UglyUI" not in folders):
+        fail(f"{folders[0]} folder missing")
     # every file a .toc lists must exist
-    for toc in glob.glob("UglyUI*/*.toc"):
+    for toc in [t for d in folders for t in glob.glob(d + "/*.toc")]:
         d = os.path.dirname(toc)
         for line in open(toc, encoding="utf-8"):
             line = line.strip()
             if line and not line.startswith("#"):
                 if not os.path.isfile(os.path.join(d, line.replace("\\", "/"))):
                     fail(f"{toc} lists {line}, which isn't in the repo")
-    name = f"UglyUI-{version}.zip"
+    name = f"UglyPets_Pack-{version}.zip" if pack else f"UglyUI-{version}.zip"
     with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for d in folders:
             for root, _, files in os.walk(d):
@@ -106,16 +108,23 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--release-type", default="beta", choices=["release", "beta", "alpha"])
     ap.add_argument("--game-versions", default="1.60.1", help="comma-separated CurseForge game version names")
+    ap.add_argument("--pack", action="store_true", help="build and upload the Ugly Pets Pack instead of UglyUI")
     a = ap.parse_args()
 
-    version = toc_version("UglyUI/UglyUI.toc")
-    if not version:
-        fail("no ## Version in UglyUI/UglyUI.toc")
-    odd = {t: toc_version(t) for t in glob.glob("UglyUI*/*.toc") if toc_version(t) != version}
-    if odd:
-        fail(f"these .toc files don't say {version}: {odd}")
-    changelog = changelog_for(version)
-    zip_name = build_zip(version)
+    if a.pack:
+        version = toc_version("UglyPets_Pack/UglyPets_Pack.toc")
+        if not version:
+            fail("no ## Version in UglyPets_Pack/UglyPets_Pack.toc")
+        changelog = changelog_for(version, "CHANGELOG-pack.md")
+    else:
+        version = toc_version("UglyUI/UglyUI.toc")
+        if not version:
+            fail("no ## Version in UglyUI/UglyUI.toc")
+        odd = {t: toc_version(t) for t in glob.glob("UglyUI*/*.toc") if toc_version(t) != version}
+        if odd:
+            fail(f"these .toc files don't say {version}: {odd}")
+        changelog = changelog_for(version)
+    zip_name = build_zip(version, a.pack)
 
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
@@ -136,7 +145,10 @@ def main():
     if a.dry_run:
         print("dry run: would upload with", json.dumps({k: v for k, v in meta.items() if k != "changelog"}))
         return
-    upload(os.environ.get("CF_PROJECT_ID", "1817357"), token, zip_name, meta)
+    project = os.environ.get("CF_PROJECT_ID") or ("" if a.pack else "1817357")
+    if not project:
+        fail("no CurseForge project id for the pack (CF_PROJECT_ID)")
+    upload(project, token, zip_name, meta)
 
 
 if __name__ == "__main__":

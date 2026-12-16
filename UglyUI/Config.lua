@@ -967,6 +967,38 @@ PAGES[#PAGES + 1] = { "Pets", function(p)
         if ns.PetsSyncCommand then ns.PetsSyncCommand("who") end
     end, "UglyUI players seen", "Lists the UglyUI players who said hi this session (guild, group, or someone you targeted) and their pets. "
         .. "Their pets show next to their friendly nameplates. |cffffd200/upets others|r turns that off.")
+    -- UglyUI players who have the Ugly Pets Pack and can battle (they say hi in guild / group / when targeted)
+    Heading(p, L, y - 232, "Players you can battle")
+    local brows = {}
+    for i = 1, 8 do
+        local x, row = (i % 2 == 1) and L or R, math.floor((i - 1) / 2)
+        local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("TOPLEFT", x, y - 256 - row * 24) fs:SetWidth(138) fs:SetJustifyH("LEFT") fs:SetWordWrap(false)
+        local b = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+        b:SetSize(64, 20) b:SetPoint("TOPLEFT", x + 140, y - 252 - row * 24) b:SetText("Battle")
+        b:SetScript("OnClick", function(self) if self.who and ns.PetsSyncCommand then ns.PetsSyncCommand("battle", self.who) end end)
+        brows[i] = { fs = fs, b = b }
+    end
+    local bnote = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    bnote:SetPoint("TOPLEFT", L, y - 256) bnote:SetWidth(440) bnote:SetJustifyH("LEFT")
+    widgets[#widgets + 1] = { Refresh = function()
+        local list = {}
+        for who, u in pairs(ns.PetsUsers or {}) do if u.pack then list[#list + 1] = { who = who, u = u } end end
+        table.sort(list, function(a, b) return a.who < b.who end)
+        for i, r in ipairs(brows) do
+            local e = list[i]
+            if e and ns.PETS_PACK then
+                local def = ns.PETS_BY_KEY and ns.PETS_BY_KEY[e.u.pet]
+                r.fs:SetText(e.who .. " |cff999999- " .. (def and def.name or e.u.pet) .. "|r")
+                r.b.who = e.u.sender or e.who
+                r.fs:Show() r.b:Show()
+            else r.fs:Hide() r.b:Hide() end
+        end
+        if not ns.PETS_PACK then bnote:SetText("Pet battles need the Ugly Pets Pack addon (both players).") bnote:Show()
+        elseif #list == 0 then bnote:SetText("Nobody yet. UglyUI players with the pack show up here when they're in your guild or group, or when you target them.") bnote:Show()
+        elseif #list > 8 then bnote:Hide() brows[8].fs:SetText(("+%d more - /upets who"):format(#list - 7)) brows[8].b:Hide()
+        else bnote:Hide() end
+    end }
     Choice(p, R, y - 164, 206, "Look", "pets.style", { "WoW", "classic" },
         "WoW: painted models in a World of Warcraft style. Classic: the original cartoon pets. Also |cffffd200/upets style wow|r or |cffffd200classic|r.")
 end }

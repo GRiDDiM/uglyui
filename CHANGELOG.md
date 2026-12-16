@@ -2,6 +2,11 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.12-beta (2026-12-15)
+- **Smaller download.** The nine extra pets moved into the new optional **Ugly Pets Pack** addon. UglyUI keeps Uggo (in both the WoW-style and classic looks), so the download is back to a few MB.
+- **See other players' pets.** UglyUI players quietly say hi to each other (guild, group, or when you target someone) and their pet shows next to their friendly nameplate. `/upets who` lists them, `/upets others` turns the nameplate pets off.
+- **Pet battles** come with the Ugly Pets Pack: right-click a player and pick *Challenge to pet battle*, use `/upets battle`, or practice against the computer (`/upets practice`, or the button on /ugly > Pets). The Pets page lists the UglyUI players you can battle, with a Battle button for each.
+
 ## 1.5.11-beta (2026-12-15)
 - **New module: Ugly Pets.** A little companion walks after you, turns as it walks and fades out when you swim, go indoors or fight. Uggo is the default, with nine more to pick from: Baby Maxwell, Biscuit the corgi, Gizmo the tuxedo cat (new, takes Chonk's spot), Ember the baby dragon, Sprout, Waddles, Bones, Ribbit and Gloop. Every pet has new **WoW-style painted models**, and the **Look** button on /ugly > Pets (or `/upets style classic`) switches back to the original cartoon ones. Size, side, distance, fades and a random pet each login are on the same page; default size is 0.75. `/upets`, `/upets <name>`, `/upets list`. The old Uggo walking buddy moved here and `/uggo buddy` still works.
 - **Uggo, reworked.** **What now?** now looks at where you are: a hand-in near you, the quest closest to done, the closest quest, or the best zone if nothing's here. Far-away turn-ins are bundled into one line saying where you hand them in, with your hearthstone. It also covers poisons and weapon imbues, talents, your trainer, repairs, new mail, items worth auctioning, rested XP and a full quest log, and clicking again shows the next three. New quests get a short explanation when you accept them. Old messages clear themselves once they stop being true. He greets you at login, and he's dragged by his face now (the quick buttons moved to the chat pane's Quick access tab).

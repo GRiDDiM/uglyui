@@ -38,6 +38,12 @@ The core addon (`UglyUI`) gives you controller-style, mouse-wheel, touchpad and 
 | `UglyUI_Waypoint` | **Waypoint Arrow** — Floating arrow to your map pin or nearest quest. |
 | `UglyUI_WorldMap` | **World Map** — World map size, moving, fading, coordinates and map pins. |
 | `UglyUI_XPBar` | **Energy XP Bar** — Animated energy-tube XP and reputation bar. |
+| `UglyUI_Pets` | **Ugly Pets** — Uggo walks behind you (WoW-style or classic look), and you see other UglyUI players' pets beside their nameplates. |
+| `UglyUI_Losers` | **Total Losers** — Mark players you never want to deal with again: ignored, chat hidden, invites and duels turned down. |
+
+## Optional: Ugly Pets Pack
+
+**Ugly Pets Pack** (`UglyPets_Pack`) is a separate, optional download that needs UglyUI. It adds nine more pets (Baby Maxwell, Biscuit, Gizmo, Ember, Sprout, Waddles, Bones, Ribbit and Gloop) and **pet battles** against other UglyUI players: each pet has its own family, stats and three abilities, every pet has its own 3D arena, and you can practice against the computer. Right-click a player and pick *Challenge to pet battle*, or use `/upets battle`. It lives in this repo too and is released as its own CurseForge project; UglyUI works the same without it.
 
 ## Install
 

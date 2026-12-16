@@ -163,7 +163,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
                 Send(Hello("HY"), "WHISPER", sender)
             end
             RefreshPlates()
-            if ns.PetsWhoChanged then ns.PetsWhoChanged() end
+            if ns.RefreshConfig then pcall(ns.RefreshConfig) end   -- the Pets page's battle list
         elseif cmd and cmd:sub(1, 1) == "B" then
             if ns.PetsBattleMsg then ns.PetsBattleMsg(cmd, f, sender, who)
             elseif cmd == "BC" then Send("BD|" .. (f[2] or "") .. "|nopack", "WHISPER", sender) end

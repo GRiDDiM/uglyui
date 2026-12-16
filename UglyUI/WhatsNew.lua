@@ -9,6 +9,11 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.12-beta", lines = {
+        "|cffffd200Smaller download|r - the extra pets moved to the optional |cffffd200Ugly Pets Pack|r addon. Uggo stays.",
+        "|cffffd200See other players' pets|r next to their nameplates when they run UglyUI too. |cffffd200/upets who|r lists them.",
+        "|cffffd200Pet battles|r with the Ugly Pets Pack: right-click a player > Challenge to pet battle, or practice in |cffffd200/ugly|r > Pets.",
+    } },
     { version = "1.5.11-beta", lines = {
         "|cffffd200New: Ugly Pets|r - a little buddy walks after you: Uggo, a baby, a corgi, Gizmo the tuxedo cat, a baby dragon and more, now with WoW-style models (the |cffffd200Look|r button switches back to the cartoon ones). |cffffd200/upets|r, or |cffffd200/ugly|r > Pets.",
         "|cffffd200Uggo, smarter|r - What now? picks what's near you and bundles far turn-ins, new quests get explained, and Shaman and Rogue get combat calls with the next ability to press.",

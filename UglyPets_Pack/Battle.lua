@@ -478,3 +478,34 @@ end
 
 -- a round's picks can arrive before we finished playing the last round
 C_Timer.NewTicker(1, function() if cur and not cur.playing and not cur.st.over then TryResolve() end end)
+
+---------------------------------------------------------------------------
+-- right-click a player: "Challenge to pet battle"
+---------------------------------------------------------------------------
+local MENUS = { "MENU_UNIT_PLAYER", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER", "MENU_UNIT_RAID", "MENU_UNIT_FRIEND",
+                "MENU_UNIT_TARGET", "MENU_UNIT_FOCUS", "MENU_UNIT_CHAT_ROSTER", "MENU_UNIT_COMMUNITIES_GUILD_MEMBER",
+                "MENU_UNIT_GUILD", "MENU_UNIT_GUILDS_GUILD" }
+local function MenuWho(ctx)
+    ctx = ctx or {}
+    local name, realm = ctx.name, ctx.server
+    local unit = ctx.unit
+    if unit and UnitExists(unit) then
+        if not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") or not UnitIsFriend("player", unit) then return end
+        name, realm = UnitName(unit)
+    end
+    if issecretvalue and (issecretvalue(name) or issecretvalue(realm)) then return end
+    if not name or name == UnitName("player") then return end
+    return (realm and realm ~= "") and (name .. "-" .. realm) or name, name
+end
+if Menu and Menu.ModifyMenu then
+    for _, tag in ipairs(MENUS) do
+        pcall(Menu.ModifyMenu, tag, function(owner, root, ctx)
+            local full, short = MenuWho(ctx)
+            if not full then return end
+            local u = ns.PetsUsers and ns.PetsUsers[Ambiguate and Ambiguate(full, "none") or short]
+            root:CreateDivider()
+            local label = (u and u.pack) and "|cff8cff6bChallenge to pet battle|r" or "|cff8cff6bChallenge to pet battle|r |cff888888(needs UglyUI + pack)|r"
+            root:CreateButton(label, function() ns.PetBattleChallenge(full) end)
+        end)
+    end
+end
