@@ -77,7 +77,7 @@ local function Heal(p, amt, ev, why)
     amt = math.floor(math.min(amt, p.maxhp - p.hp))
     if amt <= 0 then return end
     p.hp = p.hp + amt
-    ev[#ev + 1] = { t = "heal", side = p.side, amt = amt, why = why }
+    ev[#ev + 1] = { t = "heal", side = p.side, amt = amt, why = why, hp = p.hp }
 end
 
 local function Kill(st, p, ev)
@@ -85,13 +85,13 @@ local function Kill(st, p, ev)
     if p.fam == "Mechanical" and not p.revived then
         p.revived = true
         p.hp = Pct(p.maxhp * 0.2)
-        ev[#ev + 1] = { t = "revive", side = p.side }
+        ev[#ev + 1] = { t = "revive", side = p.side, hp = p.hp }
         return
     end
     if p.fam == "Undead" and not p.undeadUsed then
         p.undeadUsed, p.undead = true, 2           -- this round and the next
         p.hp = 0
-        ev[#ev + 1] = { t = "undead", side = p.side }
+        ev[#ev + 1] = { t = "undead", side = p.side, hp = 0 }
         return
     end
     p.alive = false
@@ -106,7 +106,7 @@ local function Hurt(st, att, tgt, amt, ev, typ, crit, mult, dot)
     end
     local before = tgt.hp
     tgt.hp = math.max(0, tgt.hp - amt)
-    ev[#ev + 1] = { t = dot and "dot" or "hit", side = tgt.side, amt = amt, crit = crit, mult = mult, typ = typ }
+    ev[#ev + 1] = { t = dot and "dot" or "hit", side = tgt.side, amt = amt, crit = crit, mult = mult, typ = typ, hp = tgt.hp, aura = dot and dot ~= true and dot or nil }
     if att and not dot then
         if att.fam == "Humanoid" then Heal(att, att.maxhp * 0.04, ev, "passive") end
         if att.fam == "Dragonkin" and before >= tgt.maxhp / 2 and tgt.hp < tgt.maxhp / 2 and tgt.hp > 0 then
@@ -145,7 +145,7 @@ local function Act(st, side, idx, ev)
     local eff = ab.effect
     if ab.self and eff then
         if eff.kind == "heal" then Heal(me, me.maxhp * eff.pct / 100, ev)
-        else AddAura(me, { kind = eff.kind, pct = eff.pct, base = eff.base, turns = eff.turns, power = me.power, typ = ab.type, from = side }) end
+        else AddAura(me, { kind = eff.kind, pct = eff.pct, base = eff.base, turns = eff.turns, power = me.power, typ = ab.type, from = side, name = ab.name }) end
         ev[#ev + 1] = { t = "aura", side = side, kind = eff.kind, name = ab.name }
         return
     end
@@ -186,7 +186,7 @@ local function Act(st, side, idx, ev)
             elseif foe.alive then AddAura(foe, { kind = "stun", turns = 1, sleep = eff.sleep }) ev[#ev + 1] = { t = "aura", side = 3 - side, kind = "stun", name = ab.name } end
         elseif eff.kind == "dot" then
             if foe.fam == "Elemental" then ev[#ev + 1] = { t = "resist", side = 3 - side, why = "Elemental" }
-            elseif foe.alive then AddAura(foe, { kind = "dot", base = eff.base, turns = eff.turns, power = me.power, typ = ab.type, from = side }) ev[#ev + 1] = { t = "aura", side = 3 - side, kind = "dot", name = ab.name } end
+            elseif foe.alive then AddAura(foe, { kind = "dot", base = eff.base, turns = eff.turns, power = me.power, typ = ab.type, from = side, name = ab.name }) ev[#ev + 1] = { t = "aura", side = 3 - side, kind = "dot", name = ab.name } end
         elseif eff.kind == "accDown" and foe.fam == "Elemental" then
             ev[#ev + 1] = { t = "resist", side = 3 - side, why = "Elemental" }
         elseif eff.kind ~= "execute" and foe.alive then
@@ -229,9 +229,9 @@ function E.Resolve(st, pickA, pickB)
                     local att = st.pets[a.from]
                     local d = E.Damage({ power = a.power, fam = "", hp = 1, maxhp = 1, auras = {} }, p, a.base, a.typ)
                     if p.fam == "Aquatic" then d = math.floor(d / 2) end
-                    Hurt(st, att, p, d, ev, a.typ, false, 1, true)
+                    Hurt(st, att, p, d, ev, a.typ, false, 1, a.name or true)
                 elseif a.kind == "hot" then
-                    Heal(p, a.base * (1 + a.power / 20), ev, "hot")
+                    Heal(p, a.base * (1 + a.power / 20), ev, a.name or "hot")
                 end
             end
         end
