@@ -1,7 +1,10 @@
 -- Ugly Pets Pack - pet battle rules. Pure Lua (no WoW API) so both players' clients run the exact same battle:
 -- same seed + same picks = same result, so only the picks travel over the wire.
--- Side 1 is always the challenger, side 2 the one who accepted. The arena is picked at random from the two pets;
--- whoever's arena it is defends and acts second every round.
+-- Side 1 is always the challenger, side 2 the one who accepted. Each side brings a team of 1-3 pets (bosses come alone);
+-- one fights at a time. The arena is picked at random from the two lead pets; whoever's arena it is defends and acts
+-- second every round. A side loses when its whole team is down.
+-- Picks are numbers: repl * 10 + act. act: 0 pass, 1-3 ability, 4-6 swap to team slot 1-3 (uses the turn).
+-- repl (1-3) is only read when that side's pet went down last round: the free choice of who comes in next.
 local ns = UglyUI
 if not ns then return end
 local B = ns.PET_BATTLE
@@ -25,19 +28,67 @@ function E.Seed(nonceA, nonceB) return (math.floor(nonceA) * 7919 + math.floor(n
 local function NewPet(key)
     local d = B.PETS[key]
     if not d then return nil end
+    local n = #d.abilities
+    local cd = {}
+    for i = 1, n do cd[i] = 0 end
     return { key = key, d = d, fam = d.fam, maxhp = d.hp, hp = d.hp, power = d.power, speed = d.speed,
-             cd = { 0, 0, 0 }, auras = {}, alive = true }
+             cd = cd, auras = {}, alive = true, boss = d.boss }
 end
 
-function E.New(keyA, keyB, seed)
-    local a, b = NewPet(keyA), NewPet(keyB)
-    if not (a and b) then return nil end
-    local st = { pets = { a, b }, rng = NewRng(seed), round = 1, over = false }
-    st.arenaSide = st.rng.int(1, 2)              -- whose pet's arena we fight in
+-- "ember", "ember,gizmo,gloop" or { "ember", ... } -> list of up to 3 distinct known pet keys
+function E.Team(t)
+    if type(t) == "string" then
+        local list = {}
+        for k in t:gmatch("[^,]+") do list[#list + 1] = k end
+        t = list
+    end
+    local out, seen = {}, {}
+    for _, k in ipairs(t or {}) do
+        if B.PETS[k] and not seen[k] and #out < 3 then
+            if B.PETS[k].boss then return { k } end          -- bosses fight alone
+            seen[k] = true out[#out + 1] = k
+        end
+    end
+    return out
+end
+
+function E.New(teamA, teamB, seed)
+    local ta, tb = E.Team(teamA), E.Team(teamB)
+    if #ta == 0 or #tb == 0 then return nil end
+    local st = { teams = { {}, {} }, active = { 1, 1 }, pets = {}, rng = NewRng(seed), round = 1, over = false, needSwap = {} }
+    for side, keys in ipairs({ ta, tb }) do
+        for i, k in ipairs(keys) do
+            local p = NewPet(k)
+            p.side, p.slot = side, i
+            st.teams[side][i] = p
+        end
+        st.pets[side] = st.teams[side][1]
+    end
+    st.arenaSide = st.rng.int(1, 2)              -- whose lead pet's arena we fight in
+    if st.pets[1].boss then st.arenaSide = 1 elseif st.pets[2].boss then st.arenaSide = 2 end   -- bosses fight at home
     st.defender = st.arenaSide
     st.first = 3 - st.defender                   -- the visitor acts first
     st.arena = B.PETS[st.pets[st.arenaSide].key]
     return st
+end
+
+function E.Alive(st, side)
+    local n = 0
+    for _, p in ipairs(st.teams[side]) do if p.alive then n = n + 1 end end
+    return n
+end
+function E.CanSwap(st, side, slot)
+    local p = st.teams[side][slot]
+    return p and p.alive and slot ~= st.active[side] and not st.over
+end
+local function DoSwap(st, side, slot, ev, forced)
+    local from = st.active[side]
+    st.active[side] = slot
+    st.pets[side] = st.teams[side][slot]
+    ev[#ev + 1] = { t = "swap", side = side, from = from, to = slot, forced = forced, key = st.pets[side].key, hp = st.pets[side].hp }
+end
+local function FirstAlive(st, side)
+    for i, p in ipairs(st.teams[side]) do if p.alive then return i end end
 end
 
 local function Aura(p, kind)
@@ -49,8 +100,8 @@ local function AddAura(p, a)
 end
 local function Pct(x) return math.floor(x + 0.5) end
 
-function E.Usable(st, side, idx)
-    local p = st.pets[side]
+function E.Usable(st, side, idx, pet)
+    local p = pet or st.pets[side]
     local ab = p.d.abilities[idx]
     return ab and p.cd[idx] <= 0 and p.alive and not st.over
 end
@@ -96,6 +147,7 @@ local function Kill(st, p, ev)
     end
     p.alive = false
     ev[#ev + 1] = { t = "die", side = p.side }
+    if FirstAlive(st, p.side) then st.needSwap[p.side] = true end
 end
 
 local function Hurt(st, att, tgt, amt, ev, typ, crit, mult, dot)
@@ -197,7 +249,7 @@ end
 
 local function CheckOver(st, ev)
     if st.over then return true end
-    local a, b = st.pets[1].alive, st.pets[2].alive
+    local a, b = E.Alive(st, 1) > 0, E.Alive(st, 2) > 0
     if a and b then return false end
     st.over = true
     st.winner = (a and 1) or (b and 2) or 0
@@ -206,18 +258,40 @@ local function CheckOver(st, ev)
 end
 
 -- resolve one round; picks are ability indexes (1-3) or 0 / nil to pass. Returns the event list.
+function E.Decode(pick)
+    pick = math.floor(tonumber(pick) or 0)
+    return math.floor(pick / 10), pick % 10
+end
 function E.Resolve(st, pickA, pickB)
     local ev = {}
     if st.over then return ev end
-    local picks = { pickA, pickB }
+    local acts, repls = {}, {}
+    repls[1], acts[1] = E.Decode(pickA)
+    repls[2], acts[2] = E.Decode(pickB)
+    ev[#ev + 1] = { t = "round", round = st.round }
+    -- a pet went down last round: its side brings in the pet it picked (free)
+    for _, s in ipairs({ st.first, 3 - st.first }) do
+        if st.needSwap[s] then
+            st.needSwap[s] = nil
+            local slot = repls[s]
+            if not E.CanSwap(st, s, slot) then slot = FirstAlive(st, s) end
+            if slot and slot ~= st.active[s] then DoSwap(st, s, slot, ev, true) end
+        end
+    end
+    -- swaps go before any attacks (they use that side's turn)
+    for _, s in ipairs({ st.first, 3 - st.first }) do
+        local a = acts[s]
+        if a >= 4 and a <= 6 then
+            if E.CanSwap(st, s, a - 3) then DoSwap(st, s, a - 3, ev, false) else ev[#ev + 1] = { t = "pass", side = s } end
+        end
+    end
     for s = 1, 2 do
         local p = st.pets[s]
-        p.side = s
         if p.dragonNext then p.dragonBonus, p.dragonNext = true, nil end
     end
-    ev[#ev + 1] = { t = "round", round = st.round }
     for _, s in ipairs({ st.first, 3 - st.first }) do
-        Act(st, s, picks[s], ev)
+        local a = acts[s]
+        if not (a >= 4 and a <= 6) then Act(st, s, a > 0 and a or nil, ev) end
         if CheckOver(st, ev) then return ev end
     end
     -- end of round: lingering effects tick, then everything counts down
@@ -238,8 +312,8 @@ function E.Resolve(st, pickA, pickB)
         if CheckOver(st, ev) then return ev end
     end
     for s = 1, 2 do
-        local p = st.pets[s]
-        for i = 1, 3 do if p.cd[i] > 0 then p.cd[i] = p.cd[i] - 1 end end
+      for _, p in ipairs(st.teams[s]) do
+        for i = 1, #p.cd do if p.cd[i] > 0 then p.cd[i] = p.cd[i] - 1 end end
         local keep = {}
         for _, a in ipairs(p.auras) do
             if a.kind ~= "stun" then a.turns = a.turns - 1 end   -- stuns last until they cost an action
@@ -248,14 +322,19 @@ function E.Resolve(st, pickA, pickB)
         p.auras = keep
         if p.undead then
             p.undead = p.undead - 1
-            if p.undead <= 0 then p.undead = nil p.alive = false ev[#ev + 1] = { t = "die", side = s } end
+            if p.undead <= 0 then
+                p.undead = nil p.alive = false ev[#ev + 1] = { t = "die", side = s }
+                if FirstAlive(st, s) then st.needSwap[s] = true end
+            end
         end
+      end
     end
     CheckOver(st, ev)
     st.round = st.round + 1
-    if st.round > 40 and not st.over then   -- sudden death: whoever has more health left wins
+    if st.round > 60 and not st.over then   -- sudden death: whoever has more of their team's health left wins
         st.over = true
-        local a, b = st.pets[1].hp / st.pets[1].maxhp, st.pets[2].hp / st.pets[2].maxhp
+        local function Frac(side) local h, m = 0, 0 for _, p in ipairs(st.teams[side]) do h, m = h + p.hp, m + p.maxhp end return h / m end
+        local a, b = Frac(1), Frac(2)
         st.winner = a > b and 1 or b > a and 2 or 0
         ev[#ev + 1] = { t = "over", winner = st.winner, timeout = true }
     end
@@ -263,11 +342,37 @@ function E.Resolve(st, pickA, pickB)
 end
 
 -- computer opponent: heal when low, otherwise the best usable hit (with a little randomness from its own RNG)
+local function Matchup(att, def)   -- how well att's abilities hit def, 0.66..1.5
+    local best = 0.66
+    for _, ab in ipairs(att.d.abilities) do
+        if ab.base then
+            local m = (B.STRONG[ab.type] == def.fam) and 1.5 or ((B.WEAK[ab.type] == def.fam) and 0.66 or 1)
+            if m > best then best = m end
+        end
+    end
+    return best
+end
 function E.AIPick(st, side, rng)
-    local me, foe = st.pets[side], st.pets[3 - side]
+    local foe = st.pets[3 - side]
+    local repl = 0
+    local me = st.pets[side]
+    if st.needSwap[side] then              -- choose who comes in: best matchup, healthiest
+        local bestS, bestV = nil, -1
+        for i, p in ipairs(st.teams[side]) do
+            if p.alive and i ~= st.active[side] then
+                local v = Matchup(p, foe) * 2 - Matchup(foe, p) + p.hp / p.maxhp + rng.float() * 0.3
+                if v > bestV then bestS, bestV = i, v end
+            end
+        end
+        if bestS then repl, me = bestS, st.teams[side][bestS] end
+    elseif #st.teams[side] > 1 and me.hp < me.maxhp * 0.25 and rng.float() < 0.5 then
+        for i, p in ipairs(st.teams[side]) do   -- get a hurt pet out if a healthy one is waiting
+            if p.alive and i ~= st.active[side] and p.hp > p.maxhp * 0.6 then return 3 + i end
+        end
+    end
     local best, bestScore = 0, -1
     for i, ab in ipairs(me.d.abilities) do
-        if E.Usable(st, side, i) then
+        if E.Usable(st, side, i, me) then
             local score
             local eff = ab.effect
             if ab.self and eff then
@@ -282,7 +387,7 @@ function E.AIPick(st, side, rng)
             if score > bestScore then best, bestScore = i, score end
         end
     end
-    return best
+    return repl * 10 + best
 end
 
 -- tooltip helper: "Strong vs X, weak vs Y"

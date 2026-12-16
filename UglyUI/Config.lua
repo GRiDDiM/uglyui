@@ -959,10 +959,10 @@ PAGES[#PAGES + 1] = { "Pets", function(p)
     Checkbox(p, R, y - 90, "See-through over mobs", "pets.fadeMobs", "Goes see-through when it stands over a mob on your screen. Works for mobs that show a nameplate.")
     Stepper(p, R, y - 122, "Camera tilt guess", "pets.pitch", 2, -10, 60, nil,
         "Addons can't read the camera's tilt, so it's guessed. Raise it if your pet seems to float, lower it if it sinks into the ground.")
-    PushButton(p, L, y - 200, 206, "Practice pet battle", function()
+    PushButton(p, L, y - 200, 206, "Battle team & practice", function()
         if ns.PetsSyncCommand then ns.PetsSyncCommand("practice") end
-    end, "Practice pet battle", "Battle your pet against a random pet run by the computer. Needs the Ugly Pets Pack. "
-        .. "To battle a friend who runs UglyUI: target them and type |cffffd200/upets battle|r.")
+    end, "Battle team & practice", "Pick your team of 3, then practice against a random computer team or take on a boss (Milktea, Mecha-Uggo, King Gloop). Needs the Ugly Pets Pack. "
+        .. "To battle a friend who runs UglyUI: right-click them, or target them and type |cffffd200/upets battle|r.")
     PushButton(p, R, y - 200, 206, "UglyUI players seen", function()
         if ns.PetsSyncCommand then ns.PetsSyncCommand("who") end
     end, "UglyUI players seen", "Lists the UglyUI players who said hi this session (guild, group, or someone you targeted) and their pets. "
@@ -999,6 +999,8 @@ PAGES[#PAGES + 1] = { "Pets", function(p)
         elseif #list > 8 then bnote:Hide() brows[8].fs:SetText(("+%d more - /upets who"):format(#list - 7)) brows[8].b:Hide()
         else bnote:Hide() end
     end }
+    Choice(p, R, y - 164, 206, "Followers", "pets.followers", { "1", "2", "3" },
+        "How many pets follow you. 2 or 3 adds pets from your battle team (Ugly Pets Pack, |cffffd200/upets team|r). Also |cffffd200/upets follow 1-3|r.")
 end }
 
 PAGES[#PAGES + 1] = { "Games", function(p)

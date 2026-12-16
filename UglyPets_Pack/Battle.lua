@@ -30,9 +30,42 @@ local function Opt()
 end
 local function MyPet()
     local k = Opt().pet or "uggo"
-    return B.PETS[k] and k or "uggo"
+    return (B.PETS[k] and not B.PETS[k].boss) and k or "uggo"
 end
-local function PetName(key) local d = ns.PETS_BY_KEY and ns.PETS_BY_KEY[key] return d and d.name or key end
+local function PetName(key)
+    local d = ns.PETS_BY_KEY and ns.PETS_BY_KEY[key]
+    if d then return d.name end
+    local b = B.PETS[key]
+    return b and b.name or key
+end
+-- art for a pet or a boss (bosses aren't followable pets, so they're not in PETS_BY_KEY)
+local function PetArt(key)
+    local def = ns.PETS_BY_KEY and ns.PETS_BY_KEY[key]
+    if ns.PetsLook and def then def = ns.PetsLook(def) end
+    return def or (ns.PET_BOSS_ART and ns.PET_BOSS_ART[key])
+end
+-- your battle team: up to 3 pet keys, lead first (saved in db.pets.team)
+local function MyTeam()
+    local o = Opt()
+    local t = E.Team(o.team or "")
+    local clean = {}
+    for _, k in ipairs(t) do if not B.PETS[k].boss and (not ns.PETS_BY_KEY or ns.PETS_BY_KEY[k]) then clean[#clean + 1] = k end end
+    if #clean == 0 then
+        local mine = MyPet()
+        clean = { mine }
+        local keys = {}
+        for k, d in pairs(B.PETS) do if not d.boss and k ~= mine and (not ns.PETS_BY_KEY or ns.PETS_BY_KEY[k]) then keys[#keys + 1] = k end end
+        table.sort(keys)
+        for i = 1, math.min(2, #keys) do clean[#clean + 1] = keys[i] end
+    end
+    return clean
+end
+ns.PetBattleTeam = MyTeam
+local function TeamNames(t)
+    local n = {}
+    for _, k in ipairs(t) do n[#n + 1] = PetName(k) end
+    return table.concat(n, ", ")
+end
 local function Fam(fam) return ("|c%s%s|r"):format(B.COLORS[fam] or "ffffffff", fam) end
 local function FamRGB(fam)
     local hex = B.COLORS[fam] or "ffffffff"
@@ -347,6 +380,32 @@ local function Build()
         F.on[i] = F.stage:CreateTexture(nil, "ARTWORK", nil, 6)     -- shield bubble etc.
         F.over[i] = F.stage:CreateTexture(nil, "OVERLAY", nil, 1)   -- stun stars over the head
     end
+    -- team portraits under each health bar; yours are buttons: swap (uses your turn) or pick who comes in after a K.O.
+    F.team = { {}, {} }
+    for slot = 1, 2 do
+        for i = 1, 3 do
+            local b = CreateFrame("Button", nil, F.stage, "BackdropTemplate")
+            b:SetSize(44, 44)
+            b:SetFrameLevel(F.stage:GetFrameLevel() + 6)
+            if slot == 1 then b:SetPoint("TOPLEFT", F.bars[1], "BOTTOMLEFT", (i - 1) * 50, -20)
+            else b:SetPoint("TOPRIGHT", F.bars[2], "BOTTOMRIGHT", -(i - 1) * 50, -20) end
+            if b.SetBackdrop then
+                b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
+                b:SetBackdropColor(0, 0, 0, 0.65)
+            end
+            b.pic = b:CreateTexture(nil, "ARTWORK") b.pic:SetPoint("TOPLEFT", 2, -2) b.pic:SetPoint("BOTTOMRIGHT", -2, 6)
+            b.hp = b:CreateTexture(nil, "OVERLAY") b.hp:SetPoint("BOTTOMLEFT", 2, 2) b.hp:SetHeight(4)
+            b.x = b:CreateFontString(nil, "OVERLAY", "UglyPetsToastFont") b.x:SetPoint("CENTER", 0, 2) b.x:SetText("|cffff3333X|r")
+            b.glow = b:CreateTexture(nil, "BACKGROUND") b.glow:SetTexture(FX .. "glow") b.glow:SetBlendMode("ADD")
+            b.glow:SetPoint("CENTER") b.glow:SetSize(84, 84) b.glow:SetVertexColor(1, 0.85, 0.2)
+            b.slotIndex, b.screen = i, slot
+            b:SetScript("OnClick", function(self) if self.screen == 1 then ns.PetBattleSwap(self.slotIndex) end end)
+            b:SetScript("OnEnter", function(self) ns.PetBattleTeamTip(self) end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            b:Hide()
+            F.team[slot][i] = b
+        end
+    end
     F.close = CreateFrame("Button", nil, F, "UIPanelCloseButton")
     F.close:SetPoint("TOPRIGHT", 2, 2) F.close:SetFrameLevel(F.stage:GetFrameLevel() + 40)
     F.close:SetScript("OnClick", function() ns.PetBattleClose() end)
@@ -453,12 +512,10 @@ end
 
 local function SetSprite(slot, key)
     local s = F.sprites[slot]
-    local def = ns.PETS_BY_KEY and ns.PETS_BY_KEY[key]
-    if ns.PetsLook and def then def = ns.PetsLook(def) end
-    def = def or { idle = "Interface\\AddOns\\UglyUI_Pets\\media\\uggo_wow_idle" }
+    local def = PetArt(key) or { idle = "Interface\\AddOns\\UglyUI_Pets\\media\\uggo_wow_idle" }
     s.idle, s.walk = def.idle, def.walk
     s.col = slot == 1 and 12 or 4
-    s.size = math.min(240, 170 * (def.height or 1) * (def.cellScale or 1.2))
+    s.size = math.min(def.boss and 340 or 240, 170 * (def.height or 1) * (def.cellScale or 1.2))
     s:SetSize(s.size, s.size)
     s.homeX = SLOT_X[slot]
     s.homeY = GROUND - s.size * (def.feet or 0.1)
@@ -719,9 +776,42 @@ local function Refresh()
         bar.name:SetText(side == cur.mySide and ("Your " .. PetName(p.key)) or (("%s's %s"):format(cur.oppName or "Computer", PetName(p.key))))
         bar.fam:SetText(Fam(p.fam))
     end
-    local me = st.pets[cur.mySide]
+    local needPick = st.needSwap[cur.mySide] and not cur.playing and not st.over
+    local me = (needPick and cur.repl and st.teams[cur.mySide][cur.repl]) or st.pets[cur.mySide]
     local foe = st.pets[3 - cur.mySide]
-    local busy = cur.playing or st.over or (cur.picks[st.round] and cur.picks[st.round][cur.mySide] ~= nil)
+    local busy = cur.playing or st.over or (cur.picks[st.round] and cur.picks[st.round][cur.mySide] ~= nil) or (needPick and not cur.repl)
+    -- team portraits
+    for side = 1, 2 do
+        local slot = ScreenSlot(side)
+        local team = st.teams[side]
+        for i = 1, 3 do
+            local b, p = F.team[slot][i], team[i]
+            if p and #team > 1 then
+                local art = PetArt(p.key)
+                if art then
+                    b.pic:SetTexture(art.idle)
+                    b.pic:SetTexCoord(8 / ANG + 12 / 2048, 9 / ANG - 12 / 2048, 8 / 128, 1 - 4 / 128)
+                end
+                local hp = (i == st.active[side] and cur.playing) and cur.hpShow[side] or p.hp
+                local f = math.max(0, hp / p.maxhp)
+                b.hp:SetWidth(math.max(1, 40 * f))
+                b.hp:SetColorTexture(f > 0.5 and 0.2 or 0.9, f > 0.25 and 0.85 or 0.2, 0.2)
+                b.pic:SetDesaturated(not p.alive) b.x:SetShown(not p.alive)
+                local active = (i == st.active[side])
+                local pickMe = side == cur.mySide and needPick and p.alive and i ~= st.active[side]
+                local chosen = side == cur.mySide and needPick and cur.repl == i
+                if b.SetBackdropBorderColor then
+                    if chosen then b:SetBackdropBorderColor(1, 0.85, 0.2, 1)
+                    elseif active and not needPick then b:SetBackdropBorderColor(0.55, 0.9, 0.4, 1)
+                    else b:SetBackdropBorderColor(0.25, 0.25, 0.3, 1) end
+                end
+                b.glow:SetShown(pickMe and not cur.repl)
+                b.glow:SetAlpha(0.35 + 0.25 * math.sin(GetTime() * 5))
+                b:SetAlpha((active or pickMe or chosen or not p.alive) and 1 or 0.85)
+                b:Show()
+            else b:Hide() end
+        end
+    end
     for i = 1, 3 do
         local ab = me.d.abilities[i]
         local b = F.abil[i]
@@ -738,7 +828,7 @@ local function Refresh()
         b.info:SetText(Fam(ab.type) .. "   " .. info)
         local cd = me.cd[i] > 0 and me.cd[i] or 0
         b.cd:SetText(cd > 0 and cd or "") b.cdShade:SetShown(cd > 0)
-        local usable = not busy and E.Usable(st, cur.mySide, i)
+        local usable = not busy and E.Usable(st, cur.mySide, i, me)
         b:SetEnabled(usable)
         b:SetAlpha(usable and 1 or (cd > 0 and 1 or 0.6))
         if b.SetBackdropBorderColor then b:SetBackdropBorderColor(usable and r or 0.25, usable and g or 0.25, usable and bl or 0.3, 1) end
@@ -753,14 +843,33 @@ local function Refresh()
         local w = st.winner
         F.status:SetText(w == cur.mySide and "|cff66ff66You win!|r" or w == 0 and "Draw!" or "|cffff5555You lose.|r")
     elseif cur.playing then F.status:SetText("")
+    elseif needPick and not cur.repl then F.status:SetText("|cffffd100Pick your next pet!|r")
     elseif busy then F.status:SetText("Waiting for " .. (cur.oppName or "the computer") .. "...")
     else F.status:SetText("|cffffd100Your move!|r") end
+end
+
+function ns.PetBattleTeamTip(b)
+    if not cur then return end
+    local side = b.screen == 1 and cur.mySide or (3 - cur.mySide)
+    local p = cur.st.teams[side][b.slotIndex]
+    if not p then return end
+    GameTooltip:SetOwner(b, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine(PetName(p.key), 1, 1, 1)
+    GameTooltip:AddLine(Fam(p.fam) .. ("   %d / %d"):format(p.hp, p.maxhp))
+    if not p.alive then GameTooltip:AddLine("Knocked out", 1, 0.3, 0.3)
+    elseif b.screen == 1 and b.slotIndex ~= cur.st.active[side] then
+        GameTooltip:AddLine(cur.st.needSwap[side] and "Click to send this pet in next." or "Click to swap in (uses your turn).", 0.6, 0.9, 1)
+    end
+    for _, ab in ipairs(p.d.abilities) do GameTooltip:AddLine("  " .. ab.name, 0.8, 0.8, 0.8) end
+    GameTooltip:AddLine(B.PASSIVE[p.fam], 0.6, 0.8, 1, true)
+    GameTooltip:Show()
 end
 
 function ns.PetBattleTip(btn, i)
     if not cur then return end
     local st = cur.st
     local me, foe = st.pets[cur.mySide], st.pets[3 - cur.mySide]
+    if st.needSwap[cur.mySide] and cur.repl and st.teams[cur.mySide][cur.repl] then me = st.teams[cur.mySide][cur.repl] end
     local ab = me.d.abilities[i]
     GameTooltip:SetOwner(btn, "ANCHOR_TOP")
     GameTooltip:AddLine(ab.name, 1, 1, 1)
@@ -846,6 +955,11 @@ local function ShowResult(winner, why)
             o.battleLosses = (o.battleLosses or 0) + ((not won and not draw) and 1 or 0)
             ns.P(("Pet battle vs %s: %s (record %d-%d)"):format(cur.oppName or "?", won and "you won" or draw and "draw" or "you lost",
                 o.battleWins, o.battleLosses))
+        elseif cur.boss then
+            o.bossWins = type(o.bossWins) == "table" and o.bossWins or {}
+            o.bossLosses = type(o.bossLosses) == "table" and o.bossLosses or {}
+            o.bossWins[cur.boss] = (o.bossWins[cur.boss] or 0) + (won and 1 or 0)
+            o.bossLosses[cur.boss] = (o.bossLosses[cur.boss] or 0) + ((not won and not draw) and 1 or 0)
         else
             o.practiceWins = (o.practiceWins or 0) + (won and 1 or 0)
             o.practiceLosses = (o.practiceLosses or 0) + ((not won and not draw) and 1 or 0)
@@ -868,13 +982,19 @@ local function ShowResult(winner, why)
     if why == "forfeit-me" then sub = "You forfeited."
     elseif why == "forfeit-them" then sub = opp .. " forfeited."
     elseif why == "timeout" then sub = opp .. " stopped answering."
+    elseif cur.boss and won then sub = ("You beat %s in %d rounds!"):format(PetName(cur.boss), math.max(1, st.round - 1))
+    elseif cur.boss and not draw then sub = ("%s was too much this time (%d rounds)"):format(PetName(cur.boss), math.max(1, st.round - 1))
+    elseif #st.teams[me] > 1 or #st.teams[3 - me] > 1 then
+        local rounds = math.max(1, st.round - 1)
+        if won then sub = ("Your team beat %s's team in %d rounds"):format(opp, rounds)
+        elseif draw then sub = ("Nobody came out on top after %d rounds"):format(rounds)
+        else sub = ("%s's team beat yours in %d rounds"):format(opp, rounds) end
     elseif won then sub = ("Your %s beat %s's %s in %d rounds"):format(PetName(mine.key), opp, PetName(theirs.key), math.max(1, st.round - 1))
     elseif draw then sub = ("Nobody came out on top after %d rounds"):format(math.max(1, st.round - 1))
     else sub = ("%s's %s beat your %s in %d rounds"):format(opp, PetName(theirs.key), PetName(mine.key), math.max(1, st.round - 1)) end
     R.sub:SetText((sub:gsub("^%l", string.upper)))
     local champ = (won or draw) and mine or theirs
-    local def = ns.PETS_BY_KEY and ns.PETS_BY_KEY[champ.key]
-    if ns.PetsLook and def then def = ns.PetsLook(def) end
+    local def = PetArt(champ.key)
     if def then
         R.pet:SetTexture(def.idle)
         local col = 8
@@ -891,8 +1011,13 @@ local function ShowResult(winner, why)
         R.rows[i][2]:SetTextColor(better and 0.5 or 1, 1, better and 0.5 or 1)
         R.rows[i][3]:SetTextColor(1, 1, 1)
     end
-    R.record:SetText(("PvP record  |cffffffff%d - %d|r\nPractice  |cffffffff%d - %d|r"):format(o.battleWins or 0, o.battleLosses or 0,
-        o.practiceWins or 0, o.practiceLosses or 0))
+    if cur.boss then
+        local bw, bl = type(o.bossWins) == "table" and o.bossWins[cur.boss] or 0, type(o.bossLosses) == "table" and o.bossLosses[cur.boss] or 0
+        R.record:SetText(("vs %s  |cffffffff%d - %d|r\nPvP record  |cffffffff%d - %d|r"):format(PetName(cur.boss), bw, bl, o.battleWins or 0, o.battleLosses or 0))
+    else
+        R.record:SetText(("PvP record  |cffffffff%d - %d|r\nPractice  |cffffffff%d - %d|r"):format(o.battleWins or 0, o.battleLosses or 0,
+            o.practiceWins or 0, o.practiceLosses or 0))
+    end
     R.again:SetText(cur.mode == "practice" and "Again" or "Rematch")
     R:Show() R:SetAlpha(0)
     Anim(0.35, function(k) R:SetAlpha(k) end)
@@ -1048,6 +1173,29 @@ local function Show(e, nextE)
         Snd("ghost")
         Log(Who(e.side) .. " refuses to stay down for one more round! (Undead)")
         return 1.0
+    elseif e.t == "swap" then
+        local s = F.sprites[sl]
+        local dir = sl == 1 and -1 or 1
+        cur.hpShow[e.side] = e.hp
+        s.busy = true
+        local key = e.key
+        Anim(0.28, function(k) PlaceSprite(sl, dir * 200 * EaseIn(k), 0) s:SetAlpha(1 - k) end, function()
+            SetSprite(sl, key)
+            s:SetDesaturated(false) s.ghost = nil s.down = nil
+            for _, tex in ipairs({ F.on[sl], F.under[sl], F.over[sl] }) do tex:Hide() tex.kind = nil end
+            local p = cur.st.teams[e.side][e.to]
+            F.bars[sl]:Set(e.hp, p.maxhp, true)
+            F.bars[sl].name:SetText(e.side == cur.mySide and ("Your " .. PetName(key)) or (("%s's %s"):format(cur.oppName or "Computer", PetName(key))))
+            F.bars[sl].fam:SetText(Fam(p.fam))
+            s.busy = true
+            Anim(0.4, function(k) PlaceSprite(sl, dir * 200 * (1 - EaseOut(k)), 0) s:SetAlpha(k) FrameWalk(sl, math.floor(k * 10)) end,
+                function() FrameWalk(sl, nil) PlaceSprite(sl, 0, 0) s:SetAlpha(1) s.busy = nil end)
+        end)
+        Snd("swing")
+        C_Timer.After(0.3, function() if cur then Pop(SLOT_X[sl], 230, "Go, " .. PetName(key) .. "!", 1, 0.85, 0.3, toastFont, { scale = 0.85 }) end end)
+        Log(("%s %s in %s."):format(e.side == cur.mySide and "You" or (cur.oppName or "The computer"), e.forced and "send" or "swap", PetName(key)))
+        if e.side ~= cur.mySide and not e.forced then Log((cur.oppName or "The computer") .. " swaps in " .. PetName(key) .. ".") end
+        return 0.85
     elseif e.t == "die" then
         local s = F.sprites[sl]
         s.down, s.busy = true, true
@@ -1134,13 +1282,24 @@ function ns.PetBattleTimer()
     end
 end
 
+-- idx: 0 pass, 1-3 ability, 4-6 swap to team slot 1-3
 function ns.PetBattlePick(idx)
     if not cur or cur.st.over or cur.playing or cur.intro then return end
     local st = cur.st
-    if idx > 0 and not E.Usable(st, cur.mySide, idx) then return end
+    local repl = 0
+    local pet = st.pets[cur.mySide]
+    if st.needSwap[cur.mySide] then
+        if not cur.repl then return end             -- pick who comes in first
+        repl, pet = cur.repl, st.teams[cur.mySide][cur.repl]
+        if idx >= 4 then return end
+    end
+    if idx >= 1 and idx <= 3 and not E.Usable(st, cur.mySide, idx, pet) then return end
+    if idx >= 4 and not E.CanSwap(st, cur.mySide, idx - 3) then return end
     local r = st.round
     cur.picks[r] = cur.picks[r] or {}
     if cur.picks[r][cur.mySide] ~= nil then return end
+    idx = repl * 10 + idx
+    cur.repl = nil
     cur.picks[r][cur.mySide] = idx
     Snd("select")
     if cur.mode == "pvp" then
@@ -1150,6 +1309,17 @@ function ns.PetBattlePick(idx)
     end
     Refresh()
     TryResolve()
+end
+
+function ns.PetBattleSwap(slot)
+    if not cur or cur.st.over or cur.playing or cur.intro then return end
+    local st = cur.st
+    if st.needSwap[cur.mySide] then
+        local p = st.teams[cur.mySide][slot]
+        if p and p.alive and slot ~= st.active[cur.mySide] then cur.repl = slot Snd("select") Refresh() end
+        return
+    end
+    if E.CanSwap(st, cur.mySide, slot) then ns.PetBattlePick(3 + slot) end
 end
 
 -- the opening: both pets slide in, VS, FIGHT!
@@ -1182,13 +1352,13 @@ local function Intro()
     end)
 end
 
-local function Start(mode, keyA, keyB, seed, mySide, opp)
+local function Start(mode, keyA, keyB, seed, mySide, opp, boss)
     Build()
     local st = E.New(keyA, keyB, seed)
     if not st then ns.P("That pet can't battle.") return end
     StopAnims()
     cur = { mode = mode, st = st, mySide = mySide, picks = {}, ai = E.NewRng(seed + 99), lines = {}, hpShow = {}, stats = { {}, {} },
-            keyA = keyA, keyB = keyB }
+            keyA = keyA, keyB = keyB, boss = boss }
     if opp then cur.id, cur.oppSender, cur.oppName = opp.id, opp.sender, opp.name end
     for side = 1, 2 do cur.hpShow[side] = st.pets[side].hp end
     F.arena:SetTexture(st.arena.arenaTex)
@@ -1219,23 +1389,240 @@ function ns.PetBattleClose()
     if F then F:Hide() end
 end
 
-function ns.PetBattlePractice()
+-- practice against a random computer team (foe = nil) or a boss (foe = boss key)
+function ns.PetBattleStartPractice(foe)
     if cur and not cur.st.over and cur.mode == "pvp" then ns.P("Finish your battle first.") return end
-    local mine = MyPet()
-    local keys = {}
-    for k in pairs(B.PETS) do if k ~= mine then keys[#keys + 1] = k end end
-    table.sort(keys)
-    local foe = keys[Rand(#keys)]
-    Start("practice", mine, foe, Rand(2147483000), 1, nil)
+    local team = MyTeam()
+    local enemy
+    if foe and B.PETS[foe] and B.PETS[foe].boss then enemy = { foe }
+    else
+        foe = nil
+        local keys = {}
+        for k, d in pairs(B.PETS) do if not d.boss and (not ns.PETS_BY_KEY or ns.PETS_BY_KEY[k]) then keys[#keys + 1] = k end end
+        table.sort(keys)
+        enemy = {}
+        while #enemy < math.min(3, #keys) do
+            local k = table.remove(keys, Rand(#keys))
+            enemy[#enemy + 1] = k
+        end
+    end
+    if ns.PetTeamPickerHide then ns.PetTeamPickerHide() end
+    Start("practice", team, enemy, Rand(2147483000), 1, nil, foe)
+end
+function ns.PetBattlePractice()   -- the Practice button / slash command: pick your team and opponent first
+    if ns.PetTeamPicker then ns.PetTeamPicker() else ns.PetBattleStartPractice() end
 end
 
 function ns.PetBattleAgain()
     if not cur then return end
-    if cur.mode == "practice" then ns.PetBattlePractice()
+    if cur.mode == "practice" then ns.PetBattleStartPractice(cur.boss)
     elseif cur.oppName then
         local who = cur.oppName
         ns.PetBattleChallenge(cur.oppSender or who)
         if F then F.result:Hide() end
+    end
+end
+
+---------------------------------------------------------------------------
+-- team picker: choose up to 3 pets (first = lead), then battle a random computer team or a boss
+---------------------------------------------------------------------------
+local TP
+local function TeamPets()
+    local list = {}
+    for k, d in pairs(B.PETS) do if not d.boss and (not ns.PETS_BY_KEY or ns.PETS_BY_KEY[k]) then list[#list + 1] = k end end
+    table.sort(list, function(a, b) return PetName(a) < PetName(b) end)
+    return list
+end
+local BOSSES = { "milktea", "mechauggo", "kinggloop" }
+local BOSS_TIER = { milktea = "|cff66ff66easy|r", mechauggo = "|cffffd100medium|r", kinggloop = "|cffff5555hard|r" }
+local function SetPic(tex, key, col)
+    local art = PetArt(key)
+    if not art then tex:SetTexture(nil) return end
+    tex:SetTexture(art.idle)
+    col = col or 8
+    tex:SetTexCoord(col / ANG + 10 / 2048, (col + 1) / ANG - 10 / 2048, 6 / 128, 1 - 2 / 128)
+end
+local function TPRefresh()
+    if not TP then return end
+    local team = MyTeam()
+    local inTeam = {}
+    for i, k in ipairs(team) do inTeam[k] = i end
+    for i = 1, 3 do
+        local slot, k = TP.slots[i], team[i]
+        if k then SetPic(slot.pic, k) slot.name:SetText(PetName(k)) slot.fam:SetText(Fam(B.PETS[k].fam)) slot.pic:Show()
+        else slot.pic:Hide() slot.name:SetText("|cff777777empty|r") slot.fam:SetText("") end
+        slot.key = k
+    end
+    for _, c in ipairs(TP.cards) do
+        local n = inTeam[c.key]
+        c.badge:SetText(n and n or "")
+        if c.SetBackdropBorderColor then
+            if n then c:SetBackdropBorderColor(1, 0.85, 0.2, 1) else c:SetBackdropBorderColor(0.25, 0.25, 0.3, 1) end
+        end
+    end
+    local o = Opt()
+    for _, b in ipairs(TP.bosses) do
+        local w = type(o.bossWins) == "table" and o.bossWins[b.key] or 0
+        local l = type(o.bossLosses) == "table" and o.bossLosses[b.key] or 0
+        b.rec:SetText(("%s  %d - %d"):format(BOSS_TIER[b.key], w, l))
+    end
+    TP.random:SetEnabled(#team > 0)
+end
+local function TPToggle(key)
+    local team = MyTeam()
+    local o = Opt()
+    local cur = E.Team(o.team or "")
+    if #cur == 0 then cur = team end
+    for i, k in ipairs(cur) do
+        if k == key then table.remove(cur, i) o.team = table.concat(cur, ",") TPRefresh() Snd("select") return end
+    end
+    if #cur >= 3 then table.remove(cur, 3) end
+    cur[#cur + 1] = key
+    o.team = table.concat(cur, ",")
+    Snd("select")
+    TPRefresh()
+end
+local function BuildPicker()
+    if TP then return end
+    TP = CreateFrame("Frame", "UglyPetTeamPicker", UIParent, "BackdropTemplate")
+    TP:SetSize(640, 520)
+    TP:SetPoint("CENTER", 0, 40)
+    TP:SetFrameStrata("DIALOG") TP:SetToplevel(true)
+    TP:SetMovable(true) TP:EnableMouse(true) TP:RegisterForDrag("LeftButton")
+    TP:SetScript("OnDragStart", TP.StartMoving) TP:SetScript("OnDragStop", TP.StopMovingOrSizing)
+    TP:SetClampedToScreen(true)
+    if TP.SetBackdrop then
+        TP:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
+        TP:SetBackdropColor(0.05, 0.05, 0.08, 1) TP:SetBackdropBorderColor(0.55, 0.9, 0.4, 1)
+    end
+    tinsert(UISpecialFrames, "UglyPetTeamPicker")
+    local close = CreateFrame("Button", nil, TP, "UIPanelCloseButton") close:SetPoint("TOPRIGHT", 2, 2)
+    TP.logo = TP:CreateTexture(nil, "ARTWORK") TP.logo:SetTexture(MEDIA .. "logo") TP.logo:SetSize(150, 75) TP.logo:SetPoint("TOPLEFT", 10, -4)
+    local title = TP:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") title:SetPoint("TOPLEFT", 172, -14) title:SetText("Your battle team")
+    local note = TP:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") note:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    note:SetWidth(440) note:SetJustifyH("LEFT")
+    note:SetText("Pick up to 3 pets - the first one leads. Your team is used for practice, bosses and challenges from other players.")
+    TP.slots = {}
+    for i = 1, 3 do
+        local f = CreateFrame("Button", nil, TP, "BackdropTemplate")
+        f:SetSize(130, 64)
+        f:SetPoint("TOPLEFT", 172 + (i - 1) * 140, -58)
+        if f.SetBackdrop then
+            f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
+            f:SetBackdropColor(0.1, 0.1, 0.13, 1) f:SetBackdropBorderColor(0.55, 0.9, 0.4, i == 1 and 1 or 0.4)
+        end
+        f.pic = f:CreateTexture(nil, "ARTWORK") f.pic:SetSize(56, 56) f.pic:SetPoint("LEFT", 4, 0)
+        f.name = f:CreateFontString(nil, "OVERLAY", "GameFontNormal") f.name:SetPoint("TOPLEFT", 62, -12) f.name:SetPoint("RIGHT", -4, 0) f.name:SetJustifyH("LEFT")
+        f.fam = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") f.fam:SetPoint("TOPLEFT", f.name, "BOTTOMLEFT", 0, -3)
+        f.tag = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall") f.tag:SetPoint("TOPRIGHT", -4, -3) f.tag:SetText(i == 1 and "lead" or i)
+        f:SetScript("OnClick", function(self) if self.key then TPToggle(self.key) end end)
+        TP.slots[i] = f
+    end
+    TP.cards = {}
+    local list = TeamPets()
+    local cols, cw, ch = 5, 120, 64
+    for i, k in ipairs(list) do
+        local c = CreateFrame("Button", nil, TP, "BackdropTemplate")
+        c:SetSize(cw - 6, ch - 6)
+        c:SetPoint("TOPLEFT", 20 + ((i - 1) % cols) * cw, -136 - math.floor((i - 1) / cols) * ch)
+        if c.SetBackdrop then
+            c:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
+            c:SetBackdropColor(0.1, 0.1, 0.13, 1)
+        end
+        c.pic = c:CreateTexture(nil, "ARTWORK") c.pic:SetSize(50, 50) c.pic:SetPoint("LEFT", 3, 0) SetPic(c.pic, k)
+        c.name = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall") c.name:SetPoint("TOPLEFT", 54, -10) c.name:SetPoint("RIGHT", -2, 0)
+        c.name:SetJustifyH("LEFT") c.name:SetText(PetName(k))
+        c.fam = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") c.fam:SetPoint("TOPLEFT", c.name, "BOTTOMLEFT", 0, -3) c.fam:SetText(Fam(B.PETS[k].fam))
+        c.badge = c:CreateFontString(nil, "OVERLAY", "UglyPetsToastFont") c.badge:SetPoint("TOPRIGHT", -4, -2) c.badge:SetTextColor(1, 0.85, 0.2)
+        c.hl = c:CreateTexture(nil, "HIGHLIGHT") c.hl:SetAllPoints() c.hl:SetColorTexture(1, 1, 1, 0.07)
+        c.key = k
+        c:SetScript("OnClick", function(self) TPToggle(self.key) end)
+        c:SetScript("OnEnter", function(self)
+            local d = B.PETS[self.key]
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(PetName(self.key), 1, 1, 1)
+            GameTooltip:AddLine(Fam(d.fam) .. ("   %d health, %d power, %d speed"):format(d.hp, d.power, d.speed))
+            for _, ab in ipairs(d.abilities) do GameTooltip:AddLine(ab.name .. " |cff999999(" .. ab.type .. ")|r: " .. ab.desc, 0.85, 0.85, 0.85, true) end
+            GameTooltip:AddLine(B.PASSIVE[d.fam], 0.6, 0.8, 1, true)
+            local s, w = E.Matchup(d.fam)
+            GameTooltip:AddLine(("Its family's attacks: strong vs %s, weak vs %s"):format(Fam(s), Fam(w)), 0.7, 0.7, 0.7, true)
+            GameTooltip:Show()
+        end)
+        c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        TP.cards[#TP.cards + 1] = c
+    end
+    local rows = math.ceil(#list / cols)
+    local y = -136 - rows * ch - 8
+    local h = TP:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") h:SetPoint("TOPLEFT", 20, y) h:SetText("Practice")
+    TP.random = CreateFrame("Button", nil, TP, "UIPanelButtonTemplate")
+    TP.random:SetSize(170, 26) TP.random:SetPoint("TOPLEFT", 20, y - 24) TP.random:SetText("Random computer team")
+    TP.random:SetScript("OnClick", function() ns.PetBattleStartPractice() end)
+    local hb = TP:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") hb:SetPoint("TOPLEFT", 214, y) hb:SetText("Bosses")
+    TP.bosses = {}
+    for i, k in ipairs(BOSSES) do
+        local b = CreateFrame("Button", nil, TP, "BackdropTemplate")
+        b:SetSize(128, 64)
+        b:SetPoint("TOPLEFT", 214 + (i - 1) * 136, y - 22)
+        if b.SetBackdrop then
+            b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
+            b:SetBackdropColor(0.14, 0.06, 0.06, 1) b:SetBackdropBorderColor(0.8, 0.25, 0.2, 1)
+        end
+        b.pic = b:CreateTexture(nil, "ARTWORK") b.pic:SetSize(56, 56) b.pic:SetPoint("LEFT", 3, 0) SetPic(b.pic, k)
+        b.name = b:CreateFontString(nil, "OVERLAY", "GameFontNormal") b.name:SetPoint("TOPLEFT", 60, -12) b.name:SetPoint("RIGHT", -2, 0)
+        b.name:SetJustifyH("LEFT") b.name:SetText(PetName(k))
+        b.rec = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") b.rec:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -4)
+        b.hl = b:CreateTexture(nil, "HIGHLIGHT") b.hl:SetAllPoints() b.hl:SetColorTexture(1, 1, 1, 0.07)
+        b.key = k
+        b:SetScript("OnClick", function(self) ns.PetBattleStartPractice(self.key) end)
+        b:SetScript("OnEnter", function(self)
+            local d = B.PETS[self.key]
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(PetName(self.key) .. "  |cffff5555BOSS|r", 1, 1, 1)
+            GameTooltip:AddLine(Fam(d.fam) .. ("   %d health"):format(d.hp))
+            for _, ab in ipairs(d.abilities) do GameTooltip:AddLine(ab.name .. ": " .. ab.desc, 0.85, 0.85, 0.85, true) end
+            GameTooltip:AddLine("Fights alone against your whole team.", 1, 0.7, 0.6, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        TP.bosses[i] = b
+    end
+    TP:SetHeight(-y + 22 + 64 + 18)
+    TP:Hide()
+end
+function ns.PetTeamPicker()
+    BuildPicker()
+    if TP:IsShown() then TP:Hide() return end
+    TPRefresh()
+    TP:Show() TP:Raise()
+end
+function ns.PetTeamPickerHide() if TP then TP:Hide() end end
+
+-- /upets team, /upets boss <name>
+do
+    local base = SlashCmdList.UGLYUIPETS
+    if base then
+        SlashCmdList.UGLYUIPETS = function(msg)
+            local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+            cmd = (cmd or ""):lower()
+            if cmd == "team" then
+                if rest ~= "" then
+                    local t = {}
+                    for w in rest:gmatch("%S+") do
+                        local def = ns.PetsFind and ns.PetsFind(w)
+                        if def and B.PETS[def.key] and not B.PETS[def.key].boss then t[#t + 1] = def.key end
+                    end
+                    if #t > 0 then Opt().team = table.concat(E.Team(t), ",") ns.P("Battle team: " .. TeamNames(MyTeam())) TPRefresh() return end
+                end
+                ns.PetTeamPicker() return
+            elseif cmd == "boss" then
+                local q = rest:lower():gsub("[%s%-]", "")
+                for _, k in ipairs(BOSSES) do
+                    if q ~= "" and (k:find(q, 1, true) or PetName(k):lower():gsub("[%s%-]", ""):find(q, 1, true)) then ns.PetBattleStartPractice(k) return end
+                end
+                ns.PetTeamPicker() return
+            end
+            return base(msg)
+        end
     end
 end
 
@@ -1247,6 +1634,12 @@ ticker:SetScript("OnUpdate", function() if F and F:IsShown() and cur then Breath
 -- challenges
 ---------------------------------------------------------------------------
 local function NewId() return tostring(Rand(899999) + 100000) end
+-- a team from the wire: real pets only, no bosses
+local function WireTeam(csv)
+    local t = E.Team(csv or "")
+    for _, k in ipairs(t) do if B.PETS[k].boss then return {} end end
+    return t
+end
 
 function ns.PetBattleChallenge(name)
     if cur and not cur.st.over then ns.P("You're already in a pet battle.") return end
@@ -1261,9 +1654,9 @@ function ns.PetBattleChallenge(name)
         return
     end
     if not u.pack then ns.P(who .. " needs the Ugly Pets Pack to battle.") return end
-    pending = { id = NewId(), nonce = Rand(2000000000), sender = u.sender, name = who, t = GetTime() }
-    Send(("BC|%s|%s|%d"):format(pending.id, MyPet(), pending.nonce), "WHISPER", u.sender)
-    ns.P(("Challenged %s to a pet battle with your %s..."):format(who, PetName(MyPet())))
+    pending = { id = NewId(), nonce = Rand(2000000000), sender = u.sender, name = who, t = GetTime(), team = MyTeam() }
+    Send(("BC|%s|%s|%d"):format(pending.id, table.concat(pending.team, ","), pending.nonce), "WHISPER", u.sender)
+    ns.P(("Challenged %s to a pet battle with your team (%s)..."):format(who, TeamNames(pending.team)))
     local id = pending.id
     C_Timer.After(40, function()
         if pending and pending.id == id then ns.P(who .. " didn't answer your pet battle.") pending = nil end
@@ -1279,8 +1672,9 @@ StaticPopupDialogs["UGLYPETS_CHALLENGE"] = {
         incoming = nil
         if not c then return end
         local nonce = Rand(2000000000)
-        Send(("BA|%s|%s|%d"):format(c.id, MyPet(), nonce), "WHISPER", c.sender)
-        Start("pvp", c.pet, MyPet(), E.Seed(c.nonce, nonce), 2, { id = c.id, sender = c.sender, name = c.name })
+        local mine = MyTeam()
+        Send(("BA|%s|%s|%d"):format(c.id, table.concat(mine, ","), nonce), "WHISPER", c.sender)
+        Start("pvp", c.team, mine, E.Seed(c.nonce, nonce), 2, { id = c.id, sender = c.sender, name = c.name })
     end,
     OnCancel = function(_, _, reason)
         local c = incoming
@@ -1314,17 +1708,17 @@ function ns.PetsBattleMsg(cmd, f, sender, who)
         if (cur and not cur.st.over) or incoming or pending or (InCombatLockdown and InCombatLockdown()) then
             Send("BD|" .. (id or "") .. "|busy", "WHISPER", sender) return
         end
-        local pet, nonce = f[3], tonumber(f[4])
-        if not (pet and B.PETS[pet] and nonce) then Send("BD|" .. (id or "") .. "|pet", "WHISPER", sender) return end
-        incoming = { id = id, pet = pet, nonce = nonce, sender = sender, name = who }
-        StaticPopup_Show("UGLYPETS_CHALLENGE", ("%s challenges you to a pet battle!\n\nTheir %s vs your %s."):format(who, PetName(pet), PetName(MyPet())))
+        local team, nonce = WireTeam(f[3]), tonumber(f[4])
+        if #team == 0 or not nonce then Send("BD|" .. (id or "") .. "|pet", "WHISPER", sender) return end
+        incoming = { id = id, team = team, nonce = nonce, sender = sender, name = who }
+        StaticPopup_Show("UGLYPETS_CHALLENGE", ("%s challenges you to a pet battle!\n\nTheir team: %s\nYour team: %s"):format(who, TeamNames(team), TeamNames(MyTeam())))
     elseif cmd == "BA" then
         if not (pending and pending.id == id) then return end
-        local pet, nonce = f[3], tonumber(f[4])
+        local team, nonce = WireTeam(f[3]), tonumber(f[4])
         local p = pending
         pending = nil
-        if not (pet and B.PETS[pet] and nonce) then return end
-        Start("pvp", MyPet(), pet, E.Seed(p.nonce, nonce), 1, { id = id, sender = sender, name = who })
+        if #team == 0 or not nonce then return end
+        Start("pvp", p.team or MyTeam(), team, E.Seed(p.nonce, nonce), 1, { id = id, sender = sender, name = who })
     elseif cmd == "BD" then
         if pending and pending.id == id then
             ns.P(("%s %s."):format(who, REASONS[f[3]] or "said no"))

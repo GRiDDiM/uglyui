@@ -63,7 +63,7 @@ B.PETS = {
             { name = "Little Flame", type = "Elemental", base = 16, acc = 95, cd = 3, effect = { kind = "dot", base = 7, turns = 3 }, desc = "A puff of fire that burns for 3 more rounds." },
             { name = "Roar", type = "Dragonkin", cd = 4, self = true, effect = { kind = "dmgUp", pct = 50, turns = 2 }, desc = "A tiny roar: 50% more damage for 2 rounds." },
         } },
-    sprout = { fam = "Magic", hp = 2000, power = 285, speed = 240, arena = "The Mushroom Grove",
+    sprout = { fam = "Magic", hp = 1900, power = 270, speed = 240, arena = "The Mushroom Grove",
         abilities = {
             { name = "Spore Puff", type = "Magic", base = 20, acc = 100, cd = 0, desc = "A cloud of glittering spores." },
             { name = "Mushroom Ring", type = "Elemental", cd = 4, self = true, effect = { kind = "hot", base = 22, turns = 3 }, desc = "Grows a fairy ring that heals for 3 rounds." },
@@ -92,6 +92,90 @@ B.PETS = {
             { name = "Squish", type = "Elemental", base = 22, acc = 100, cd = 0, desc = "Splat." },
             { name = "Acid Splash", type = "Elemental", base = 14, acc = 95, cd = 4, effect = { kind = "vuln", pct = 25, turns = 2 }, desc = "Melts the foe's guard: it takes 25% more damage for 2 rounds." },
             { name = "Jelly Shield", type = "Elemental", cd = 4, self = true, effect = { kind = "shield", pct = 50, turns = 2 }, desc = "Wobbly armor: takes 50% less damage for 2 rounds." },
+        } },
+
+    -- the second ten (one more per family)
+    pip = { fam = "Humanoid", hp = 1900, power = 280, speed = 255, arena = "The Castle Courtyard",
+        abilities = {
+            { name = "Sword Swing", type = "Humanoid", base = 20, acc = 100, cd = 0, desc = "A brave little slash." },
+            { name = "Heroic Charge", type = "Beast", base = 30, acc = 90, cd = 3, desc = "Charges in with his tiny lance." },
+            { name = "Shield Wall", type = "Humanoid", cd = 4, self = true, effect = { kind = "shield", pct = 40, turns = 2 }, desc = "Hides behind his shield: 40% less damage for 2 rounds." },
+        } },
+    frosty = { fam = "Dragonkin", hp = 1850, power = 310, speed = 270, arena = "The Ice Cave",
+        abilities = {
+            { name = "Frost Claw", type = "Dragonkin", base = 20, acc = 100, cd = 0, desc = "Icy little claws." },
+            { name = "Frost Breath", type = "Elemental", base = 18, acc = 95, cd = 3, effect = { kind = "dmgDown", pct = 25, turns = 2 }, desc = "A chilly blast: the foe deals 25% less damage for 2 rounds." },
+            { name = "Ice Shell", type = "Aquatic", cd = 4, self = true, effect = { kind = "shield", pct = 50, turns = 2 }, desc = "Freezes a shell around himself: 50% less damage for 2 rounds." },
+        } },
+    hoot = { fam = "Flying", hp = 1700, power = 290, speed = 315, arena = "The Moonlit Forest",
+        abilities = {
+            { name = "Talon Swipe", type = "Flying", base = 20, acc = 100, cd = 0, desc = "Sharp little talons." },
+            { name = "Night Swoop", type = "Flying", base = 30, acc = 90, cd = 3, desc = "Dives out of the dark." },
+            { name = "Hypnotize", type = "Magic", base = 8, acc = 90, cd = 5, effect = { kind = "stun", turns = 1, sleep = true }, desc = "Big owl eyes: the foe falls asleep for a round." },
+        } },
+    wraps = { fam = "Undead", hp = 1800, power = 285, speed = 235, arena = "The Tomb",
+        abilities = {
+            { name = "Bandage Whip", type = "Undead", base = 20, acc = 100, cd = 0, desc = "Thwacks with a loose bandage." },
+            { name = "Tomb Curse", type = "Magic", base = 6, acc = 100, cd = 4, effect = { kind = "dot", base = 9, turns = 4 }, desc = "An ancient curse that hurts for 4 rounds." },
+            { name = "Rewrap", type = "Undead", cd = 4, self = true, effect = { kind = "heal", pct = 30 }, desc = "Wraps himself up fresh: heals 30% of his max health." },
+        } },
+    nugget = { fam = "Critter", hp = 1650, power = 285, speed = 320, arena = "The Hamster Cage",
+        abilities = {
+            { name = "Nibble", type = "Critter", base = 20, acc = 100, cd = 0, desc = "Tiny teeth, big attitude." },
+            { name = "Hamster Wheel", type = "Critter", base = 9, acc = 85, cd = 3, hits = 3, desc = "Spins in at full speed: three hits that can each miss." },
+            { name = "Stuff Cheeks", type = "Beast", cd = 4, self = true, effect = { kind = "hot", base = 18, turns = 3 }, desc = "Munches snacks from his cheeks: heals for 3 rounds." },
+        } },
+    glimmer = { fam = "Magic", hp = 1750, power = 305, speed = 290, arena = "The Crystal Grotto",
+        abilities = {
+            { name = "Sparkle Bolt", type = "Magic", base = 20, acc = 100, cd = 0, desc = "A zap of fairy light." },
+            { name = "Crystal Shard", type = "Elemental", base = 30, acc = 90, cd = 3, desc = "Flings a sharp crystal." },
+            { name = "Pixie Dust", type = "Magic", base = 6, acc = 100, cd = 4, effect = { kind = "accDown", pct = 40, turns = 2 }, desc = "Glittery dust in the eyes: the foe's accuracy drops 40% for 2 rounds." },
+        } },
+    pebble = { fam = "Elemental", hp = 2400, power = 285, speed = 210, arena = "The Quarry",
+        abilities = {
+            { name = "Rock Punch", type = "Elemental", base = 22, acc = 100, cd = 0, desc = "A heavy stone fist." },
+            { name = "Boulder Toss", type = "Elemental", base = 34, acc = 80, cd = 3, desc = "Throws a boulder. Hard to aim." },
+            { name = "Harden", type = "Elemental", cd = 4, self = true, effect = { kind = "shield", pct = 50, turns = 2 }, desc = "Turns to solid rock: 50% less damage for 2 rounds." },
+        } },
+    bandit = { fam = "Beast", hp = 1750, power = 285, speed = 300, arena = "The Back Alley",
+        abilities = {
+            { name = "Swipe", type = "Beast", base = 20, acc = 100, cd = 0, desc = "Quick little claws." },
+            { name = "Pickpocket", type = "Humanoid", base = 18, acc = 100, cd = 3, effect = { kind = "lifesteal", pct = 50 }, desc = "Steals a snack mid-hit: heals for half the damage." },
+            { name = "Trash Toss", type = "Critter", base = 14, acc = 95, cd = 4, effect = { kind = "vuln", pct = 25, turns = 2 }, desc = "A banana peel to the face: the foe takes 25% more damage for 2 rounds." },
+        } },
+    inky = { fam = "Aquatic", hp = 1950, power = 290, speed = 260, arena = "The Sunken Ship",
+        abilities = {
+            { name = "Tentacle Slap", type = "Aquatic", base = 20, acc = 100, cd = 0, desc = "Wet and slappy." },
+            { name = "Eight Arm Flurry", type = "Aquatic", base = 7, acc = 85, cd = 3, hits = 4, desc = "Slaps with every arm: four hits that can each miss." },
+            { name = "Ink Cloud", type = "Aquatic", base = 8, acc = 100, cd = 4, effect = { kind = "accDown", pct = 35, turns = 2 }, desc = "Squirts ink: the foe's accuracy drops 35% for 2 rounds." },
+        } },
+    tick = { fam = "Mechanical", hp = 1850, power = 280, speed = 270, arena = "The Clocktower",
+        abilities = {
+            { name = "Pinch", type = "Mechanical", base = 20, acc = 100, cd = 0, desc = "Brass pincers, very rude." },
+            { name = "Wind Up", type = "Mechanical", cd = 4, self = true, effect = { kind = "dmgUp", pct = 50, turns = 2 }, desc = "Winds his key all the way: 50% more damage for 2 rounds." },
+            { name = "Spark Shock", type = "Elemental", base = 14, acc = 90, cd = 5, effect = { kind = "stun", turns = 1 }, desc = "A crackle from his springs: stunned for a round." },
+        } },
+    -- bosses (practice only, fight alone against your team of 3)
+    milktea = { name = "Milktea", fam = "Critter", boss = true, hp = 6600, power = 355, speed = 180, arena = "Milktea's Couch",
+        abilities = {
+            { name = "Paw Smack", type = "Critter", base = 22, acc = 100, cd = 0, desc = "A big lazy paw." },
+            { name = "Belly Flop", type = "Beast", base = 40, acc = 85, cd = 4, effect = { kind = "stun", turns = 1 }, desc = "Flops his whole belly on you: huge damage and a stun." },
+            { name = "Hairball", type = "Critter", base = 10, acc = 100, cd = 3, effect = { kind = "dot", base = 12, turns = 3 }, desc = "Hurk... hurk... HAIRBALL. Hurts for 3 rounds." },
+            { name = "Nap Time", type = "Critter", cd = 5, self = true, effect = { kind = "heal", pct = 15 }, desc = "Curls up for a quick nap: heals 15% of his max health." },
+        } },
+    mechauggo = { name = "Mecha-Uggo", fam = "Mechanical", boss = true, hp = 8000, power = 388, speed = 200, arena = "The Assembly Line",
+        abilities = {
+            { name = "Laser Eye", type = "Elemental", base = 24, acc = 100, cd = 0, desc = "A beam from his giant eye." },
+            { name = "Missile Barrage", type = "Mechanical", base = 9, acc = 85, cd = 3, hits = 4, desc = "Four little missiles. Each can miss." },
+            { name = "Overdrive", type = "Mechanical", cd = 5, self = true, effect = { kind = "dmgUp", pct = 60, turns = 3 }, desc = "Redlines his engine: 60% more damage for 3 rounds." },
+            { name = "Repair Protocol", type = "Mechanical", cd = 5, self = true, effect = { kind = "heal", pct = 15 }, desc = "Patches the dents: heals 15% of his max health." },
+        } },
+    kinggloop = { name = "King Gloop", fam = "Elemental", boss = true, hp = 9600, power = 360, speed = 170, arena = "The Slime Throne",
+        abilities = {
+            { name = "Royal Squish", type = "Elemental", base = 22, acc = 100, cd = 0, desc = "Squishes you, royally." },
+            { name = "Acid Rain", type = "Elemental", base = 8, acc = 100, cd = 4, effect = { kind = "dot", base = 10, turns = 4 }, desc = "Slime rains down for 4 rounds." },
+            { name = "Crown Slam", type = "Mechanical", base = 36, acc = 85, cd = 4, effect = { kind = "vuln", pct = 25, turns = 2 }, desc = "Slams his crown down: the foe takes 25% more damage for 2 rounds." },
+            { name = "Royal Ooze", type = "Elemental", cd = 5, self = true, effect = { kind = "hot", base = 30, turns = 3 }, desc = "Oozes new slime: heals for 3 rounds." },
         } },
 }
 for key, p in pairs(B.PETS) do p.key = key; p.arenaTex = A .. "arena_" .. key end

@@ -28,7 +28,7 @@ if not ns then return end
 local ANG, FR = 16, 8
 local TAU = math.pi * 2
 
-local DEFAULTS = { enabled = true, show = true, pet = "uggo", random = false, size = 0.75, side = "auto", pitch = 18, camHeight = 1.6,
+local DEFAULTS = { enabled = true, show = true, pet = "uggo", random = false, size = 0.75, followers = "1", side = "auto", pitch = 18, camHeight = 1.6,
                    x = 0, y = 0, turn = 1, back = 2.4, out = 1.3,
                    fadeSwim = true, fadeIndoors = true, fadeCombat = true, fadeMobs = true }
 local FADE_OUT, FADE_IN = 4, 1.8   -- alpha per second: quick to duck out, gentle coming back
@@ -126,19 +126,28 @@ local function Diff(a, b) local d = (a - b) % TAU if d > math.pi then d = d - TA
 ---------------------------------------------------------------------------
 -- the sprite
 ---------------------------------------------------------------------------
-local F = CreateFrame("Frame", "UglyUIPet", UIParent)
-F:SetFrameStrata("BACKGROUND")
-F:SetFrameLevel(1)
-F:SetSize(64, 64)
-F:EnableMouse(false)
-F:Hide()
-local T = F:CreateTexture(nil, "ARTWORK")
-T:SetAllPoints()
-local shadow = F:CreateTexture(nil, "BACKGROUND")
-shadow:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-shadow:SetVertexColor(0, 0, 0, 0.35)
+-- up to 3 followers, each with its own frame, picture and shadow (FL[1] is your main pet)
+local MAX_FOLLOW = 3
+local F = CreateFrame("Frame", "UglyUIPet", UIParent)   -- also runs the update for all of them
+local FL = {}
+for i = 1, MAX_FOLLOW do
+    local fr = i == 1 and F or CreateFrame("Frame", "UglyUIPet" .. i, UIParent)
+    fr:SetFrameStrata("BACKGROUND")
+    fr:SetFrameLevel(4 - i)
+    fr:SetSize(64, 64)
+    fr:EnableMouse(false)
+    fr:Hide()
+    local tex = fr:CreateTexture(nil, "ARTWORK")
+    tex:SetAllPoints()
+    local sh = fr:CreateTexture(nil, "BACKGROUND")
+    sh:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    sh:SetVertexColor(0, 0, 0, 0.35)
+    FL[i] = { F = fr, T = tex, shadow = sh,
+              S = { n = nil, w = nil, h = 0, phase = 0, idle = 0, fade = 0, side = 1, sideHold = 0, wander = 30 + i * 7, why = "" } }
+end
 
-local function SetCell(pet, walking, k, frame)
+local function SetCell(fl, pet, walking, k, frame)
+    local T = fl.T
     local hx, hy = 0.5 / 2048, 0.5 / (walking and 1024 or 128)
     local l, r = k / ANG + hx, (k + 1) / ANG - hx
     if walking then
@@ -161,9 +170,7 @@ end
 ---------------------------------------------------------------------------
 -- state: its spot in the world (north, west in yards), where it faces, and the guessed camera
 ---------------------------------------------------------------------------
-local S = { n = nil, w = nil, h = 0, phase = 0, idle = 0, camOff = 0,
-            pn = 0, pw = 0, dead = false, dbg = 0,
-            fade = 0, side = 1, sideHold = 0, fightOver = nil, wander = 30, why = "" }
+local S = { camOff = 0, pn = 0, pw = 0, dead = false, dbg = 0, fightOver = nil }   -- you and the camera (shared)
 
 local function PlayerSpot(dt, face, speed)
     local y, x = UnitPosition("player")
@@ -238,9 +245,10 @@ local function FadeWant(o)
 end
 
 -- its spot behind you: sign 1 = your left, -1 = your right (smaller pets stay a little closer)
-local function SpotFor(o, pet, pn, pw, f, sign)
+local function SpotFor(o, pet, pn, pw, f, sign, idx)
     local k = math.max(0.6, math.min(1.2, pet.height * o.size / 1.1))
     local back, out = o.back * k, o.out * k
+    if idx == 2 then back = back * 1.15 elseif idx == 3 then back, out = o.back * 1.9, 0 end
     return pn - math.cos(f) * back + math.cos(f + math.pi / 2) * out * sign,
            pw - math.sin(f) * back + math.sin(f + math.pi / 2) * out * sign
 end
@@ -282,88 +290,77 @@ local function OverMob(sx, sy, size)
     return false
 end
 
-local function Off() T:SetAlpha(0) shadow:SetAlpha(0) end
+local function Off(fl) fl.T:SetAlpha(0) fl.shadow:SetAlpha(0) end
 
-local function Tick(_, dt)
-    local o = Opt()
-    if Hidden(o) then S.fade = 0 Off() return end
-    local pet = Pet(o)
-    if not pet then Off() return end
-    dt = math.min(dt or 0, 0.1)
-    local face = N(GetPlayerFacing and GetPlayerFacing())
-    local speed = N(GetUnitSpeed and GetUnitSpeed("player")) or 0
-    local moving = speed > 0.05
-    local pn, pw = PlayerSpot(dt, face, speed)
-    local cam = CameraYaw(o, dt, face or 0, moving)
-    local f = face or cam
+local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
+    local P = fl.S
+    local T, shadow, F = fl.T, fl.shadow, fl.F
+    P.why = why
+    if P.fade < want then P.fade = math.min(want, P.fade + dt * FADE_IN)
+    elseif P.fade > want then P.fade = math.max(want, P.fade - dt * FADE_OUT) end
 
-    -- fade toward what the moment wants (swimming, indoors, combat)
-    local want, why = FadeWant(o)
-    S.why = why
-    if S.fade < want then S.fade = math.min(want, S.fade + dt * FADE_IN)
-    elseif S.fade > want then S.fade = math.max(want, S.fade - dt * FADE_OUT) end
-
-    -- which side: fixed, or picked on the fly
-    if o.side == "left" then S.side = 1
-    elseif o.side == "right" then S.side = -1
-    elseif S.n then
-        S.sideHold = S.sideHold - dt
+    -- which side: fixed, or picked on the fly (the 2nd pet takes the other side, the 3rd walks behind)
+    if idx > 1 then P.side = idx == 2 and -FL[1].S.side or 1
+    elseif o.side == "left" then P.side = 1
+    elseif o.side == "right" then P.side = -1
+    elseif P.n then
+        P.sideHold = P.sideHold - dt
         -- which side of you it's on right now (+ = your left): after you turn or strafe it keeps that side
-        local lat = (S.n - pn) * math.cos(f + math.pi / 2) + (S.w - pw) * math.sin(f + math.pi / 2)
+        local lat = (P.n - pn) * math.cos(f + math.pi / 2) + (P.w - pw) * math.sin(f + math.pi / 2)
         local function Cost(sign)
-            local tn, tw = SpotFor(o, pet, pn, pw, f, sign)
+            local tn, tw = SpotFor(o, pet, pn, pw, f, sign, idx)
             local c = -sign * lat
             if CoveredByYou(o, pet, tn - pn, tw - pw, cam) then c = c + 4 end  -- prefer the side the camera can see
             return c
         end
-        if S.sideHold <= 0 then
-            if Cost(-S.side) + 1.2 < Cost(S.side) then S.side, S.sideHold = -S.side, 2 end
+        if P.sideHold <= 0 then
+            if Cost(-P.side) + 1.2 < Cost(P.side) then P.side, P.sideHold = -P.side, 2 end
         end
         -- hanging around a while: now and then stroll over to the other side, unless the camera can't see it
-        if S.idle > S.wander then
-            S.wander = 25 + math.random() * 30
-            local tn, tw = SpotFor(o, pet, pn, pw, f, -S.side)
-            if not CoveredByYou(o, pet, tn - pn, tw - pw, cam) then S.side, S.sideHold = -S.side, 6 end
+        if P.idle > P.wander then
+            P.wander = 25 + math.random() * 30
+            local tn, tw = SpotFor(o, pet, pn, pw, f, -P.side, idx)
+            if not CoveredByYou(o, pet, tn - pn, tw - pw, cam) then P.side, P.sideHold = -P.side, 6 end
         end
     end
 
     -- where it wants to be: behind you and a little to the side
-    local tn, tw = SpotFor(o, pet, pn, pw, f, S.side)
-    if not S.n or S.fade <= 0.01 or (S.n - tn) ^ 2 + (S.w - tw) ^ 2 > 45 * 45 then
+    local tn, tw = SpotFor(o, pet, pn, pw, f, P.side, idx)
+    if not P.n or P.fade <= 0.01 or (P.n - tn) ^ 2 + (P.w - tw) ^ 2 > 45 * 45 then
         -- first time, faded out, or you zoomed off: it simply pops into place
-        S.n, S.w = tn, tw
-        if S.fade <= 0.01 then S.h, S.idle = f, 0 Off() return end
+        P.n, P.w = tn, tw
+        if P.fade <= 0.01 then P.h, P.idle = f, 0 Off(fl) return end
     end
-    local dn, dw = tn - S.n, tw - S.w
+    local dn, dw = tn - P.n, tw - P.w
     local dist = math.sqrt(dn * dn + dw * dw)
     local mySpeed = 0
     if dist > 0.35 then
         mySpeed = math.min(dist * 4, math.max(speed * 1.3, 8))
         if dist > 12 then mySpeed = math.max(mySpeed, speed * 1.6, 14) end   -- falling behind: hurry
         local step = math.min(dist, mySpeed * dt)
-        S.n, S.w = S.n + dn / dist * step, S.w + dw / dist * step
+        P.n, P.w = P.n + dn / dist * step, P.w + dw / dist * step
         local wantH = Wrap(math.atan2(dw, dn))
-        S.h = Wrap(S.h + Diff(wantH, S.h) * math.min(1, dt * 10))
-        S.idle = 0
+        P.h = Wrap(P.h + Diff(wantH, P.h) * math.min(1, dt * 10))
+        P.idle = 0
     else
-        S.idle = S.idle + dt
-        if S.idle > 1.2 then
+        P.idle = P.idle + dt
+        if P.idle > 1.2 then
             -- standing around: look at you for a bit, then turn to face the camera (angled your way)
-            local toYou = Wrap(math.atan2(pw - S.w, pn - S.n))
+            local toYou = Wrap(math.atan2(pw - P.w, pn - P.n))
             local wantH = toYou
-            if S.idle > 4 then
+            if P.idle > 4 then
                 local toCam = Wrap(cam + math.pi)
                 wantH = Wrap(toCam + Diff(toYou, toCam) * 0.35)
             end
-            S.h = Wrap(S.h + Diff(wantH, S.h) * math.min(1, dt * 3))
+            P.h = Wrap(P.h + Diff(wantH, P.h) * math.min(1, dt * 3))
         end
     end
 
     -- onto the screen
-    local sx, sy, depth, focal = Project(o, S.n - pn, S.w - pw, cam)
-    if depth < 1.2 then Off() return end   -- first person, or it's behind the camera
+    local sx, sy, depth, focal = Project(o, P.n - pn, P.w - pw, cam)
+    if depth < 1.2 then Off(fl) return end   -- first person, or it's behind the camera
     local size = SpriteSize(o, pet, focal, depth)
-    if size > 600 or size < 6 then Off() return end
+    if size > 600 or size < 6 then Off(fl) return end
     F:ClearAllPoints()
     F:SetSize(size, size)
     F:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", sx, sy - size * pet.feet)
@@ -373,30 +370,83 @@ local function Tick(_, dt)
 
     -- see-through when it would cover your character (it's farther away) or stands over a mob
     local alpha = 1
-    if CoveredByYou(o, pet, S.n - pn, S.w - pw, cam) then alpha = 0.45
+    if CoveredByYou(o, pet, P.n - pn, P.w - pw, cam) then alpha = 0.45
     elseif o.fadeMobs and OverMob(sx, sy, size) then alpha = 0.35 end
-    alpha = alpha * S.fade
+    alpha = alpha * P.fade
     T:SetAlpha(alpha)
     shadow:SetAlpha(alpha)
 
     -- which picture: view angle from its heading vs the camera, walk frame from distance covered
-    local rel = Wrap(S.h - cam)
+    local rel = Wrap(P.h - cam)
     local k = math.floor(rel / (TAU / ANG) + 0.5) % ANG
     if mySpeed > 0 then
-        S.phase = (S.phase + dt * math.min(mySpeed / (pet.stride * o.size), 3.6)) % 1
-        SetCell(pet, true, k, math.floor(S.phase * FR) % FR)
+        P.phase = (P.phase + dt * math.min(mySpeed / (pet.stride * o.size), 3.6)) % 1
+        SetCell(fl, pet, true, k, math.floor(P.phase * FR) % FR)
     else
-        S.phase = 0
-        SetCell(pet, false, k, 0)
+        P.phase = 0
+        SetCell(fl, pet, false, k, 0)
     end
 
-    if S.debug then
+    if S.debug and idx == 1 then
         S.dbg = S.dbg + dt
         if S.dbg > 1 then
             S.dbg = 0
             ns.P(("pet %s: face %s cam %.0f° pos %s dist %.1f view %d zoom %.1f side %s fade %.2f %s"):format(pet.key,
                 face and ("%.0f°"):format(math.deg(face)) or "?", math.deg(cam), S.dead and "guessed" or "game", dist, k,
-                N(GetCameraZoom and GetCameraZoom()) or -1, S.side == 1 and "left" or "right", S.fade, S.why))
+                N(GetCameraZoom and GetCameraZoom()) or -1, P.side == 1 and "left" or "right", P.fade, P.why))
+        end
+    end
+end
+
+-- the pets that follow you: your pet, then (with Followers set to 2 or 3) your battle team from the Ugly Pets Pack
+local function Followers(o)
+    local list = { Pet(o) }
+    local want = math.max(1, math.min(MAX_FOLLOW, tonumber(o.followers) or 1))
+    if want > 1 then
+        local team = ns.PetBattleTeam and ns.PetBattleTeam() or {}
+        for _, k in ipairs(team) do
+            if #list >= want then break end
+            local p = BY_KEY[k]
+            if p and p.key ~= list[1].key then list[#list + 1] = Look(p, o) end
+        end
+        if #list < want then   -- no team yet: fill with other pets you have
+            for _, p in ipairs(LIST) do
+                if #list >= want then break end
+                local dup = false
+                for _, q in ipairs(list) do if q.key == p.key then dup = true end end
+                if not dup then list[#list + 1] = Look(p, o) end
+            end
+        end
+    end
+    return list
+end
+
+local function Tick(_, dt)
+    local o = Opt()
+    if Hidden(o) then for _, fl in ipairs(FL) do fl.S.fade = 0 Off(fl) end return end
+    S.followT = (S.followT or 0) - (dt or 0)
+    if not S.follow or S.followT <= 0 or S.follow[1] ~= Pet(o) then S.follow, S.followT = Followers(o), 1 end
+    local pets = S.follow
+    if not pets[1] then for _, fl in ipairs(FL) do Off(fl) end return end
+    dt = math.min(dt or 0, 0.1)
+    local face = N(GetPlayerFacing and GetPlayerFacing())
+    local speed = N(GetUnitSpeed and GetUnitSpeed("player")) or 0
+    local moving = speed > 0.05
+    local pn, pw = PlayerSpot(dt, face, speed)
+    local cam = CameraYaw(o, dt, face or 0, moving)
+    local f = face or cam
+    -- fade toward what the moment wants (swimming, indoors, combat)
+    local want, why = FadeWant(o)
+    for i, fl in ipairs(FL) do
+        local pet = pets[i]
+        if pet then
+            if fl.key ~= pet.key then fl.key = pet.key fl.S.n = nil fl.S.fade = 0 end
+            if i > 1 then fl.F:Show() end
+            Step(fl, i, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
+        else
+            fl.key = nil
+            Off(fl)
+            if i > 1 then fl.F:Hide() end
         end
     end
 end
@@ -404,8 +454,8 @@ F:SetScript("OnUpdate", Tick)
 
 local function Refresh()
     local o = Opt()
-    if o and o.enabled and o.show then F:Show() else F:Hide() end
-    S.n = nil
+    if o and o.enabled and o.show then F:Show() else F:Hide() for i = 2, MAX_FOLLOW do FL[i].F:Hide() end end
+    for _, fl in ipairs(FL) do fl.S.n = nil end
 end
 ns.PetsRefresh = Refresh
 
@@ -416,7 +466,7 @@ function ns.PetsSet(key)
     if not pet then return nil end
     o.pet = pet.key
     o.show = true
-    S.fade = 0
+    FL[1].S.fade = 0
     Refresh()
     if ns.RefreshConfig then ns.RefreshConfig() end
     return pet
@@ -443,7 +493,7 @@ ns.RegisterModule({
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-ev:SetScript("OnEvent", function() S.n = nil S.fade = 0 S.pn, S.pw = 0, 0 C_Timer.After(0.5, Refresh) end)
+ev:SetScript("OnEvent", function() for _, fl in ipairs(FL) do fl.S.n = nil fl.S.fade = 0 end S.pn, S.pw = 0, 0 C_Timer.After(0.5, Refresh) end)
 
 ---------------------------------------------------------------------------
 -- /upets ...
@@ -469,6 +519,11 @@ local function Cmd(rest)
         RandomPet(o)
         o.show = true
         ns.P(Pet(o).name .. " is your pet now.")
+    elseif cmd == "follow" and tonumber(a) then
+        o.followers = tostring(math.max(1, math.min(MAX_FOLLOW, math.floor(tonumber(a)))))
+        S.follow = nil
+        ns.P(o.followers == "1" and "Just your pet follows you." or ("%s pets follow you (your pet + your battle team)."):format(o.followers))
+        if ns.RefreshConfig then ns.RefreshConfig() end
     elseif cmd == "size" and tonumber(a) then
         o.size = math.max(0.3, math.min(3, tonumber(a)))
     elseif cmd == "side" and (a == "auto" or a == "left" or a == "right") then
@@ -507,7 +562,7 @@ local function Cmd(rest)
         local pet = ns.PetsSet(Find(rest).key)
         ns.P(pet.name .. " is following you now.")
     else
-        ns.P("/upets [on|off] | <pet name> | list | random | size 0.75 | side auto|left|right | fade swim|indoors|combat|mobs | pitch 18 | height 1.6 | move x y | back 2.4 | turn 1 | debug | reset")
+        ns.P("/upets [on|off] | <pet name> | list | random | size 0.75 | follow 1-3 | side auto|left|right | fade swim|indoors|combat|mobs | pitch 18 | height 1.6 | move x y | back 2.4 | turn 1 | debug | reset")
         return
     end
     Refresh()
