@@ -2,7 +2,7 @@
 
 Optional add-on for UglyUI (needs UglyUI 1.5.12-beta or newer), for WoW Forever.
 
-## 1.1.1-beta (unreleased)
+## 1.1.1-beta (2026-12-15)
 - **Ugly Pets logo** in the battle panel's corner.
 - Only one Again button when a battle ends (the result screen's); the bottom one hides.
 - The result line starts with a capital ("The computer's Sprout beat..."), the winning pet shows in full color, and the panel is fully opaque.
