@@ -9,6 +9,10 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.15-beta", lines = {
+        "|cffffd200Up to 3 pets follow you|r - /ugly > Pets > Followers, or |cffffd200/upets follow 3|r. Pets 2 and 3 are your battle team.",
+        "|cffffd200Ugly Pets Pack 1.2|r - 3v3 team battles with swapping, 10 more pets (20 in all) and three bosses to beat in practice: Milktea, Mecha-Uggo and King Gloop.",
+    } },
     { version = "1.5.14-beta", lines = {
         "|cffffd200One look for the pets|r - all pets use the WoW-style 3D models now; the classic cartoon look is gone, so downloads stay small.",
         "|cffffd200Ugly Pets Pack 1.1|r - pet battles now play out turn by turn with an animation, effect and sound for every ability, hit and crit toasts, and a victory screen with stats.",

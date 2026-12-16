@@ -118,6 +118,50 @@ local LOOK = {
     ["Squish"]                = { move = "melee", hit = "splat", col = { 0.5, 1, 0.4 }, snd = "mud", hsnd = "hit" },
     ["Acid Splash"]           = { move = "proj", fx = "splat", hit = "splat", col = { 0.65, 1, 0.2 }, snd = "acid", hsnd = "acid", arc = 50, blend = "BLEND" },
     ["Jelly Shield"]          = { move = "self", fx = "shield", col = { 0.5, 1, 0.5 }, snd = "shield", ring = true },
+    -- the second ten
+    ["Sword Swing"]           = { move = "melee", hit = "slash", col = { 0.9, 0.95, 1 }, snd = "swing", hsnd = "slash" },
+    ["Heroic Charge"]         = { move = "slide", hit = "pow", col = { 1, 0.9, 0.5 }, snd = "swing", hsnd = "hit_heavy", big = true },
+    ["Shield Wall"]           = { move = "self", fx = "shield", col = { 0.85, 0.85, 1 }, snd = "shield", ring = true },
+    ["Frost Claw"]            = { move = "melee", hit = "slash", col = { 0.6, 0.9, 1 }, snd = "swing", hsnd = "slash" },
+    ["Frost Breath"]          = { move = "beam", fx = "beam", hit = "cloud", col = { 0.6, 0.9, 1 }, snd = "snow", hsnd = "snow" },
+    ["Ice Shell"]             = { move = "self", fx = "shield", col = { 0.55, 0.85, 1 }, snd = "shield", ring = true },
+    ["Talon Swipe"]           = { move = "melee", hit = "slash", col = { 1, 0.9, 0.7 }, snd = "swing", hsnd = "slash" },
+    ["Night Swoop"]           = { move = "leap", hit = "slash", col = { 0.75, 0.7, 1 }, snd = "dodge", hsnd = "hit_heavy", big = true },
+    ["Hypnotize"]             = { move = "proj", fx = "ring", hit = "zzz", col = { 0.85, 0.6, 1 }, snd = "magic", hsnd = "sleep", slow = true, wobble = true, blend = "ADD" },
+    ["Bandage Whip"]          = { move = "melee", hit = "slash", col = { 0.95, 0.9, 0.75 }, snd = "swing", hsnd = "hit" },
+    ["Tomb Curse"]            = { move = "proj", fx = "ghost", hit = "ghost", col = { 0.5, 1, 0.4 }, snd = "ghost", hsnd = "ghost", slow = true, blend = "BLEND", wobble = true },
+    ["Rewrap"]                = { move = "self", fx = "plus", col = { 0.95, 0.9, 0.7 }, snd = "heal", ring = true },
+    ["Nibble"]                = { move = "melee", hit = "burst", col = { 1, 0.85, 0.6 }, snd = "swing", hsnd = "bite" },
+    ["Hamster Wheel"]         = { move = "multi", hit = "pow", col = { 1, 0.8, 0.4 }, snd = "dodge", hsnd = "hit", fast = true },
+    ["Stuff Cheeks"]          = { move = "self", fx = "plus", col = { 1, 0.85, 0.5 }, snd = "heal", ring = true },
+    ["Sparkle Bolt"]          = { move = "proj", fx = "sparkle", hit = "sparkle", col = { 0.9, 0.7, 1 }, snd = "magic", hsnd = "magic", blend = "ADD" },
+    ["Crystal Shard"]         = { move = "proj", fx = "orb", hit = "burst", col = { 0.6, 0.85, 1 }, snd = "zap", hsnd = "hit_heavy", spin = true },
+    ["Pixie Dust"]            = { move = "proj", fx = "cloud", hit = "sparkle", col = { 1, 0.75, 1 }, snd = "spores", hsnd = "magic", slow = true },
+    ["Rock Punch"]            = { move = "melee", hit = "pow", col = { 0.9, 0.8, 0.7 }, snd = "swing", hsnd = "hit_heavy" },
+    ["Boulder Toss"]          = { move = "proj", fx = "splat", hit = "pow", col = { 0.55, 0.5, 0.45 }, snd = "swing", hsnd = "hit_heavy", arc = 80, spin = true, blend = "BLEND", big = true },
+    ["Harden"]                = { move = "self", fx = "shield", col = { 0.8, 0.7, 0.55 }, snd = "shield", ring = true },
+    ["Swipe"]                 = { move = "melee", hit = "slash", col = { 1, 1, 1 }, snd = "swing", hsnd = "slash" },
+    ["Pickpocket"]            = { move = "melee", hit = "burst", col = { 1, 0.9, 0.4 }, snd = "dodge", hsnd = "hit" },
+    ["Trash Toss"]            = { move = "proj", fx = "splat", hit = "splat", col = { 0.75, 0.85, 0.3 }, snd = "swing", hsnd = "mud", arc = 70, spin = true, blend = "BLEND" },
+    ["Tentacle Slap"]         = { move = "melee", hit = "splat", col = { 0.8, 0.5, 0.9 }, snd = "swing", hsnd = "splash" },
+    ["Eight Arm Flurry"]      = { move = "multi", hit = "splat", col = { 0.85, 0.55, 0.95 }, snd = "swing", hsnd = "splash", fast = true },
+    ["Ink Cloud"]             = { move = "proj", fx = "cloud", hit = "cloud", col = { 0.2, 0.15, 0.3 }, snd = "splash", hsnd = "mud", slow = true, blend = "BLEND" },
+    ["Pinch"]                 = { move = "melee", hit = "burst", col = { 1, 0.8, 0.4 }, snd = "swing", hsnd = "bonk" },
+    ["Wind Up"]               = { move = "self", fx = "ring", col = { 1, 0.75, 0.3 }, snd = "buff", rings = 2 },
+    ["Spark Shock"]           = { move = "beam", fx = "beam", hit = "burst", col = { 0.5, 0.9, 1 }, snd = "zap", hsnd = "zap", short = true },
+    -- bosses
+    ["Paw Smack"]             = { move = "melee", hit = "pow", col = { 1, 0.95, 0.85 }, snd = "swing", hsnd = "hit_heavy" },
+    ["Belly Flop"]            = { move = "leap", hit = "pow", col = { 1, 1, 1 }, snd = "swing", hsnd = "hit_heavy", big = true, shake = true },
+    ["Hairball"]              = { move = "proj", fx = "cloud", hit = "splat", col = { 0.45, 0.45, 0.5 }, snd = "mud", hsnd = "mud", arc = 40, blend = "BLEND" },
+    ["Nap Time"]              = { move = "self", fx = "zzz", col = { 0.8, 0.8, 1 }, snd = "sleep", ring = true },
+    ["Laser Eye"]             = { move = "beam", fx = "beam", hit = "burst", col = { 1, 0.25, 0.15 }, snd = "beam", hsnd = "hit" },
+    ["Missile Barrage"]       = { move = "proj", fx = "orb", hit = "burst", col = { 1, 0.6, 0.2 }, snd = "zap", hsnd = "hit_heavy", arc = 60 },
+    ["Overdrive"]             = { move = "self", fx = "ring", col = { 1, 0.3, 0.1 }, snd = "roar", rings = 3, shake = true },
+    ["Repair Protocol"]       = { move = "self", fx = "plus", col = { 0.5, 1, 0.6 }, snd = "heal", ring = true },
+    ["Royal Squish"]          = { move = "leap", hit = "splat", col = { 0.5, 1, 0.4 }, snd = "mud", hsnd = "hit_heavy", big = true },
+    ["Acid Rain"]             = { move = "proj", fx = "splat", hit = "splat", col = { 0.65, 1, 0.2 }, snd = "acid", hsnd = "acid", arc = 120, blend = "BLEND" },
+    ["Crown Slam"]            = { move = "leap", hit = "pow", col = { 1, 0.85, 0.3 }, snd = "swing", hsnd = "hit_heavy", big = true, shake = true },
+    ["Royal Ooze"]            = { move = "self", fx = "sparkle", col = { 0.55, 1, 0.45 }, snd = "heal", ring = true },
 }
 local ADD = { glow = true, orb = true, burst = true, beam = true, sparkle = true, plus = true, ring = true, shield = true, bubble = true }
 local function Look(name, typ)
@@ -515,7 +559,7 @@ local function SetSprite(slot, key)
     local def = PetArt(key) or { idle = "Interface\\AddOns\\UglyUI_Pets\\media\\uggo_wow_idle" }
     s.idle, s.walk = def.idle, def.walk
     s.col = slot == 1 and 12 or 4
-    s.size = math.min(def.boss and 340 or 240, 170 * (def.height or 1) * (def.cellScale or 1.2))
+    s.size = math.min(def.boss and 300 or 240, 170 * (def.height or 1) * (def.cellScale or 1.2))
     s:SetSize(s.size, s.size)
     s.homeX = SLOT_X[slot]
     s.homeY = GROUND - s.size * (def.feet or 0.1)
@@ -583,6 +627,7 @@ local function Move(slot, look, hits)
             s.rot = 0 FrameWalk(slot, nil) PlaceSprite(slot, 0, 0) s.busy = nil
         end)
         Snd(look.snd)
+        if look.shake then C_Timer.After(out, function() Shake(10, 0.45) end) end
         return out
     elseif m == "proj" then
         local sx, sy = PetCenter(slot)
@@ -1701,7 +1746,7 @@ StaticPopupDialogs["UGLYPETS_FORFEIT"] = {
     end,
 }
 
-local REASONS = { no = "said no", busy = "is busy", timeout = "didn't answer", nopack = "needs the Ugly Pets Pack", pet = "has a pet that can't battle" }
+local REASONS = { no = "said no", busy = "is busy", timeout = "didn't answer", nopack = "needs the Ugly Pets Pack", pet = "needs to update the Ugly Pets Pack (1.2 has team battles)" }
 function ns.PetsBattleMsg(cmd, f, sender, who)
     local id = f[2]
     if cmd == "BC" then

@@ -1,6 +1,13 @@
 # Ugly Pets Pack changelog
 
-Optional add-on for UglyUI (needs UglyUI 1.5.12-beta or newer), for WoW Forever.
+Optional add-on for UglyUI (needs UglyUI 1.5.12-beta or newer; 1.5.15-beta for 3 followers), for WoW Forever.
+
+## 1.2.0-beta (unreleased)
+- **3v3 team battles, like retail.** Pick a team of 3 (the first one leads). One pet fights at a time; your other two sit in portraits under your health bar. Click one to **swap** (it uses your turn). When a pet is knocked out you **pick who goes in next**, and you win when all three of theirs are down. Challenges send your team, and both of you need 1.2 to battle.
+- **Team picker** (`/upets team`, or **Battle team & practice** on /ugly > Pets): every pet with its family, stats and abilities. Practice against a random computer team, or a boss.
+- **Bosses** for practice: **Milktea** (a very, very fat tuxedo cat - easy), **Mecha-Uggo** (giant battle robot - medium) and **King Gloop** (crowned slime king - hard). Each fights alone against your whole team, has 4 abilities and its own arena, and keeps its own win/loss record. `/upets boss milktea`.
+- **Ten more pets** (one more per family, 20 in all): Pip the tiny knight, Frosty the frost whelp, Hoot the owl, Wraps the little mummy, Nugget the hamster, Glimmer the crystal fairy, Pebble the rock golem, Bandit the raccoon, Inky the octopus and Tick the clockwork beetle. Each has its own abilities with animations and effects, and its own 3D arena.
+- With UglyUI 1.5.15: **up to 3 pets can follow you** (your pet plus your battle team).
 
 ## 1.1.1-beta (2026-12-15)
 - **Ugly Pets logo** in the battle panel's corner.

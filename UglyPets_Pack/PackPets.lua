@@ -1,4 +1,4 @@
--- Ugly Pets Pack - the nine extra pets (sheets in this addon's media folder). Uggo stays in UglyUI_Pets.
+-- Ugly Pets Pack - the extra pets and the boss art (sheets in this addon's media folder). Uggo stays in UglyUI_Pets.
 local ns = UglyUI
 if not ns or not ns.PetsRegister then return end
 local M = "Interface\\AddOns\\UglyPets_Pack\\media\\"
@@ -21,6 +21,32 @@ local PETS = {
       aliases = { "frog" }, desc = "A chubby frog that hops along after you." },
     { key = "gloop", name = "Gloop", walk = M .. "gloop_wow_walk", idle = M .. "gloop_wow_idle", height = 0.55, cellScale = 1.8855, feet = 0.1577, shadow = 0.7, stride = 0.38,
       aliases = { "slime", "blob" }, desc = "A bouncy green slime. Squish!" },
+    { key = "pip", name = "Pip", walk = M .. "pip_wow_walk", idle = M .. "pip_wow_idle", height = 0.75, cellScale = 1.302, feet = 0.1324, shadow = 0.354, stride = 0.33,
+      aliases = { "knight", "tiny knight" }, desc = "A tiny knight in shiny armor with a red plume. Very brave. Very small." },
+    { key = "frosty", name = "Frosty", walk = M .. "frosty_wow_walk", idle = M .. "frosty_wow_idle", height = 1.0, cellScale = 1.573, feet = 0.1844, shadow = 0.396, stride = 0.56,
+      aliases = { "frost", "whelp", "ice dragon" }, desc = "A frost whelp with icy crystal spikes and a chilly little breath." },
+    { key = "hoot", name = "Hoot", walk = M .. "hoot_wow_walk", idle = M .. "hoot_wow_idle", height = 0.8, cellScale = 1.2696, feet = 0.1204, shadow = 0.571, stride = 0.19,
+      aliases = { "owl" }, desc = "A round brown owl with big orange eyes. Mostly awake at night." },
+    { key = "wraps", name = "Wraps", walk = M .. "wraps_wow_walk", idle = M .. "wraps_wow_idle", height = 0.95, cellScale = 1.3606, feet = 0.1482, shadow = 0.371, stride = 0.41,
+      aliases = { "mummy" }, desc = "A little mummy with glowing green eyes and one bandage that won't stay tucked in." },
+    { key = "nugget", name = "Nugget", walk = M .. "nugget_wow_walk", idle = M .. "nugget_wow_idle", height = 0.6, cellScale = 1.8116, feet = 0.1844, shadow = 0.682, stride = 0.67,
+      aliases = { "hamster" }, desc = "A chubby hamster. His cheeks are always full of something." },
+    { key = "glimmer", name = "Glimmer", walk = M .. "glimmer_wow_walk", idle = M .. "glimmer_wow_idle", height = 0.8, cellScale = 1.3049, feet = 0.1293, shadow = 0.309, stride = 0.22,
+      aliases = { "fairy", "crystal fairy" }, desc = "A crystal fairy with sparkly wings who floats along beside you." },
+    { key = "pebble", name = "Pebble", walk = M .. "pebble_wow_walk", idle = M .. "pebble_wow_idle", height = 1.15, cellScale = 1.4335, feet = 0.1612, shadow = 0.535, stride = 0.5,
+      aliases = { "golem", "rock" }, desc = "A mossy rock golem with lava in his cracks. Gentle, mostly." },
+    { key = "bandit", name = "Bandit", walk = M .. "bandit_wow_walk", idle = M .. "bandit_wow_idle", height = 0.85, cellScale = 2.4006, feet = 0.1844, shadow = 0.37, stride = 0.56,
+      aliases = { "raccoon", "trash panda" }, desc = "A raccoon in a natural mask. Will check your bags for snacks." },
+    { key = "inky", name = "Inky", walk = M .. "inky_wow_walk", idle = M .. "inky_wow_idle", height = 0.85, cellScale = 1.6865, feet = 0.1844, shadow = 0.7, stride = 0.44,
+      aliases = { "octopus", "octo" }, desc = "A purple octopus who squishes along on eight wiggly arms." },
+    { key = "tick", name = "Tick", walk = M .. "tick_wow_walk", idle = M .. "tick_wow_idle", height = 0.6, cellScale = 1.9251, feet = 0.1844, shadow = 0.693, stride = 0.27,
+      aliases = { "beetle", "clockwork" }, desc = "A brass clockwork beetle. You can hear him ticking." },
 }
 for _, def in ipairs(PETS) do ns.PetsRegister(def) end
+-- boss art (practice-only bosses: not followable pets, so they are not registered as pets)
+ns.PET_BOSS_ART = {
+    milktea = { key = "milktea", name = "Milktea", boss = true, walk = M .. "milktea_wow_walk", idle = M .. "milktea_wow_idle", height = 2.4, cellScale = 1.4913, feet = 0.1781 },
+    mechauggo = { key = "mechauggo", name = "Mecha-Uggo", boss = true, walk = M .. "mechauggo_wow_walk", idle = M .. "mechauggo_wow_idle", height = 2.4, cellScale = 1.306, feet = 0.1328 },
+    kinggloop = { key = "kinggloop", name = "King Gloop", boss = true, walk = M .. "kinggloop_wow_walk", idle = M .. "kinggloop_wow_idle", height = 2.0, cellScale = 1.6014, feet = 0.1481 },
+}
 ns.PETS_PACK = true

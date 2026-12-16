@@ -43,7 +43,7 @@ The core addon (`UglyUI`) gives you controller-style, mouse-wheel, touchpad and 
 
 ## Optional: Ugly Pets Pack
 
-**Ugly Pets Pack** (`UglyPets_Pack`) is a separate, optional download that needs UglyUI. It adds nine more pets (Baby Maxwell, Biscuit, Gizmo, Ember, Sprout, Waddles, Bones, Ribbit and Gloop) and **pet battles** against other UglyUI players: each pet has its own family, stats and three abilities, every pet has its own 3D arena, battles play out turn by turn with an animation, effect and sound for every ability, and you can practice against the computer. Right-click a player and pick *Challenge to pet battle*, or use `/upets battle`. It lives in this repo too and is released as its own CurseForge project; UglyUI works the same without it.
+**Ugly Pets Pack** (`UglyPets_Pack`) is a separate, optional download that needs UglyUI. It adds 19 more pets (Baby Maxwell, Biscuit, Gizmo, Ember, Sprout, Waddles, Bones, Ribbit, Gloop, Pip, Frosty, Hoot, Wraps, Nugget, Glimmer, Pebble, Bandit, Inky and Tick), **3v3 team pet battles** against other UglyUI players, and three practice **bosses** (Milktea, Mecha-Uggo, King Gloop): each pet has its own family, stats and three abilities, every pet has its own 3D arena, battles play out turn by turn with an animation, effect and sound for every ability, and you can practice against the computer. Right-click a player and pick *Challenge to pet battle*, or use `/upets battle`. It lives in this repo too and is released as its own CurseForge project; UglyUI works the same without it.
 
 ## Install
 
