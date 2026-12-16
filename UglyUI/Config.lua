@@ -893,7 +893,7 @@ end }
 PAGES[#PAGES + 1] = { "Pets", function(p)
     Heading(p, L, -6, "Ugly Pets")
     Note(p, L, -24, "A little buddy that tags along behind you. Click one to pick it. |cffffd200/upets|r hides or shows it, "
-        .. "|cffffd200/upets corgi|r (any name) switches, |cffffd200/upets list|r names them all.")
+        .. "|cffffd200/upets list|r names them all." .. (ns.PETS_PACK and "" or " |cffffd200More pets and pet battles:|r get the Ugly Pets Pack addon."))
     -- the pet picker: one tile per pet with its picture
     local list = ns.PETS_LIST or {}
     local TW, TH, GAP, COLS = 96, 100, 6, 5
@@ -959,6 +959,14 @@ PAGES[#PAGES + 1] = { "Pets", function(p)
     Checkbox(p, R, y - 90, "See-through over mobs", "pets.fadeMobs", "Goes see-through when it stands over a mob on your screen. Works for mobs that show a nameplate.")
     Stepper(p, R, y - 122, "Camera tilt guess", "pets.pitch", 2, -10, 60, nil,
         "Addons can't read the camera's tilt, so it's guessed. Raise it if your pet seems to float, lower it if it sinks into the ground.")
+    PushButton(p, L, y - 200, 206, "Practice pet battle", function()
+        if ns.PetsSyncCommand then ns.PetsSyncCommand("practice") end
+    end, "Practice pet battle", "Battle your pet against a random pet run by the computer. Needs the Ugly Pets Pack. "
+        .. "To battle a friend who runs UglyUI: target them and type |cffffd200/upets battle|r.")
+    PushButton(p, R, y - 200, 206, "UglyUI players seen", function()
+        if ns.PetsSyncCommand then ns.PetsSyncCommand("who") end
+    end, "UglyUI players seen", "Lists the UglyUI players who said hi this session (guild, group, or someone you targeted) and their pets. "
+        .. "Their pets show next to their friendly nameplates. |cffffd200/upets others|r turns that off.")
     Choice(p, R, y - 164, 206, "Look", "pets.style", { "WoW", "classic" },
         "WoW: painted models in a World of Warcraft style. Classic: the original cartoon pets. Also |cffffd200/upets style wow|r or |cffffd200classic|r.")
 end }

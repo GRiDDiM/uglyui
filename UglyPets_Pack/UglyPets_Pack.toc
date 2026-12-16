@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Ugly Pets |cff8cff6bPack|r
+## Notes: More pets for UglyUI (Baby Maxwell, Biscuit, Gizmo, Ember, Sprout, Waddles, Bones, Ribbit, Gloop) and pet battles with other UglyUI players, each pet with its own arena. Needs UglyUI.
+## Author: Ugly Shammy
+## Version: 1.0.0-beta
+## Dependencies: UglyUI, UglyUI_Pets
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Pet_BabyBlizzardBear
+## Category: UglyUI
+## Group: UglyUI
+
+PackPets.lua
+BattleData.lua
+BattleEngine.lua
+Battle.lua
