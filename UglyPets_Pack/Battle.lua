@@ -333,8 +333,8 @@ local function Build()
     F.round = F.stage:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     F.round:SetPoint("TOP", F.sub, "BOTTOM", 0, -4)
     F.bars = { MakeBar(F.stage, false), MakeBar(F.stage, true) }
-    F.bars[1]:SetPoint("TOPLEFT", F.stage, "TOPLEFT", 14, -40)
-    F.bars[2]:SetPoint("TOPRIGHT", F.stage, "TOPRIGHT", -14, -40)
+    F.bars[1]:SetPoint("TOPLEFT", F.stage, "TOPLEFT", 14, -84)
+    F.bars[2]:SetPoint("TOPRIGHT", F.stage, "TOPRIGHT", -14, -84)
     F.sprites, F.shadows, F.under, F.over, F.on = {}, {}, {}, {}, {}
     for i = 1, 2 do
         local sh = F.stage:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -712,8 +712,7 @@ local function Refresh()
         local bar = F.bars[ScreenSlot(side)]
         if not cur.playing then cur.hpShow[side] = p.hp end
         bar:Set(cur.hpShow[side], p.maxhp)
-        local owner = side == cur.mySide and "You" or (cur.oppName or "Computer")
-        bar.name:SetText(("%s's %s"):format(owner, PetName(p.key)))
+        bar.name:SetText(side == cur.mySide and ("Your " .. PetName(p.key)) or (("%s's %s"):format(cur.oppName or "Computer", PetName(p.key))))
         bar.fam:SetText(Fam(p.fam))
     end
     local me = st.pets[cur.mySide]
