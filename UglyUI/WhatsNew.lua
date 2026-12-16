@@ -9,6 +9,10 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.13-beta", lines = {
+        "|cffffd200Important or skippable|r - every quest's details in the quest log now say |cffffd200important|r (a dungeon, raid, attunement, class or Cozy Sleeping Bag quest, or a step on the way to one) or |cffffd200skippable|r. Covers WoW Forever's new dungeons and raids, and works without any other addon.",
+        "|cffffd200Uggo knows more|r - the quests for every dungeon, how to get each attunement and key, the new raid quests and the sleeping bag steps. Ask him!",
+    } },
     { version = "1.5.12-beta", lines = {
         "|cffffd200Smaller download|r - the extra pets moved to the optional |cffffd200Ugly Pets Pack|r addon. Uggo stays.",
         "|cffffd200See other players' pets|r next to their nameplates when they run UglyUI too. |cffffd200/upets who|r lists them.",

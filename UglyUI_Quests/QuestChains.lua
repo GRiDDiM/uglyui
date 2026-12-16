@@ -1,12 +1,12 @@
 -- UglyUI - Quest chains: which quests are worth doing for where they lead
--- A quest "leads somewhere" when it is a dungeon or raid quest, an attunement / key quest, or any quest earlier in a
--- chain that ends in one (follow-ups, breadcrumbs and prerequisites all count). Every other quest is "skippable":
--- you lose its XP and reward, but it never locks you out of a dungeon quest or an attunement later.
--- Class quests and profession quests are never called skippable.
+-- A quest is "important" when it is a dungeon or raid quest, an attunement / key quest, a class quest, part of the Cozy
+-- Sleeping Bag chain, or any quest earlier in a chain that ends in one (follow-ups, breadcrumbs and prerequisites all
+-- count). Every other quest is "skippable": you lose its XP and reward, but it never locks you out of any of those.
+-- Profession quests are never called skippable.
 --
--- The chain links come from the quest database addon your quest helper installs, read through its public API. Without
--- it, nothing gets labeled from chains (gray / outgrown-dungeon suggestions still work).
--- The chain map is built once per session in the background, a few hundred quests per frame.
+-- The WoW Forever list ships with UglyUI (QuestImportant.lua), so the labels work on their own. If the quest database
+-- addon your quest helper installs is loaded, its chain links are walked too (read through its public API), which
+-- catches quests added after that list was made. That map is built once per session in the background.
 
 local ns = UglyUI
 if not ns then return end
@@ -40,6 +40,10 @@ local DUNGEONS = {
     [3429] = "Ruins of Ahn'Qiraj",
     [3456] = "Naxxramas", [10062] = "Naxxramas", [10063] = "Naxxramas", [10064] = "Naxxramas", [10065] = "Naxxramas",
     [10066] = "Naxxramas",
+    -- new in WoW Forever
+    [16544] = "City of Dalaran", [16560] = "City of Dalaran", [16550] = "The Drowned City", [16554] = "Blackmaw Hold",
+    [16611] = "Ruins of Lordaeron", [16620] = "Alcaz Prison", [16732] = "Excavation Site: Wetlands",
+    [16842] = "Krol'dok Stronghold", [16919] = "The Hall of Thanes", [16597] = "Hyjal Summit", [16871] = "The Barrow Deeps",
 }
 local LATER = {   -- later-expansion instances: count them as dungeons, without a name
     206, 1196, 2366, 2367, 3457, 3562, 3606, 3607, 3713, 3714, 3715, 3716, 3717, 3789, 3790, 3791, 3792, 3805, 3836,
@@ -95,8 +99,10 @@ local function Build()
             known[id] = true
             local zs = F(id, "zoneOrSort")
             if zs and zs > 0 and DUNGEONS[zs] then seeds[#seeds + 1] = { id, DUNGEONS[zs] } end
-            if (F(id, "requiredClasses") or 0) > 0 then exempt[id] = "class"
+            if (F(id, "requiredClasses") or 0) > 0 then seeds[#seeds + 1] = { id, "a class quest" }
             elseif F(id, "requiredSkill") then exempt[id] = "profession" end
+            local baked = ns.QuestImportant and ns.QuestImportant(id)
+            if baked then seeds[#seeds + 1] = { id, baked } end
             Link(id, F(id, "nextQuestInChain"))
             Link(id, F(id, "breadcrumbForQuestId"))
             for _, c in ipairs(List(F(id, "childQuests")) or {}) do Link(id, c) end
@@ -144,17 +150,38 @@ local function Build()
     end)
 end
 
+local CLASS_HEADERS
+local function IsClassHeader(h)
+    if not h then return end
+    if not CLASS_HEADERS then
+        CLASS_HEADERS = {}
+        for _, t in ipairs({ LOCALIZED_CLASS_NAMES_MALE or {}, LOCALIZED_CLASS_NAMES_FEMALE or {} }) do
+            for _, n in pairs(t) do CLASS_HEADERS[n] = true end
+        end
+    end
+    return CLASS_HEADERS[h]
+end
+
 -- What a quest leads to:
---   "keep", <name>   - a dungeon / attunement quest, or part of a chain that ends in one
---   "skippable"      - known, and leads to none of them
---   nil              - unknown (no database, still building, a class or profession quest, or not in the database)
-function ns.QuestChain(qid, title)
+--   "keep", <name>   - important: a dungeon / raid / attunement / class / sleeping bag quest, or part of a chain to one
+--   "skippable"      - leads to none of them
+--   nil              - unknown (a profession quest, or the quest database is still being read)
+-- header (optional) is the quest log header the quest sits under; tag is the quest's tag (81 dungeon, 62 raid).
+function ns.QuestChain(qid, title, header, tag)
     if not qid then return end
+    local baked = ns.QuestImportant and ns.QuestImportant(qid)
+    if baked then return "keep", baked end
     if title and ATTUNE[title] then return "keep", "an attunement (" .. title .. ")" end
-    if state ~= "ready" then return end
-    if keep[qid] then return "keep", keep[qid] end
-    if exempt[qid] or not known[qid] then return end
-    return "skippable"
+    if IsClassHeader(header) then return "keep", "a class quest" end
+    if tag == 81 then return "keep", header or "a dungeon" end
+    if tag == 62 then return "keep", header or "a raid" end
+    if state == "ready" then
+        if keep[qid] then return "keep", keep[qid] end
+        if exempt[qid] then return end
+        return "skippable"
+    end
+    if state == "building" or state == "idle" then return end
+    return "skippable"   -- no quest database: the shipped list decides
 end
 
 function ns.QuestChainsReady() return state == "ready" end
@@ -175,7 +202,7 @@ if IsLoggedIn and IsLoggedIn() then ev:GetScript("OnEvent")(ev) end
 -- /ucheck-style probe: /uq chains
 function ns.QuestChainsProbe()
     local st, n, k = ns.QuestChainsState()
-    ns.P(("quest chains: %s - %d quests known, %d lead to a dungeon or attunement."):format(st, n, k))
+    ns.P(("quest chains: %s - %d quests known, %d important (dungeon, raid, attunement, class or sleeping bag)."):format(st, n, k))
 end
 
 -- /uq chains: how far the chain map got

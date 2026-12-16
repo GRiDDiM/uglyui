@@ -2,7 +2,8 @@
 -- Some quests aren't worth the walk. Mark them skipped and they drop out of your tracker, zone counts and the
 -- quest log's focus, and UglyUI won't auto-accept them again. The Skip list (bottom of your quests) shows what
 -- you've skipped plus quests that look worth skipping, and can abandon every skipped quest in one go.
--- With quest chain data (QuestChains.lua), any quest that doesn't lead to a dungeon quest or attunement is suggested too.
+-- Quests QuestChains.lua calls "skippable" (not a dungeon, raid, attunement, class or sleeping bag quest, and not on the
+-- way to one) are suggested too.
 --
 -- "Looks worth skipping" is careful on purpose. Only:
 --   * gray quests (too low to give real XP), and
@@ -61,12 +62,17 @@ function ns.QuestSkipHint(q, p)
     if not DB().skipHints or q.done or KEEP[q.title or ""] then return end
     local header = q.zone and q.zone.name
     if header and CLASS_HEADERS[header] then return end
+    -- important quests that never go stale: class, attunement and sleeping bag chains
+    local what, why = nil, nil
+    if ns.QuestChain then what, why = ns.QuestChain(q.id, q.title, header, q.tag) end
+    if what == "keep" and why and (why:find("class", 1, true) or why:find("attunement", 1, true)
+        or why:find("Sleeping Bag", 1, true)) then return end
     local d = header and DungeonFor(header)
     if d and d[3] < p then return ("you've outgrown %s (%d-%d)"):format(d[1], d[2], d[3]) end
     if q.level and q.level > 0 and q.level < GrayLine(p) then return "gray - almost no XP at your level" end
     -- doesn't lead to any dungeon quest or attunement (dungeon / group quests themselves are never called skippable)
     if DB().skipChains and ns.QuestChain and q.tag ~= 81 and q.tag ~= 62 and not (q.zone and q.zone.isGroup) then
-        if ns.QuestChain(q.id, q.title) == "skippable" then return "doesn't lead to a dungeon or attunement" end
+        if what == "skippable" then return "not a dungeon, raid, attunement or class quest, and doesn't lead to one" end
     end
 end
 
@@ -272,7 +278,7 @@ function ns.QuestSkipRefresh()
         end
     else
         SP.text:SetText("Nothing in your log looks skippable. Gray quests, quests for dungeons you've outgrown and quests "
-            .. "that don't lead to a dungeon or attunement show up here.")
+            .. "that don't lead to a dungeon, raid, attunement or class quest show up here.")
         y = y - 44
     end
     local skipped = I.skipped or {}

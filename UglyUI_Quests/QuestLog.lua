@@ -1049,7 +1049,8 @@ local function DetailButtons()
     end
     detailBtns.skip:SetShown(true)
     detailBtns.skip:GetScript("OnShow")(detailBtns.skip)
-    -- where this quest leads: "skippable" or "leads to <dungeon>"
+    -- where this quest leads: "important" (a dungeon, raid, attunement, class or sleeping bag quest, or on the way to
+    -- one) or "skippable"
     if not detailBtns.chain then
         local c = CreateFrame("Frame", nil, host)
         c:SetSize(90, 22)
@@ -1070,15 +1071,20 @@ local function DetailButtons()
     end
     local c, q = detailBtns.chain, SelectedQuest()
     local what, where
-    if q and db.quests.skipChains and ns.QuestChain then what, where = ns.QuestChain(q.id, q.title) end
+    if q and db.quests.skipChains and ns.QuestChain then
+        what, where = ns.QuestChain(q.id, q.title, q.zone and q.zone.name, q.tag)
+    end
     if what == "skippable" then
         c.text:SetText("|cffff8c33skippable|r")
         c.head = "Skippable"
-        c.tip = "This quest doesn't lead to any dungeon quest or attunement. Skipping it only costs its XP and reward."
+        c.tip = "This quest isn't a dungeon, raid, attunement, class or sleeping bag quest, and doesn't lead to one. "
+            .. "Skipping it only costs its XP and reward."
     elseif what == "keep" then
-        c.text:SetText("|cff55dd66leads somewhere|r")
-        c.head = "Part of a chain worth keeping"
-        c.tip = "It is, or leads to, a quest for " .. (where or "a dungeon") .. "."
+        c.text:SetText("|cffffd100important|r")
+        c.head = "Important"
+        local w = where or "a dungeon"
+        local article = w:match("^an? ") or w:match("^the ")
+        c.tip = "It is, or leads to, " .. (article and w or ("a quest for " .. w)) .. ". Worth doing."
     else
         c.text:SetText("") c.tip = nil
     end

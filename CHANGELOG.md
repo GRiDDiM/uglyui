@@ -2,6 +2,10 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.13-beta (2026-12-15)
+- **Important or skippable quests.** A quest's details in the quest log now say **important** or **skippable**. Important means a dungeon or raid quest, an attunement or key quest, a class quest, the Cozy Sleeping Bag chain, or any quest that leads to one of those (earlier steps, breadcrumbs and prerequisites). Everything else is skippable and shows up in the Skip list. Hover the tag to see what the quest leads to. The list ships with UglyUI (built from the WoW Forever dungeon and raid quest lists, attunement guides and quest chains), so it works with no other addon and covers Forever's new dungeons and raids; a quest database addon, when you have one, adds anything newer. Class, attunement and sleeping bag quests are never suggested for skipping.
+- **Uggo learned a lot:** the quests for every dungeon (old and new), how to get every attunement and key (Onyxia, Molten Core, Blackwing Lair, Upper Blackrock Spire, Naxxramas, Scholomance, Shadowforge, Crescent, Scepter of Celebras and more), the new raid quests, the Cozy Sleeping Bag steps, and which quests you can skip.
+
 ## 1.5.12-beta (2026-12-15)
 - **Smaller download.** The nine extra pets moved into the new optional **Ugly Pets Pack** addon. UglyUI keeps Uggo (in both the WoW-style and classic looks), so the download is back to a few MB.
 - **See other players' pets.** UglyUI players quietly say hi to each other (guild, group, or when you target someone) and their pet shows next to their friendly nameplate. `/upets who` lists them, `/upets others` turns the nameplate pets off.

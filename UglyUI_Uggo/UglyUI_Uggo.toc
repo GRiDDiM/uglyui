@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffUggo|r
 ## Notes: Uggo, a little helper bot: what to do next, answers to questions and first-time tips. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.12-beta
+## Version: 1.5.13-beta
 ## Dependencies: UglyUI
 ## OptionalDeps: UglyUI_Quests
 ## LoadOnDemand: 1
