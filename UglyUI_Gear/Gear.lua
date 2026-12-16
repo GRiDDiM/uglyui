@@ -498,6 +498,8 @@ local function UpdateArrows()
         local link = bag and slot and b:IsShown() and BagLink(bag, slot)
         local status = link and ns.GearCompare(link)
         local c = status and ARROW[status]
+        -- junk with the "safe to toss" coin: the coin is the useful bit, so no arrow on top of it
+        if c and b.uglyTrashIcon and b.uglyTrashIcon:IsShown() then c = nil end
         if c then
             a = Arrow(b)
             a:SetTexture(status == "downgrade" and ns.SHAPES.arrowDown or ns.SHAPES.arrowUp)

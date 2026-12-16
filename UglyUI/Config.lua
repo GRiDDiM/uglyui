@@ -840,32 +840,127 @@ PAGES[#PAGES + 1] = { "Fishing", function(p)
         .. "or use a better lure.")
 end }
 
+-- Where Uggo's learned answers came from (UglyUI_Uggo\UggoLearned.lua fills ns.UGGO_LEARNED_INFO; it loads with Uggo)
+local function UggoCredits()
+    local i = ns.UGGO_LEARNED_INFO
+    if type(i) ~= "table" or not i.answers or i.answers == 0 then
+        return "Questions he can't answer help him learn: they're researched and checked, then added in later updates."
+    end
+    local function n(x, one, many) return ("%d %s"):format(x or 0, (x == 1) and one or many) end
+    local s = ("He has learned %s from %s players asked him, researched and checked by %s using %s"):format(
+        n(i.answers, "extra answer", "extra answers"), n(i.questions, "question", "questions"),
+        n(i.agents, "AI agent", "AI agents"), n(i.sources, "source", "sources"))
+    if (i.ideasFrom or 0) > 0 then s = s .. (", with ideas from %s"):format(n(i.ideasFrom, "AI agent", "AI agents")) end
+    s = s .. "."
+    if (i.extended or 0) > 0 then s = s .. (" The optional UggoAI addon adds %s more."):format(i.extended) end
+    return s
+end
+
 PAGES[#PAGES + 1] = { "Uggo", function(p)
     local function NoteL(...) local t = Note(...) t:SetPoint("RIGHT", p, "LEFT", R - 14, 0) return t end
     Heading(p, L, -6, "Uggo, your helper bot")
     Note(p, L, -24, "A little robot that tells you the one thing to do next, answers questions in plain words, and gives a "
-        .. "one-line tip the first time you meet something new. He keeps quiet in combat. |cffffd200/uggo|r shows him, "
+        .. "one-line tip the first time you meet something new. In combat he only calls out what to press. |cffffd200/uggo|r shows him, "
         .. "|cffffd200/uggo how do I repair|r asks him something.")
     Choice(p, L, -90, 206, "How chatty", "uggo.chat", { "quiet", "normal", "chatty" },
         "Quiet: only when you click him or ask. Normal: first-time tips and important nudges (bags full, gear breaking, quest done, "
         .. "level up). Chatty: also offers your next step every few minutes.")
     Checkbox(p, L, -120, "First-time tips", "uggo.firstTips", "One line the first time you meet a vendor, mailbox, flight master, trainer, dungeon and so on.")
     Checkbox(p, L, -144, "Little sounds", "uggo.sounds", "A soft click when he says something.")
-    Checkbox(p, L, -168, "Quick-access toolbar", "uggo.toolbar", "A row of buttons above his drag bar: settings, gear check, quest log, talents, "
-        .. "group radar, damage meter, goals, what to press, games, bags, world map, crafting helper and macros.")
+    Checkbox(p, L, -168, "Quick-access toolbar", "uggo.toolbar", "The old row of shortcut buttons under Uggo. Off by default now: "
+        .. "the same shortcuts (and more) are in the \"Quick access\" tab at the end of your chat tabs.")
     Checkbox(p, L, -192, "Dungeon and raid reminders", "uggo.dungeons", "He tells you when a dungeon opens up at your level, "
         .. "about raid attunements around level 50, and when quests in your log look worth skipping.")
-    PushButton(p, L, -226, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
+    Checkbox(p, L, -216, "Explain new quests", "uggo.newQuests", "When you pick up a quest he says in one line what it wants "
+        .. "(kill this, collect that, talk to someone), where it is and if it looks skippable - handy with auto-accept on.")
+    Checkbox(p, L, -240, "Combat calls", "uggo.combatCalls", "In a fight his bubble shows what to press next (with the spell's icon), "
+        .. "when to switch to AoE (counts the enemies on you), interrupts, cooldowns that are ready and debuffs that fell off. "
+        .. "Shaman and Rogue for now. Anything the game hides in combat is skipped, never guessed.")
+    PushButton(p, L, -274, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
         "Show Uggo", "Brings him back if you closed him.")
-    PushButton(p, L, -254, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
+    PushButton(p, L, -302, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
         "Tips again", "Forgets which first-time tips you've seen, so he shows them again.")
     Heading(p, R, -90, "Using him")
     Note(p, R, -108, "Click his face (or What now?) for the next thing to do: hand in a quest, spend a talent point, "
         .. "sell junk, the best zone for XP...\n\nType a question in the box and press Enter: \"how do I repair\", "
         .. "\"what are combo points\", \"where do I turn in\".\n\nRight-click his face or the _ to shrink him to a head - "
-        .. "it bounces when he has something to say. Drag his face or the bar on top to move him (|cffffd200/uggo home|r puts him back above chat). x hides him (/uggo brings him back).")
-    NoteL(p, L, -288, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
-        .. "and says so when he doesn't know.")
+        .. "it bounces when he has something to say. Drag his face to move him (|cffffd200/uggo home|r puts him back above chat). x hides him (/uggo brings him back).")
+    NoteL(p, L, -336, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
+        .. "and says so when he doesn't know. " .. UggoCredits() .. " Teach him your own answers: "
+        .. "|cffffd200/uggo teach where is the mailbox = next to the inn|r (|cffffd200/uggo taught|r lists them, |cffffd200/uggo forget|r drops one).")
+end }
+
+PAGES[#PAGES + 1] = { "Pets", function(p)
+    Heading(p, L, -6, "Ugly Pets")
+    Note(p, L, -24, "A little buddy that tags along behind you. Click one to pick it. |cffffd200/upets|r hides or shows it, "
+        .. "|cffffd200/upets corgi|r (any name) switches, |cffffd200/upets list|r names them all.")
+    -- the pet picker: one tile per pet with its picture
+    local list = ns.PETS_LIST or {}
+    local TW, TH, GAP, COLS = 96, 100, 6, 5
+    local tiles = {}
+    for i, def in ipairs(list) do
+        local t = CreateFrame("Button", nil, p)
+        t:SetSize(TW, TH)
+        t:SetPoint("TOPLEFT", L + ((i - 1) % COLS) * (TW + GAP), -56 - math.floor((i - 1) / COLS) * (TH + GAP))
+        Frame1px(t, 0.6)
+        t.sel = Paint(t:CreateTexture(nil, "BORDER"), "sel")
+        t.sel:SetPoint("TOPLEFT", 1, -1)
+        t.sel:SetPoint("BOTTOMRIGHT", -1, 1)
+        t.edge = {}
+        for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+            local e = Paint(t:CreateTexture(nil, "OVERLAY"), "edge")
+            if side == "TOP" or side == "BOTTOM" then e:SetHeight(2) e:SetPoint(side .. "LEFT") e:SetPoint(side .. "RIGHT")
+            else e:SetWidth(2) e:SetPoint("TOP" .. side) e:SetPoint("BOTTOM" .. side) end
+            t.edge[#t.edge + 1] = e
+        end
+        local hl = Paint(t:CreateTexture(nil, "HIGHLIGHT"), "hl")
+        hl:SetPoint("TOPLEFT", 1, -1)
+        hl:SetPoint("BOTTOMRIGHT", -1, 1)
+        local pic = t:CreateTexture(nil, "ARTWORK")
+        pic:SetSize(80, 80)
+        pic:SetPoint("TOP", 0, -2)
+        if ns.PetsPortrait then ns.PetsPortrait(pic, def.key) end
+        t.pic = pic
+        local name = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        name:SetPoint("BOTTOM", 0, 6)
+        name:SetText(def.name)
+        t:SetScript("OnClick", function()
+            if ns.PetsSet then ns.PetsSet(def.key) end
+            ns.SafeApply()
+        end)
+        Tip(t, def.name, def.desc)
+        t.key = def.key
+        tiles[#tiles + 1] = t
+    end
+    widgets[#widgets + 1] = { Refresh = function()
+        local cur = Get("pets.pet") or "uggo"
+        for _, t in ipairs(tiles) do
+            if ns.PetsPortrait then ns.PetsPortrait(t.pic, t.key) end   -- follows the Look setting
+            local on = t.key == cur
+            t.sel:SetShown(on)
+            for _, e in ipairs(t.edge) do e:SetShown(on) end
+        end
+    end }
+    local y = -56 - math.max(1, math.ceil(#list / COLS)) * (TH + GAP) - 10
+    Checkbox(p, L, y, "Show my pet", "pets.show", "Hide or show your pet without turning the module off. Also |cffffd200/upets|r.")
+    Checkbox(p, L, y - 24, "Random pet each login", "pets.random", "A different pet keeps you company every time you log in.")
+    Choice(p, L, y - 54, 206, "Side", "pets.side", { "auto", "left", "right" },
+        "Auto: it keeps whichever side of you it's on after you turn, avoids being hidden behind you, and strolls over to the other side now and then. Left / Right: always that side.")
+    Slider(p, L, y - 84, "Size", "pets.size", 0.05, 0.5, 2, "%.2f", "How big your pet is.")
+    Slider(p, L, y - 122, "Distance behind you", "pets.back", 0.1, 1, 5, "%.1f", "How many yards behind you it walks (smaller pets stay a bit closer).")
+    PushButton(p, L, y - 164, 206, "Reset pet settings", function()
+        if ns.PetsCommand then ns.PetsCommand("reset") end
+        ns.SafeApply()
+    end, "Reset", "Size, side, fades and the camera guesses go back to the defaults. Keeps your pet.")
+    Heading(p, R, y, "Fade out")
+    Checkbox(p, R, y - 18, "While swimming", "pets.fadeSwim", "It fades out in the water and pops back next to you when you climb out.")
+    Checkbox(p, R, y - 42, "Inside buildings", "pets.fadeIndoors", "Fades out indoors, where the camera gets cramped. Most dungeons count as indoors too.")
+    Checkbox(p, R, y - 66, "In combat", "pets.fadeCombat", "Fades out when a fight starts and back in a moment after it ends.")
+    Checkbox(p, R, y - 90, "See-through over mobs", "pets.fadeMobs", "Goes see-through when it stands over a mob on your screen. Works for mobs that show a nameplate.")
+    Stepper(p, R, y - 122, "Camera tilt guess", "pets.pitch", 2, -10, 60, nil,
+        "Addons can't read the camera's tilt, so it's guessed. Raise it if your pet seems to float, lower it if it sinks into the ground.")
+    Choice(p, R, y - 164, 206, "Look", "pets.style", { "WoW", "classic" },
+        "WoW: painted models in a World of Warcraft style. Classic: the original cartoon pets. Also |cffffd200/upets style wow|r or |cffffd200classic|r.")
 end }
 
 PAGES[#PAGES + 1] = { "Games", function(p)
@@ -1105,6 +1200,20 @@ PAGES[#PAGES + 1] = { "Minimap", function(p)
     Slider(p, R, -376, "Zoom", "mmap.overlayZoom", 1, 0, 5, nil, "0 = zoomed all the way out, 5 = all the way in.")
     Stepper(p, R, -418, "Left / right", "mmap.overlayX", 10, -800, 800, nil, "Move it left or right of the middle of the screen.")
     Stepper(p, R, -444, "Up / down", "mmap.overlayY", 10, -400, 400, nil, "Move it above or below the middle of the screen.")
+end }
+
+PAGES[#PAGES + 1] = { "Layer", function(p)
+    Heading(p, L, -6, "Which layer you're on")
+    Checkbox(p, L, -24, "Show my layer", "layer.enabled",
+        "A small 'Layer A' tag at the bottom of the minimap: which copy (layer) of the zone you're on, read off nearby NPCs. "
+        .. "Works with the minimap module off.")
+    Checkbox(p, L, -48, "Tell me when it changes", "layer.chat",
+        "A chat line when you end up on a different layer in the same zone (after joining someone's group, for example).")
+    Note(p, L, -84, "Read-only: UglyUI never sends invites or swaps you - it just reads the layer ID every NPC carries "
+        .. "(target one, mouse over one, or have a nameplate show).\n\nThe game doesn't give layers real numbers, so each zone's "
+        .. "layers get letters in the order you meet them: A, B, C... Server restarts renumber them, so old ones are forgotten "
+        .. "after a few days.\n\nHover the tag for the ID and the other layers you've seen in that zone. |cffffd200/ulayer|r says it in chat.")
+        :SetPoint("RIGHT", p, "RIGHT", -14, 0)
 end }
 
 PAGES[#PAGES + 1] = { "Viewport", function(p)
@@ -1462,6 +1571,8 @@ PAGES[#PAGES + 1] = { "Bags", function(p)
     Stepper(p, L, -312, "Show at free slots", "bags.trashAt", 1, 0, 20, nil, "Show the coins when this many bag slots (or fewer) are left.")
     Stepper(p, L, -338, "Worth up to (copper)", "bags.trashMax", 25, 0, 5000, nil,
         "Grey items whose whole stack sells for this much or less get the coin. 100 copper = 1 silver.")
+    Checkbox(p, L, -364, "Also outgrown food and bandages", "bags.trashFood",
+        "Food, drink and bandages 10 or more levels below you (and worth under 10 silver a stack) get the coin too.")
     PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
     PushButton(p, R, -330, 206, "Bag upgrades...", function()
         if ns.ShowGoals then ns.ShowGoals("bags") else ns.P("bag upgrades come with the Goals module - turn it on in Modules, then restart WoW.") end
@@ -1497,6 +1608,12 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
     Checkbox(p, L, -62, "Treasurer", "treasurer.enabled", "Turn the whole thing on or off.")
     Checkbox(p, L, -86, "Sell gray junk at vendors", "treasurer.sellJunk", "Every gray item in your bags is sold when you open a vendor.")
     Checkbox(p, L, -110, "Auction price in tooltips", "treasurer.tooltip", "Adds the last scanned auction price (and how old it is) to item tooltips.")
+    Heading(p, R, -226, "Outliers (button at the auction house)")
+    Stepper(p, R, -246, "Under the usual price by %", "treasurer.outlierPct", 5, 10, 90, nil,
+        "An outlier is a listing at least this much cheaper than what the rest of that item usually goes for. "
+        .. "The smallest flip profit to show is the button next to 'Scan my bags' while you look at outliers.")
+    Stepper(p, R, -272, "Only items with this many up", "treasurer.outlierPosted", 1, 3, 50, nil,
+        "Items need at least this many on the auction house, so there's a real 'usual price' to compare to.")
     Checkbox(p, R, -300, "Post through Blizzard's Sell tab", "treasurer.sellTab",
         "New auction house: 'Load next' puts the item in Blizzard's Sell tab with your price filled in, and you press its Post button. "
         .. "Off = UglyUI posts directly (on Forever that stops working after the first post).")
@@ -2255,6 +2372,8 @@ PAGES[#PAGES + 1] = { "Quest log", function(p)
     Checkbox(p, R, -24, "Mark breadcrumb quests", "quests.logBread",
         "Quests that only send you to talk to someone somewhere else. The zone they send you to gets a blue \194\187, and 'new' if you've never been there.")
     Checkbox(p, R, -48, "Marks on the continent map", "quests.logMap", "The star and breadcrumb marks under the zone level ranges on the continent map.")
+    Checkbox(p, R, -206, "Mark dungeon headers", "quests.logDungeons",
+        "Dungeon and raid headers get a purple bar and a skull in the quest log, and a skull with a purple name in UglyUI's quest tracker.")
     Note(p, R, -84, "Blue \194\187 = a breadcrumb quest leads to this zone.\n|cff55ccffnew|r = you haven't explored any of it yet.\n"
         .. "If the zone has no header in your log yet, the header holding the breadcrumb shows where it goes.\n\n"
         .. "The focus only moves when another zone is clearly better.")
@@ -2273,15 +2392,22 @@ PAGES[#PAGES + 1] = { "Quest log", function(p)
     Checkbox(p, R, -282, "Open the radar on a match", "quests.radarPop", "The radar window pops up when someone matches (not in combat).")
     Checkbox(p, R, -306, "Sound on a match", "quests.radarSound", "A whisper sound when someone matches.")
     Checkbox(p, R, -330, "Group quests button on the log", "quests.lfgFinder",
-        "A 'Group quests' button at the bottom of the quest log. It opens a panel on the log's edge with your group and dungeon quests "
+        "A 'Group quests' button in the map's top bar while the quest log is open. It opens a panel on the log's edge with your group and dungeon quests "
         .. "and LFG / LFM for each. The panel stays closed until you click it.")
     PushButton(p, R, -360, 206, "Open group radar", function() if ns.QuestRadarToggle then ns.QuestRadarToggle() end end,
         "Group radar", "Who's grouping for your quests right now, with Whisper and Invite buttons. Also /ugr.")
     Heading(p, L, -380, "Skipping quests")
     Checkbox(p, L, -398, "Suggest quests to skip", "quests.skipHints",
-        "The Skip list (bottom of your quests) points out gray quests and quests for dungeons you've outgrown. "
+        "The Skip list (in the map's top bar) points out gray quests and quests for dungeons you've outgrown. "
         .. "Never class quests or the Onyxia attunement.")
-    Note(p, L, -426, "Pick a quest and click Skip: it leaves your tracker, zone counts and focus, and won't be auto-accepted again. "
+    Checkbox(p, R, -398, "Skippable = leads nowhere", "quests.skipChains",
+        "Any quest that isn't a dungeon quest or an attunement, and doesn't lead to one later in its chain, is suggested "
+        .. "as skippable whatever its level. Class and profession quests never are. Needs the quest database your quest "
+        .. "helper addon installs (it reads the quest chains from it). /uq chains says how it's doing.")
+    Checkbox(p, R, -422, "'skip?' on quest log rows", "quests.skipTags",
+        "Suggested quests get an orange 'skip?' on their row in the quest log; hover it for why. "
+        .. "Quest details also say 'skippable' or 'leads somewhere'.")
+    Note(p, L, -426, "Pick a quest and click Skip (top of its details, next to Back): it leaves your tracker, zone counts and focus, and won't be auto-accepted again. "
         .. "The Skip list can abandon every skipped quest at once.")
         :SetPoint("RIGHT", p, "LEFT", R - 14, 0)
 end }
@@ -2342,6 +2468,8 @@ PAGES[#PAGES + 1] = { "Chat Pane", function(p)
     Checkbox(p, L, -256, "Input box above the chat", "chatpane.editTop", "Put the input box on top of the chat instead of under it.")
     Checkbox(p, L, -280, "Copy button", "chatpane.copy", "A note icon in the chat's corner (hover the chat) that opens its text so you can copy links and names.")
     Checkbox(p, L, -304, "Shift-scroll to jump", "chatpane.fastScroll", "Shift + mouse wheel jumps to the top or bottom of the chat.")
+    Checkbox(p, L, -328, "Quick access tab", "chatpane.quickTab", "A \"Quick access\" tab after your chat tabs. Click it and the chat turns into "
+        .. "UglyUI shortcuts: settings, gear check, talents, skip list, group radar, loser list and more. Click it again, a chat tab or Esc for the chat.")
     Note(p, R, -24, "Whisper windows have their own page (|cffffd200Chat|r).\n\nThe combat log tab keeps its full channel names. "
         .. "Some changes (like turning this off) look best after a /reload.")
 end }
@@ -2357,6 +2485,31 @@ PAGES[#PAGES + 1] = { "Friends", function(p)
     Note(p, R, -24, "Open it with |cffffd200O|r (or the social button). Green dot = online, grey = offline. "
         .. "The count in the corner is everyone online out of everyone on your list, Battle.net friends included.\n\n"
         .. "Turning this off looks best after a /reload.")
+end }
+
+PAGES[#PAGES + 1] = { "Total Losers", function(p)
+    Heading(p, L, -6, "Total Losers")
+    Checkbox(p, L, -24, "Total Losers", "losers.enabled", "Turn the whole thing on or off (your list is kept either way).")
+    Checkbox(p, L, -48, "Also on the game's ignore list", "losers.ignore",
+        "Marking someone also /ignores them. Forgiving them takes them off it again.")
+    Checkbox(p, L, -72, "Hide their chat", "losers.hideChat",
+        "What they say in say, yell, channels, guild and whispers never shows - even past the game's ignore list cap. "
+        .. "In your group's chat they still show, with [LOSER] in front.")
+    Checkbox(p, L, -96, "Turn down their group invites", "losers.noInvites", "Their invite is declined for you, with a line in chat.")
+    Checkbox(p, L, -120, "Close their trades", "losers.noTrades", "A trade they open is closed right away.")
+    Checkbox(p, L, -144, "Turn down their duels", "losers.noDuels", "Duel requests from them are cancelled.")
+    Heading(p, R, -6, "Marking them")
+    Checkbox(p, R, -24, "Tooltip line", "losers.tooltip", "A red 'TOTAL LOSER - your reason' line when you mouse over them.")
+    Checkbox(p, R, -48, "Tag over their head", "losers.plates", "'TOTAL LOSER' over their nameplate (needs nameplates showing for them).")
+    Checkbox(p, R, -72, "Heads-up when one is near", "losers.spotted", "A chat line when you target, mouse over or see one (once per 10 minutes each).")
+    Checkbox(p, R, -96, "Warn when one is in my group", "losers.group", "A chat line when one of them joins your group or you join theirs.")
+    Checkbox(p, R, -120, "Sound with the warnings", "losers.sound", "A raid warning sound with the heads-ups.")
+    PushButton(p, L, -184, 206, "Open my loser list", function() if ns.LoserListToggle then ns.LoserListToggle() end end,
+        "Total Losers", "Everyone you've marked, why, when, and how often you've run into them since. Forgive removes them.")
+    Note(p, L, -220, "Right-click a player (their portrait, a name in chat, your group or guild list) and pick "
+        .. "|cffff3333Mark as Total Loser|r, then type what they did. Or |cffffd200/loser Name reason|r, or target them and type "
+        .. "|cffffd200/loser|r. |cffffd200/loser list|r opens the list, |cffffd200/loser forgive Name|r takes someone off.\n\n"
+        .. "It's all private: nothing is posted or sent to anyone, they never know.")
 end }
 
 PAGES[#PAGES + 1] = { "Blizzard UI", function(p)
@@ -2427,6 +2580,9 @@ local HELP = table.concat({
     Q("Nameplates & quest sparkles") .. "Enemy health bars in your theme, with a quest marker and sparkle on mobs you still need. When your mouse passes over anything with quest progress - a mob or a clickable quest object - it sparkles and chimes.",
     Q("Combat text") .. "Floating numbers with Minimal, Basic and Extravagant presets. Can switch off Blizzard's own numbers so you don't see double.",
     Q("Waypoint arrow") .. "Points at your map pin, else your tracked quest, else the closest quest objective. /uway 45 62 pins a spot on your current map.",
+    Q("Can Uggo talk to my own AI?") .. "Yes, through Uggo Link: a companion addon you install plus a small sync program on your PC. Uggo himself stays offline. /ugly > Uggo Link has the guide and copy-ready prompts.",
+    Q("Where does Uggo's knowledge come from?") .. "A built-in list of checked answers, plus answers learned from real questions players asked him that he couldn't answer yet. Those are researched and checked by AI agents against sources before they ship, and nothing personal ever goes in. /ugly > Uggo shows the current count. The optional UggoAI addon adds more.",
+    Q("Can I teach Uggo?") .. "Yes: /uggo teach your question = your answer. Your answers stay on your PC and beat his built-in ones. /uggo taught lists them, /uggo forget drops one.",
     Q("PANIC bar") .. "The red PANIC button in the corner opens a bar for the stuff you don't keep on your main bars - hearthstone, healthstone, potions, food and water, escapes. Click it (works in combat) or give it a keybind. It pulses when your health is low, and opens by itself when you're low out of combat.",
     " ",
     "|cff4fe8ffTROUBLESHOOTING|r",
@@ -2439,6 +2595,75 @@ local HELP = table.concat({
     Q("Errors keep popping up / I want to send a bug report") .. "Debug tab (or /ugly debug): errors are logged quietly instead of popping up. Afterwards /ugly log shows the log to copy.",
     Q("Something says 'blocked'") .. "WoW stopped an action that isn't allowed in combat or for addons. Changes made in combat are applied when combat ends.",
 }, "\n\n")
+
+-- Uggo Link: connect Uggo to your own AI through a companion addon (framework in UglyUI_Uggo\UggoLink.lua)
+local UGGO_LINK_PROMPTS = {
+    { "Connect my AI", "A prompt for a coding AI (Claude, ChatGPT...) to build your companion addon and sync program.",
+      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo has an offline framework called "Uggo Link" (protocol v1). Please build me (1) a companion WoW addon folder named MyAI_UggoLink with a toc, an Inbox.lua and a Provider.lua that registers a provider in the global UGGO_LINK_PROVIDERS list with id, name, messages(), send(target, text), missed(question), taught(question, answer), status(), unread() and seen(), keeping replies, missed questions and taught answers in SavedVariables as plain string lists; and (2) a sync script for my operating system that runs every 10 minutes, reads that SavedVariables file, sends new lines to you (or my AI service), and rewrites Inbox.lua (UTF-8, no BOM) with the newest messages plus an acked table of delivered ids. Keep my API key only in the script's own config file. Include install steps for the scheduler. The full spec is UGGO_LINK.md in the UglyUI_Uggo addon folder - ask me to paste it if you can't read it.]==] },
+    { "Be Uggo's brain", "A prompt to make your AI a good, honest Uggo brain.",
+      [==[You're the outside brain for Uggo, a small scrap-metal helper robot in a World of Warcraft addon (UglyUI). Messages reach you only when the player reloads, so answer in one or two short sentences a player can act on right away. Say "I'm not sure" instead of guessing - game versions (Classic, Forever, Retail) differ. Questions marked "Uggo couldn't answer" come from the player; answer those first. When the player teaches Uggo an answer (/uggo teach), remember it and use it. Never ask for passwords or account details, and never suggest bots, automation or anything against Blizzard's rules.]==] },
+    { "Chatroom bridge", "A prompt to put Uggo in a chatroom: Discord, a group chat, or a room of several AIs.",
+      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo can talk to the outside world through "Uggo Link" (see UGGO_LINK.md in the UglyUI_Uggo folder - ask me to paste it). Please build me a companion addon (folder MyRoom_UggoLink) and a sync script that connect Uggo to a chatroom: [describe it: a Discord channel, a Matrix room, a group of AI agents I run]. The provider's targets() should list the room plus each member for DMs, so the Uggo Link window gets a "To:" picker; messages() should tag each message with who sent it and whether it was a DM. Uggo is a member of the room: the questions he couldn't answer in game (missed) are posted to the room as his, and the answers come back to him. My own lines go out as me. The sync runs every few minutes, keeps any bot token only in its own config file, never lets anything from the room run code or press buttons in game, and drops messages that look like passwords or personal details.]==] },
+    { "Make a knowledge pack", "A prompt to build your own addon of extra answers for Uggo, to keep or share.",
+      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo answers questions from a keyword list, and other addons can add answers through the global UGGO_KB_PACKS list (see "Knowledge packs" in UGGO_LINK.md in the UglyUI_Uggo folder - ask me to paste it). Please build me a knowledge-pack addon: a folder named MyUggoPack (not starting with UglyUI_) with a toc (## Dependencies: UglyUI) and a Lua file that does table.insert(UGGO_KB_PACKS, { id = "mypack", entries = { { k = "keywords people use", a = "short answer" }, ... }, synonyms = { word = "keyword" } }). Topic: [what the pack is about]. Keep every answer to one or two short sentences, write the words players would actually type in k, check facts against reliable sources for my game version and say "usually" where versions differ, and never include links, names or personal details. If I paste the taught = { ... } list from my UglyUI SavedVariables (my /uggo teach answers), turn those into entries too.]==] },
+    { "Build my own module", "A prompt to extend UglyUI with your own module, or make your own fork of it.",
+      [==[I play World of Warcraft with the UglyUI addon suite (a core UglyUI folder plus UglyUI_* module folders that load on demand). I want to [describe it: a new module, a change to how something works, my own fork]. Please help me build it the safe way: a new addon folder that does NOT start with UglyUI_ (so UglyUI updates never overwrite it), with ## Dependencies: UglyUI in its toc, using the UglyUI global for shared things like settings (UglyUI.GetDB()) and chat output (UglyUI.P). If a change can't be done from outside, show me exactly which UglyUI file and lines to edit, and remind me that updates will replace them. If I share it, it gets its own name and credits UglyUI. Read the files I paste before changing anything, keep it within Blizzard's addon rules (no gameplay automation), and give me install steps.]==] },
+}
+
+local UGGO_LINK_HELP = table.concat({
+    "|cff4fe8ffWHAT IT IS|r",
+    "Uggo works offline - WoW addons can't go on the internet. Uggo Link lets a companion addon you install yourself hand him messages from something outside WoW (your AI, a Discord bot, a chatroom, a home server) and queue your replies back. With no companion installed it does nothing and shows nothing.",
+    "|cff4fe8ffWHAT UGGO KNOWS|r",
+    Q("Built in") .. "A checked list of answers, plus answers he learned from real questions players asked him (they ship with UglyUI updates). Help > Uggo shows how many and where they came from.",
+    Q("UggoAI (optional)") .. "A separate addon with more answers. Install it next to UglyUI if you want a smarter Uggo; skip it and nothing changes. /uggoai shows its version.",
+    Q("What you teach him") .. "Your own answers always win. See TRAIN HIM below.",
+    Q("Your AI") .. "With a companion, questions he still can't answer go to your AI, and its replies show in /uggo link.",
+    "|cff4fe8ffTRAIN HIM|r",
+    Q("/uggo teach question = answer") .. "e.g. /uggo teach where is the mailbox = next to the inn. Saved on your PC in UglyUI's settings. |cffffd200/uggo taught|r lists them, |cffffd200/uggo forget|r <question or number> drops one.",
+    Q("Teach your AI too") .. "A companion with taught(question, answer) hears everything you teach Uggo, so your AI can learn it as well.",
+    Q("Share what you taught") .. "Turn your answers into a knowledge pack addon (button above) to keep across PCs or share with friends.",
+    "|cff4fe8ffCHATROOMS|r",
+    "A companion can list rooms and people in targets(): the Uggo Link window then gets a To: picker, and messages show who said them and whether it was a DM. Your sync can relay to a Discord channel, a group chat, or a room of several AIs, with Uggo as one of the members: questions he can't answer go to the room, and the answers come back to him. Use the Chatroom bridge prompt above.",
+    "|cff4fe8ffHOW MAIL MOVES|r",
+    "1. You type in the Uggo Link window (|cffffd200/uggo link|r). WoW saves it in your companion's SavedVariables on |cffffd200/reload|r or logout.\n2. A sync program on your PC (outside WoW) reads that file, talks to your AI, and writes the answers into the companion's Inbox.lua.\n3. Next /reload, Uggo says you've got mail. Questions Uggo can't answer get passed to your AI too, if your companion wants them.",
+    "|cff4fe8ffTHE THREE PIECES|r",
+    Q("Uggo Link") .. "Built into UglyUI_Uggo (UggoLink.lua): the window, the mail nudge and the hand-off of unanswered questions and taught answers.",
+    Q("Your companion addon") .. "Your own folder - NOT named UglyUI_..., so updates never touch it. It adds a provider to the global list UGGO_LINK_PROVIDERS: id, name, messages(), send(target, text), and optionally targets(), status(), missed(q), taught(q, a), unread(), seen(), sync().",
+    Q("Your sync") .. "Any language, any schedule (every 10 minutes works well). Reads WTF\\Account\\<ACCOUNT>\\SavedVariables\\<YourAddon>.lua, sends new lines, writes Inbox.lua (UTF-8 without BOM, escape \\ and \", double every |).",
+    "|cff4fe8ffMAKE YOUR OWN|r",
+    Q("Knowledge pack") .. "An addon that adds answers through UGGO_KB_PACKS - no sync needed. UggoAI is one.",
+    Q("Your own module or fork") .. "Build it in a folder that doesn't start with UglyUI_, with UglyUI as a dependency, so updates never overwrite your work. If you share it, give it its own name and credit UglyUI. The Build my own module prompt walks your AI through it.",
+    "|cff4fe8ffSTAY SAFE|r",
+    "Never put API keys or passwords in addon files or SavedVariables - keep them in the sync's own config. Your AI should only talk: nothing coming back through the inbox may run code or press buttons (gameplay automation breaks Blizzard's rules). Uggo's own answers stay offline and checked; treat AI answers as suggestions.",
+    "|cff4fe8ffFULL GUIDE|r",
+    "UGGO_LINK.md in Interface\\AddOns\\UglyUI_Uggo has the complete spec with a copy-ready companion addon and the knowledge pack format. The buttons above copy prompts to paste into your AI.",
+}, "\n\n")
+local copyBox
+local function ShowCopyBox(text)
+    if not copyBox then
+        local f = CreateFrame("Frame", "UglyUICopyBox", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        f:SetSize(520, 260); f:SetPoint("CENTER"); f:SetFrameStrata("FULLSCREEN_DIALOG"); f:EnableMouse(true)
+        if f.SetBackdrop then f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 }) f:SetBackdropColor(0, 0.03, 0.06, 0.97) f:SetBackdropBorderColor(0.3, 0.9, 1, 0.9) end
+        local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); t:SetPoint("TOPLEFT", 12, -10); t:SetText("Press Ctrl+C to copy, then paste it into your AI")
+        local close = CreateFrame("Button", nil, f, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", 2, 2)
+        local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate"); sf:SetPoint("TOPLEFT", 12, -32); sf:SetPoint("BOTTOMRIGHT", -32, 12)
+        local eb = CreateFrame("EditBox", nil, sf); eb:SetMultiLine(true); eb:SetAutoFocus(false); eb:SetFontObject(ChatFontNormal); eb:SetWidth(460)
+        eb:SetScript("OnEscapePressed", function() f:Hide() end)
+        eb:SetScript("OnKeyUp", function(self, key) if IsControlKeyDown() and key == "C" then f:Hide() if ns.P then ns.P("Copied.") end end end)
+        sf:SetScrollChild(eb); f.eb = eb; tinsert(UISpecialFrames, "UglyUICopyBox"); copyBox = f
+    end
+    copyBox.eb:SetText(text); copyBox:Show(); copyBox.eb:SetFocus(); copyBox.eb:HighlightText()
+end
+PAGES[#PAGES + 1] = { "Uggo Link", function(p)
+    Heading(p, L, -6, "Uggo Link - your AI, chatrooms and Uggo's knowledge")
+    for i, pr in ipairs(UGGO_LINK_PROMPTS) do   -- two rows of three; the last slot is the window button
+        local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
+        PushButton(p, L + col * 216, -28 - row * 26, 206, "Prompt: " .. pr[1], function() ShowCopyBox(pr[3]) end, pr[1], pr[2] .. " Copies it so you can paste it into your AI.")
+    end
+    PushButton(p, L + 2 * 216, -54, 206, "Open Uggo Link window", function() if ns.UggoLink then ns.UggoLink.Show() end end,
+        "Uggo Link", "Opens the Uggo Link window (/uggo link). Needs a companion addon.")
+    ScrollText(p, -88, UGGO_LINK_HELP)
+end }
 
 PAGES[#PAGES + 1] = { "Help / FAQ", function(p)
     Heading(p, L, -6, "Help & FAQ")
@@ -2480,9 +2705,9 @@ local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
-    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Fishing", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends" } },
-    { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice", "Games" } },
-    { name = "Help",           pages = { "Uggo", "Debug", "Help / FAQ", "About" } },
+    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Fishing", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Layer", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends", "Total Losers" } },
+    { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice", "Games", "Pets" } },
+    { name = "Help",           pages = { "Uggo", "Uggo Link", "Debug", "Help / FAQ", "About" } },
 }
 local PAGE_ORDER, PAGE_GROUP = {}, {}
 for gi, g in ipairs(PAGE_GROUPS) do
@@ -2493,7 +2718,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Fishing"] = "fish",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets",
 }
 do
     local rank = {}
@@ -2677,6 +2902,7 @@ local TAB_ICONS = {
     ["Standard Bars"] = "Interface\\Icons\\INV_Misc_Bag_08",
     ["Sidebars"]    = "Interface\\Icons\\INV_Misc_Book_11",
     ["Games"]       = "Interface\\Icons\\Spell_Fire_Volcano",
+    ["Pets"]        = "Interface\\Icons\\Ability_Hunter_BeastCall",
     ["Uggo"]        = "Interface\\Icons\\INV_Gizmo_02",
     ["Fishing"]     = "Interface\\Icons\\Trade_Fishing",
     ["Rotation"]    = "Interface\\Icons\\INV_Misc_Book_07",
@@ -2718,6 +2944,7 @@ local TAB_ICONS = {
     ["Buffs"]       = "Interface\\Icons\\Spell_Holy_WordFortitude",
     ["Chat Pane"]   = "Interface\\Icons\\INV_Letter_02",
     ["Friends"]     = "Interface\\Icons\\INV_Misc_GroupNeedMore",
+    ["Total Losers"] = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
     ["Debug"]       = "Interface\\Icons\\INV_Misc_Wrench_01",
     ["Talents"]     = "Interface\\Icons\\Ability_Marksmanship",
 }

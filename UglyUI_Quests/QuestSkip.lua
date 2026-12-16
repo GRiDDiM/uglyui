@@ -2,6 +2,7 @@
 -- Some quests aren't worth the walk. Mark them skipped and they drop out of your tracker, zone counts and the
 -- quest log's focus, and UglyUI won't auto-accept them again. The Skip list (bottom of your quests) shows what
 -- you've skipped plus quests that look worth skipping, and can abandon every skipped quest in one go.
+-- With quest chain data (QuestChains.lua), any quest that doesn't lead to a dungeon quest or attunement is suggested too.
 --
 -- "Looks worth skipping" is careful on purpose. Only:
 --   * gray quests (too low to give real XP), and
@@ -63,6 +64,10 @@ function ns.QuestSkipHint(q, p)
     local d = header and DungeonFor(header)
     if d and d[3] < p then return ("you've outgrown %s (%d-%d)"):format(d[1], d[2], d[3]) end
     if q.level and q.level > 0 and q.level < GrayLine(p) then return "gray - almost no XP at your level" end
+    -- doesn't lead to any dungeon quest or attunement (dungeon / group quests themselves are never called skippable)
+    if DB().skipChains and ns.QuestChain and q.tag ~= 81 and q.tag ~= 62 and not (q.zone and q.zone.isGroup) then
+        if ns.QuestChain(q.id, q.title) == "skippable" then return "doesn't lead to a dungeon or attunement" end
+    end
 end
 
 function ns.QuestSkipped(idOrTitle)
@@ -183,6 +188,18 @@ local function MakePanel()
     SP.text = SP:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     SP.text:SetPoint("TOPLEFT", 10, -26) SP.text:SetPoint("RIGHT", -10, 0)
     SP.text:SetJustifyH("LEFT")
+    SP.skipAll = CreateFrame("Button", nil, SP, "UIPanelButtonTemplate")
+    SP.skipAll:SetSize(120, 20)
+    SP.skipAll:SetPoint("BOTTOMRIGHT", -8, 8)
+    SP.skipAll:SetScript("OnClick", function()
+        local I = ns.QuestZoneInfo and ns.QuestZoneInfo() or {}
+        local S = DB().skip
+        local n = 0
+        for _, q in ipairs(I.hints or {}) do if q.id and not S[q.id] then S[q.id] = q.title or true n = n + 1 end end
+        ns.P(("skipped %d suggested quest%s. Unskip any of them here or from the quest's details."):format(n, n == 1 and "" or "s"))
+        if ns.QuestLogRefresh then ns.QuestLogRefresh() end
+        C_Timer.After(0.3, ns.QuestSkipRefresh)
+    end)
     SP.abandon = CreateFrame("Button", nil, SP, "UIPanelButtonTemplate")
     SP.abandon:SetSize(150, 20)
     SP.abandon:SetPoint("BOTTOMLEFT", 8, 8)
@@ -242,10 +259,21 @@ function ns.QuestSkipRefresh()
     if #hints > 0 then
         SP.text:SetText("|cffffd200Look worth skipping|r")
         y = y - 16
-        for i = 1, math.min(8, #hints) do Add(hints[i], hints[i].hint, "Skip", "|cffffffff") end
+        local show = math.min(12, #hints)
+        for i = 1, show do Add(hints[i], hints[i].hint, "Skip", "|cffffffff") end
+        if #hints > show then
+            n = n + 1
+            local more = Row(n)
+            more.q = nil
+            more:ClearAllPoints() more:SetPoint("TOPLEFT", 10, y)
+            more.text:SetText(("|cff999999+%d more - skip some and the rest move up|r"):format(#hints - show))
+            more.why:SetText("") more.btn:Hide() more:Show()
+            y = y - 20
+        end
     else
-        SP.text:SetText("Nothing in your log looks skippable. Gray quests and quests for dungeons you've outgrown show up here.")
-        y = y - 30
+        SP.text:SetText("Nothing in your log looks skippable. Gray quests, quests for dungeons you've outgrown and quests "
+            .. "that don't lead to a dungeon or attunement show up here.")
+        y = y - 44
     end
     local skipped = I.skipped or {}
     if #skipped > 0 then
@@ -261,6 +289,8 @@ function ns.QuestSkipRefresh()
     for i = n + 1, #SP.rows do SP.rows[i]:Hide() end
     SP.abandon:SetText(("Abandon skipped (%d)"):format(#skipped))
     SP.abandon:SetEnabled(#skipped > 0)
+    SP.skipAll:SetText(("Skip all (%d)"):format(#hints))
+    SP.skipAll:SetEnabled(#hints > 0)
     SP:SetHeight(-y + 36)
 end
 
@@ -295,12 +325,18 @@ local function Button()
         spBtn = CreateFrame("Button", "UglyUISkipListButton", host, "UIPanelButtonTemplate")
         spBtn:SetSize(92, 20)
         spBtn:SetText("Skip list")
-        if _G.UglyUIGroupQuestsButton then
+        local nav = host == _G.QuestMapFrame and _G.WorldMapFrame and WorldMapFrame.NavBar
+        if nav then
+            -- right end of the map's breadcrumb bar (Group quests sits just left of it)
+            spBtn:SetPoint("RIGHT", nav, "RIGHT", -4, 0)
+            spBtn:SetFrameLevel(nav:GetFrameLevel() + 10)
+        elseif _G.UglyUIGroupQuestsButton then
             spBtn:SetPoint("LEFT", UglyUIGroupQuestsButton, "RIGHT", 4, 0)
+            spBtn:SetFrameLevel(host:GetFrameLevel() + 30)
         else
             spBtn:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 4, 4)
+            spBtn:SetFrameLevel(host:GetFrameLevel() + 30)
         end
-        spBtn:SetFrameLevel(host:GetFrameLevel() + 30)
         spBtn:SetScript("OnClick", ns.QuestSkipPanelToggle)
         spBtn:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")

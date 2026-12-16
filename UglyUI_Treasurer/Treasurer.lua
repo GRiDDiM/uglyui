@@ -9,6 +9,7 @@
 --     materials with them.
 --   * At any vendor: gray junk is sold automatically.
 --   * Favor crates: the Waylaid Crate + bundle that costs the least gold per Merchant's Favor.
+--   * Outliers: items with plenty posted where one listing sits way under the rest - buy it, relist it.
 -- Works with both the old and the new auction house; it detects which one the game has.
 
 local ns = UglyUI
@@ -36,6 +37,7 @@ local M = {
         bad       = {},       -- [itemID] = { n = times posting it froze the AH }: never posted again
         flips     = {},       -- [itemID] = true: bargains you bought to sell to a vendor (sold with the gray junk)
         bargainMin = 50,      -- only show bargains worth at least this many copper each
+        bagTab    = "all",    -- which tab of your bag list is open (all, gear, cloth, leather...)
         minGain   = 5,        -- auction only if it beats the vendor by this % (after the 5% AH cut)
         tryEmpty  = true,     -- post items nobody's selling, above vendor price
         tryMult   = 3,        -- first try at this many times the vendor price (then 2x, 1.5x)
@@ -49,6 +51,10 @@ local M = {
         noMail    = {},       -- [itemID] = true: never mail it
         prices    = {},       -- [itemID] = { p = unit price, t = time seen }
         cratesAll = false,    -- Favor crates: also crates above your level
+        outlierPct    = 40,   -- Outliers: the cheap listing is at least this % under the usual price
+        outlierPosted = 4,    -- ...on items with at least this many up
+        outlierMin    = 5000, -- ...and flipping it makes at least this much (copper)
+        typical   = {},       -- [itemID] = { p = usual unit price (median of the listings), t = time seen }
     },
 }
 ns.RegisterModule(M)
@@ -224,6 +230,7 @@ local function Modern() return C_AuctionHouse and C_AuctionHouse.SendSearchQuery
 local scan = { queue = {}, i = 0, running = false, waiting = nil, started = 0, found = 0 }
 local Status, RefreshPanel   -- below
 local barg, StartBargains, ShowBargain   -- bargain finder, further down
+local outl, StartOutliers, OutlierResults, PauseOutliers, OutlierRows   -- outlier finder, further down
 
 local function ScanNext()
     if not scan.running then return end
@@ -644,7 +651,7 @@ local function SmallBtn(parent, w, h, text, onClick, tip)
 end
 
 local scanBtn = SmallBtn(P, 100, 24, "Scan my bags", function()
-    if P.mode == "bargains" or P.mode == "crates" then P.mode = "bags" RefreshPanel() return end   -- first click: back to your bag list
+    if P.mode == "bargains" or P.mode == "crates" or P.mode == "outliers" then P.mode = "bags" RefreshPanel() return end   -- first click: back to your bag list
     StartScan() RefreshPanel()
 end,
     "Looks up prices for what's in your bags that hasn't been priced in the last 6 hours (Shift-click: everything). "
@@ -656,6 +663,11 @@ local durBtn = SmallBtn(P, 44, 24, "24h", function()
     if P.mode == "crates" then
         db.treasurer.cratesAll = not db.treasurer.cratesAll
         if crate and crate.done and db.treasurer.cratesAll then ns.P("crates of every level: Shift-click Favor crates to price their bundles too.") end
+    elseif P.mode == "outliers" then
+        local steps, cur, idx = P.OutlierSteps, db.treasurer.outlierMin or 5000, 1
+        for i, v in ipairs(steps) do if v == cur then idx = i end end
+        local dir = IsShiftKeyDown() and -1 or 1
+        db.treasurer.outlierMin = steps[(idx - 1 + dir) % #steps + 1]
     elseif P.mode == "bargains" then
         local cur, idx = db.treasurer.bargainMin or 50, 1
         for i, v in ipairs(BARGAIN_STEPS) do if v == cur then idx = i end end
@@ -671,6 +683,9 @@ durBtn:SetScript("OnEnter", function(self)
     if P.mode == "crates" then
         GameTooltip:AddLine("Which crates", 1, 0.82, 0)
         GameTooltip:AddLine("Mine = only crates you can open at your level. All = every level (e.g. to stock up before you level).", 1, 1, 1, true)
+    elseif P.mode == "outliers" then
+        GameTooltip:AddLine("Smallest flip profit to show", 1, 0.82, 0)
+        GameTooltip:AddLine("Only outliers that make at least this much if you buy them and relist. Click: higher (10s, 50s, 1g, 5g, 20g). Shift-click: lower.", 1, 1, 1, true)
     elseif P.mode == "bargains" then
         GameTooltip:AddLine("Smallest profit to show", 1, 0.82, 0)
         GameTooltip:AddLine("Only bargains that make at least this much per item. Click: higher (5c, 25c, 50c, 1s, 5s). Shift-click: lower.", 1, 1, 1, true)
@@ -750,7 +765,7 @@ local function Row(i)
     if r then return r end
     r = CreateFrame("Button", nil, P)
     r:SetHeight(20)
-    r:SetPoint("TOPLEFT", 10, -78 - (i - 1) * 21)
+    r:SetPoint("TOPLEFT", 10, (P.rowTop or -78) - (i - 1) * 21)
     r:SetPoint("RIGHT", -10, 0)
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(18, 18)
@@ -772,6 +787,7 @@ local function Row(i)
     hl:SetColorTexture(1, 1, 1, 0.08)
     r:SetScript("OnEnter", function(self)
         if self.crate and P.CrateTip then P.CrateTip(self, self.crate) return end
+        if self.outlier and P.OutlierTip then P.OutlierTip(self, self.outlier) return end
         local b = self.bargain
         if b then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -819,6 +835,7 @@ local function Row(i)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r:SetScript("OnClick", function(self)
         if self.crate and P.CrateClick then P.CrateClick(self.crate, IsShiftKeyDown()) return end
+        if self.outlier and P.OutlierClick then P.OutlierClick(self.outlier) return end
         if self.bargain then ShowBargain(self.bargain) return end
         local e = self.e
         if e and IsShiftKeyDown() and e.call == "buggy" then
@@ -988,6 +1005,7 @@ function StartBargains()
     if barg.running then barg.running = false Status("Stopped - click Resume to pick up where you left off.") RefreshPanel() return end
     if scan.running then ns.P("finish the bag scan first.") return end
     if crate.running then ns.P("stop the Favor crate search first.") return end
+    if outl.running then ns.P("stop the outlier search first.") return end
     if PostWait() > 0 then ns.P("the auction house needs a moment - try again when the countdown ends.") return end
     P.mode = "bargains"
     local fresh = IsShiftKeyDown() or barg.done or not barg.wave
@@ -1430,6 +1448,7 @@ StartCrates = function()
     if crate.running then crate.running = false Status("Stopped.") RefreshPanel() return end
     if scan.running then ns.P("finish the bag scan first.") return end
     if barg.running then ns.P("stop the vendor trash bargain search first.") return end
+    if outl.running then ns.P("stop the outlier search first.") return end
     P.mode = "crates"
     crate.running, crate.paused, crate.done, crate.recheck, crate.retried = true, false, false, nil, nil
     crate.ids, crate.list, crate.loading, crate.mats, crate.deep, crate.pages = {}, {}, {}, {}, {}, 1
@@ -1508,7 +1527,7 @@ CrateRows = function()
     for i = 1, MAX_ROWS do
         local r = list[i]
         local row = Row(i)
-        row.e, row.bargain, row.crate = nil, nil, r
+        row.e, row.bargain, row.crate, row.outlier = nil, nil, r, nil
         if r then
             row.icon:SetTexture(r.c.icon)
             row.name:SetText(r.c.name:gsub(CRATE_PREFIX .. "%s*", "") .. (r.c.owned and " |cff66ccff(have)|r" or ""))
@@ -1528,7 +1547,7 @@ CrateRows = function()
     postBtn:Disable() postBtn:SetAlpha(0.5)
 end
 
-P.crateBtn = SmallBtn(P, 120, 20, "Favor crates", function()
+P.crateBtn = SmallBtn(P, 120, 24, "Favor crates", function()
     if not crate.running and crate.done and not IsShiftKeyDown() then   -- already priced: just switch views
         P.mode = P.mode == "crates" and "bags" or "crates"
         RefreshPanel()
@@ -1543,26 +1562,471 @@ P.crateBtn:SetPoint("TOPRIGHT", -10, -8)
 P.CrateTip, P.CrateClick = CrateTooltip, ShowCrate
 end
 
+---------------------------------------------------------------------------
+-- Outliers: one listing priced way under everyone else's (new AH only).
+--   1. the browse search (same waves as the bargains) gives every item's cheapest price and how many are up
+--   2. items with plenty posted get a real look at their listings, cheapest first: one or two cheap ones
+--      with the rest sitting much higher = an outlier. Buy it, relist it near the others.
+-- What a normal price looks like is remembered per item (db.treasurer.typical), so later runs check the
+-- suspicious ones first: a cheapest price far under the usual one.
+---------------------------------------------------------------------------
+do
+outl = { running = false, done = false, list = {}, seen = {}, cands = {}, queue = {}, qi = 0, checked = 0 }
+local OUTLIER_STEPS = { 1000, 5000, 10000, 50000, 200000 }   -- copper: smallest flip profit to show (10s ... 20g)
+local DEEP_MAX = 80          -- listing checks per run (2.5 s each); click again to keep going
+local TYPICAL_FRESH = 3 * 24 * 3600
+
+local function T() return db.treasurer end
+
+-- browse result -> candidate
+local function Candidate(r)
+    local key = r and r.itemKey
+    local id = key and key.itemID
+    if not id or (r.totalQuantity or 0) < (T().outlierPosted or 4) then return end
+    local sk = id .. ":" .. (key.itemSuffix or 0) .. ":" .. (key.itemLevel or 0)
+    if outl.seen[sk] then return end
+    outl.seen[sk] = true
+    local price = r.minPrice or 0
+    if price <= 0 then return end
+    local ty = T().typical[id]
+    local fresh = ty and (Now() - (ty.t or 0)) < TYPICAL_FRESH
+    if fresh and price >= ty.p * (1 - (T().outlierPct or 40) / 100) then return end   -- cheapest looks normal: skip
+    -- suspects (cheapest far under the usual price) first, then unknown items, priciest first
+    local score = fresh and (1e12 + (ty.p - price)) or price
+    outl.cands[#outl.cands + 1] = { id = id, key = key, min = price, qty = r.totalQuantity, score = score }
+end
+
+-- unit price ladder { {unit, qty, mine}, ... } -> outlier entry or nil
+local function OJudge(id, ladder)
+    table.sort(ladder, function(a, b) return a[1] < b[1] end)
+    local others = {}
+    for _, l in ipairs(ladder) do if not l[3] then others[#others + 1] = l end end
+    if #others < 4 then return end
+    local cheap = others[1][1]
+    -- the cheap cluster: listings within 10% of the cheapest
+    local nCheap, qCheap, qAll = 0, 0, 0
+    for _, l in ipairs(others) do
+        qAll = qAll + l[2]
+        if l[1] <= cheap * 1.1 then nCheap, qCheap = nCheap + 1, qCheap + l[2] end
+    end
+    if nCheap > 2 or qCheap > math.max(5, qAll * 0.25) then return end   -- lots of them that cheap: that's the price
+    if #others - nCheap < 3 then return end
+    -- typical price: quantity-weighted median of everything above the cheap cluster
+    local rest, half, run, typical = {}, 0, 0, nil
+    for i = nCheap + 1, #others do rest[#rest + 1] = others[i] half = half + others[i][2] end
+    half = half / 2
+    for _, l in ipairs(rest) do run = run + l[2] if run >= half then typical = l[1] break end end
+    if not typical then return end
+    T().typical[id] = { p = math.floor(typical), t = Now() }
+    if cheap > typical * (1 - (T().outlierPct or 40) / 100) then return end
+    local nextUp = rest[1][1]
+    local profit = math.floor((nextUp - 1) * AH_CUT - cheap)   -- buy it, relist it just under the next one up
+    return { cheap = cheap, typical = typical, nextUp = nextUp, nCheap = nCheap, qCheap = qCheap, profit = profit,
+             pct = math.floor((1 - cheap / typical) * 100 + 0.5), listings = #others }
+end
+
+local function Shown()
+    local out, min = {}, T().outlierMin or 5000
+    for _, o in ipairs(outl.list) do if o.profit * o.qCheap >= min then out[#out + 1] = o end end
+    return out
+end
+
+local function Progress()
+    if not outl.running then return end
+    if outl.phase == "browse" then
+        local w = WAVES[outl.wave]
+        Status(("Outliers - looking over %s: page %d (wave %d of %d), %d items with %d+ posted"):format(w and w[1] or "?",
+            outl.pages or 1, outl.wave, #WAVES, #outl.cands, T().outlierPosted or 4))
+    else
+        Status(("Outliers - checking listings %d of %d: %d found so far"):format(outl.qi, #outl.queue, #Shown()))
+    end
+end
+
+local Step   -- below
+
+local function Done(why)
+    outl.running, outl.sent = false, nil
+    local left = #outl.queue - outl.qi
+    outl.done = outl.phase == "deep" and left <= 0
+    table.sort(outl.list, function(a, b) return a.profit * a.qCheap > b.profit * b.qCheap end)
+    Status(why or (left > 0 and ("Checked %d items - %d more to go: click Outliers to keep going."):format(outl.checked, left)
+        or ("Done: checked %d items' listings, %d outlier%s."):format(outl.checked, #outl.list, #outl.list == 1 and "" or "s")))
+    RefreshPanel()
+end
+
+local function Send(fn, ...)
+    outl.sent = GetTime()
+    local ok, err = pcall(fn, ...)
+    if not ok then ns.LogError("Treasurer", "outliers: " .. tostring(err)) end
+end
+
+local function Sorts()
+    local so = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price) or 0
+    return { { sortOrder = so, reverseSort = false } }
+end
+
+local function SendWave()
+    local w = WAVES[outl.wave]
+    outl.pages, outl.more = 1, false
+    Progress()
+    Send(C_AuctionHouse.SendBrowseQuery, { searchString = "", sorts = Sorts(), filters = {}, itemClassFilters = { { classID = w[2] } } })
+end
+
+local function StartDeep()
+    table.sort(outl.cands, function(a, b) return a.score > b.score end)
+    outl.queue, outl.qi, outl.phase = outl.cands, 0, "deep"
+    Step()
+end
+
+Step = function()
+    if not outl.running then return end
+    if outl.phase == "browse" then
+        local full = C_AuctionHouse.HasFullBrowseResults and C_AuctionHouse.HasFullBrowseResults()
+        if full or (outl.pages or 1) >= MAX_PAGES then
+            outl.wave = outl.wave + 1
+            if outl.wave > #WAVES then C_Timer.After(STEP, function() if outl.running then StartDeep() end end) return end
+            C_Timer.After(STEP, function() if outl.running then SendWave() end end)
+        else
+            C_Timer.After(STEP, function()
+                if not outl.running then return end
+                outl.pages, outl.more = (outl.pages or 1) + 1, true
+                Progress()
+                Send(C_AuctionHouse.RequestMoreBrowseResults)
+            end)
+        end
+        return
+    end
+    -- deep: one item's listings at a time
+    if outl.qi - (outl.runStart or 0) >= DEEP_MAX then Done() return end
+    outl.qi = outl.qi + 1
+    local c = outl.queue[outl.qi]
+    if not c then Done() return end
+    outl.cur = c
+    Progress()
+    RefreshPanel()
+    Send(C_AuctionHouse.SendSearchQuery, c.key, Sorts(), true)
+end
+
+local function Ladder(event, c)
+    local ladder = {}
+    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+        local n = C_AuctionHouse.GetNumCommoditySearchResults(c.id) or 0
+        for i = 1, math.min(n, 60) do
+            local r = C_AuctionHouse.GetCommoditySearchResultInfo(c.id, i)
+            if r and r.unitPrice and r.unitPrice > 0 then
+                local mine = (r.numOwnerItems or 0) > 0
+                ladder[#ladder + 1] = { r.unitPrice, math.max(1, (r.quantity or 1) - (r.numOwnerItems or 0)), mine and r.numOwnerItems >= (r.quantity or 1) }
+            end
+        end
+    else
+        local n = C_AuctionHouse.GetNumItemSearchResults(c.key) or 0
+        for i = 1, math.min(n, 100) do
+            local r = C_AuctionHouse.GetItemSearchResultInfo(c.key, i)
+            if r and r.buyoutAmount and r.buyoutAmount > 0 then
+                local qty = math.max(1, r.quantity or 1)
+                ladder[#ladder + 1] = { r.buyoutAmount / qty, qty, r.containsOwnerItem or r.containsAccountItem }
+            end
+        end
+    end
+    return ladder
+end
+
+OutlierResults = function(event, arg)
+    if not outl.running or outl.paused then return end
+    if outl.phase == "browse" and (event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED") then
+        outl.sent = nil
+        local results = arg
+        if event ~= "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" or type(results) ~= "table" then
+            local ok, all = pcall(C_AuctionHouse.GetBrowseResults)
+            results = ok and all or {}
+        end
+        for _, r in ipairs(results) do Candidate(r) end
+        Progress()
+        Step()
+    elseif outl.phase == "deep" and (event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED") then
+        local c = outl.cur
+        if not c then return end
+        if event == "COMMODITY_SEARCH_RESULTS_UPDATED" and arg ~= c.id then return end
+        if event == "ITEM_SEARCH_RESULTS_UPDATED" and type(arg) == "table" and arg.itemID and arg.itemID ~= c.id then return end
+        outl.sent, outl.cur = nil, nil
+        outl.checked = outl.checked + 1
+        local o = OJudge(c.id, Ladder(event, c))
+        if o then
+            local name, link, _, _, _, _, _, _, _, icon = GII(c.id)
+            o.id, o.name, o.link, o.icon, o.posted = c.id, name or ("item " .. c.id), link, icon, c.qty
+            outl.list[#outl.list + 1] = o
+            table.sort(outl.list, function(a, b) return a.profit * a.qCheap > b.profit * b.qCheap end)
+        end
+        C_Timer.After(STEP, function() if outl.running then Step() end end)
+    end
+end
+
+PauseOutliers = function(seconds, why)
+    if not outl.running or outl.paused then return end
+    outl.paused, outl.sent = true, nil
+    Status(("The auction house asked to slow down (%s) - continuing in %ds."):format(why, seconds))
+    C_Timer.After(seconds, function()
+        outl.paused = false
+        if not outl.running then return end
+        if outl.phase == "browse" then
+            if outl.more then Send(C_AuctionHouse.RequestMoreBrowseResults) else SendWave() end
+        else
+            outl.qi = outl.qi - 1 Step()
+        end
+    end)
+end
+
+local watch = CreateFrame("Frame")
+watch:SetScript("OnUpdate", function()
+    if outl.running and outl.sent and not outl.paused and GetTime() - outl.sent > 12 then
+        if outl.phase == "deep" then outl.sent, outl.cur = nil, nil Step()   -- no answer: skip that one
+        else PauseOutliers(60, "no answer") end
+    end
+end)
+
+StartOutliers = function()
+    if not (C_AuctionHouse and C_AuctionHouse.SendBrowseQuery) then ns.P("the outlier finder needs the newer auction house.") return end
+    if outl.running then Done("Stopped - click Outliers to pick up where you left off.") return end
+    if scan.running then ns.P("finish the bag scan first.") return end
+    if barg.running then ns.P("stop the vendor trash bargain search first.") return end
+    if crate.running then ns.P("stop the Favor crate search first.") return end
+    if PostWait() > 0 then ns.P("the auction house needs a moment - try again when the countdown ends.") return end
+    P.mode = "outliers"
+    local fresh = IsShiftKeyDown() or outl.done or not outl.phase
+    if fresh then
+        outl.list, outl.seen, outl.cands, outl.queue, outl.qi, outl.checked = {}, {}, {}, {}, 0, 0
+        outl.phase, outl.wave, outl.done = "browse", 1, false
+    end
+    outl.running, outl.paused, outl.runStart = true, false, outl.qi
+    if outl.phase == "browse" then SendWave() else Step() end
+    RefreshPanel()
+end
+
+local function OutlierTip(row, o)
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    if o.link then pcall(GameTooltip.SetHyperlink, GameTooltip, o.link) else GameTooltip:AddLine(o.name) end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine(o.nCheap == 1 and "The cheap one" or ("The cheap ones (" .. o.nCheap .. ")"),
+        Money(o.cheap) .. " each" .. (o.qCheap > 1 and (" x" .. o.qCheap) or ""), 0.2, 1, 0.2, 0.2, 1, 0.2)
+    GameTooltip:AddDoubleLine("Next one up", Money(o.nextUp) .. " each", 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Usual price", Money(o.typical) .. " each", 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Under the usual price by", o.pct .. "%", 1, 0.82, 0, 1, 0.82, 0)
+    GameTooltip:AddDoubleLine("Flip profit", Money(o.profit * o.qCheap) .. (o.qCheap > 1 and (" (" .. Money(o.profit) .. " each)") or ""),
+        0.2, 1, 0.2, 0.2, 1, 0.2)
+    GameTooltip:AddLine(("Buy it and relist it just under the next one up (after the 5%% cut). %d listings looked at."):format(o.listings),
+        0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Prices move - check the Buy tab before you buy. Click to open it there.", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+end
+
+local function OutlierClick(o)
+    if ns.TreasurerTabHide then ns.TreasurerTabHide() end
+    local f = AuctionHouseFrame
+    local bar = f and f.SearchBar
+    if bar and bar.SetSearchText and bar.StartSearch then
+        if f.SetDisplayMode and AuctionHouseFrameDisplayMode then pcall(f.SetDisplayMode, f, AuctionHouseFrameDisplayMode.Buy) end
+        pcall(bar.SetSearchText, bar, o.name)
+        pcall(bar.StartSearch, bar)
+    end
+    ns.P(("%s: buy the one%s at %s, relist under %s."):format(o.link or o.name, o.qCheap > 1 and "s" or "", Money(o.cheap), Money(o.nextUp)))
+end
+
+OutlierRows = function()
+    local shown = Shown()
+    MAX_ROWS = MaxRows()
+    for i = MAX_ROWS + 1, #rows do rows[i]:Hide() end
+    local total = 0
+    for _, o in ipairs(shown) do total = total + o.profit * o.qCheap end
+    for i = 1, MAX_ROWS do
+        local o = shown[i]
+        local row = Row(i)
+        row.e, row.bargain, row.crate, row.outlier = nil, nil, nil, o
+        if o then
+            row.icon:SetTexture(o.icon)
+            row.name:SetText(o.name .. (" |cff888888(%d up)|r"):format(o.posted or 0))
+            row.val:SetText(Money(o.cheap) .. " |cff888888vs|r " .. Money(o.typical))
+            row.call:SetText(("|cffff8c33-%d%%|r |cff33ff33+%s|r"):format(o.pct, Money(o.profit * o.qCheap)))
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    local hidden = #outl.list - #shown
+    P.total:SetText(#shown > 0 and ("%d outlier%s - about |cff33ff33%s|r if you flip them all%s"):format(#shown, #shown == 1 and "" or "s",
+            Money(total), hidden > 0 and ("  |cff888888(%d under %s hidden)|r"):format(hidden, Money(T().outlierMin or 5000)) or "")
+        or (outl.running and "" or (#outl.list > 0 and ("No outliers worth %s+ - Shift-click the %s button to lower it."):format(
+            Money(T().outlierMin or 5000), Money(T().outlierMin or 5000)) or "No outliers found yet.")))
+    postBtn.t:SetText(outl.running and "Working... (click Outliers to stop)" or "Click an outlier to find it in the Buy tab")
+    postBtn:SetScript("OnClick", nil)
+    postBtn:Disable() postBtn:SetAlpha(0.5)
+end
+
+P.outlBtn = SmallBtn(P, 80, 24, "Outliers", function()
+    if not outl.running and P.mode ~= "outliers" and (outl.done or #outl.list > 0) and not IsShiftKeyDown() then
+        P.mode = "outliers" RefreshPanel() return      -- results from before: just show them
+    end
+    if not outl.running and P.mode == "outliers" and outl.done and not IsShiftKeyDown() then P.mode = "bags" RefreshPanel() return end
+    StartOutliers()
+end, "Outliers: items with plenty posted where one or two listings sit way under all the others. Buy the cheap one, "
+    .. "relist it near the rest. Goes over the whole auction house, then looks at the listings of the likely ones "
+    .. "(" .. DEEP_MAX .. " per click, slowly so you don't get locked out). Click to stop or keep going; Shift-click: start over.")
+-- all the scanners on one row: Scan my bags, [setting], Vendor trash bargains, Outliers, Favor crates
+P.outlBtn:SetPoint("LEFT", bargBtn, "RIGHT", 6, 0)
+P.crateBtn:ClearAllPoints()
+P.crateBtn:SetPoint("LEFT", P.outlBtn, "RIGHT", 6, 0)
+P.OutlierTip, P.OutlierClick, P.OutlierSteps = OutlierTip, OutlierClick, OUTLIER_STEPS
+end
+
+local Tabs = {}   -- bag list tabs (below)
+do
+---------------------------------------------------------------------------
+-- Bag list tabs: Gear (BoE), Cloth, Leather, Ore & Bars... so a long list is easy to go through
+---------------------------------------------------------------------------
+local BAG_TABS = {
+    { "all", "All" }, { "gear", "Gear (BoE)" }, { "cloth", "Cloth" }, { "leather", "Leather" }, { "metal", "Ore & Bars" },
+    { "herbs", "Herbs" }, { "cooking", "Cooking" }, { "elemental", "Elemental" }, { "enchant", "Enchanting" },
+    { "parts", "Engineering" }, { "recipes", "Recipes" }, { "consum", "Consumables" }, { "other", "Other" },
+}
+-- Trade Goods subclasses (when the game fills them in; classic items are often just "Trade Goods")
+local TRADE_SUB = { [1] = "parts", [2] = "parts", [3] = "parts", [5] = "cloth", [6] = "leather", [7] = "metal",
+                    [8] = "cooking", [9] = "herbs", [10] = "elemental", [12] = "enchant" }
+local HERBS = {}
+for _, n in ipairs({ "Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Stranglekelp", "Bruiseweed",
+    "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker", "Wintersbite",
+    "Firebloom", "Purple Lotus", "Arthas' Tears", "Sungrass", "Blindweed", "Ghost Mushroom", "Gromsblood", "Golden Sansam",
+    "Dreamfoil", "Mountain Silversage", "Plaguebloom", "Icecap", "Black Lotus", "Swiftthistle", "Wildvine" }) do HERBS[n] = true end
+
+-- by name, for trade goods the game doesn't sort into a subclass
+local function ByName(n)
+    if HERBS[n] then return "herbs" end
+    if n:find("Cloth") or n:find("Silk") or n:find("Wool") or n:find("Linen") or n:find("Mageweave") or n:find("Runecloth")
+        or n:find("Felcloth") then return "cloth" end
+    if n:find("Leather") or n:find("Hide") or n:find(" Scale") or n:find("Scales") then return "leather" end
+    if n:find(" Ore$") or n:find(" Bar$") or n:find("Stone$") or n:find("Rough") or n:find("Coarse") or n:find("Heavy Stone")
+        or n:find("Solid Stone") or n:find("Dense Stone") then return "metal" end
+    if n:find("^Essence of") or n:find("^Elemental") or n:find("^Heart of") or n:find("^Breath of") or n:find("^Globe of")
+        or n:find("^Core of") or n:find("Living Essence") or n:find("^Fiery Core") or n:find("Lava Core") then return "elemental" end
+    if n:find("Dust$") or n:find("Magic Essence") or n:find("Astral Essence") or n:find("Mystic Essence") or n:find("Nether Essence")
+        or n:find("Eternal Essence") or n:find("Shard$") then return "enchant" end
+    if n:find("Meat") or n:find("Flesh") or n:find("Egg") or n:find("Wing") or n:find("Haunch") or n:find("Steak")
+        or n:find("Chunk of") or n:find("Rib") or n:find("Claw") or n:find("Fillet") or n:find("Snapper") or n:find("Mackerel") then return "cooking" end
+end
+
+local function BagCat(e)
+    if e.cat then return e.cat end
+    local cls, sub
+    local info = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if info then local _, _, _, _, _, c, s = info(e.id) cls, sub = c, s end
+    if not cls then local _, _, _, _, _, _, _, _, _, _, _, c, s = GII(e.id) cls, sub = c, s end
+    local c
+    if cls == 2 or cls == 4 then c = "gear"
+    elseif cls == 7 or cls == 5 then c = TRADE_SUB[sub or 0] or ByName(e.name or "") or "other"
+    elseif cls == 9 then c = "recipes"
+    elseif cls == 0 then c = "consum"
+    else c = ByName(e.name or "") or "other" end
+    e.cat = c
+    return c
+end
+
+P.tabs = {}
+local function TabBtn(i)
+    local b = P.tabs[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, P)
+    b:SetHeight(18)
+    b.bg = b:CreateTexture(nil, "BACKGROUND") b.bg:SetAllPoints()
+    b.line = b:CreateTexture(nil, "ARTWORK") b.line:SetPoint("BOTTOMLEFT") b.line:SetPoint("BOTTOMRIGHT") b.line:SetHeight(2)
+    b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") b.t:SetPoint("CENTER")
+    local hl = b:CreateTexture(nil, "HIGHLIGHT") hl:SetAllPoints() hl:SetColorTexture(1, 1, 1, 0.12)
+    b:SetScript("OnClick", function(self) db.treasurer.bagTab = self.key RefreshPanel() end)
+    P.tabs[i] = b
+    return b
+end
+
+local function HideTabs() for _, b in ipairs(P.tabs) do b:Hide() end end
+
+-- rows start under the tabs (or right under the status line when there are none)
+local function PlaceRows(top)
+    for i, row in ipairs(rows) do
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 10, top - (i - 1) * 21)
+        row:SetPoint("RIGHT", -10, 0)
+    end
+    P.rowTop = top
+end
+
+-- lays the tabs out for this list; returns the filtered list and how much room the tabs took
+local function BagTabs(list)
+    local counts = { all = #list }
+    for _, e in ipairs(list) do local c = BagCat(e) counts[c] = (counts[c] or 0) + 1 end
+    local sel = db.treasurer.bagTab or "all"
+    if not counts[sel] or counts[sel] == 0 then sel = "all" end
+    local r, g, bl = ns.BorderRGB()
+    local x, y, n, maxW = 10, -78, 0, (P:GetWidth() or 330) - 10
+    for _, t in ipairs(BAG_TABS) do
+        local k = t[1]
+        if (counts[k] or 0) > 0 and not (k == "all" and #list == 0) then
+            n = n + 1
+            local b = TabBtn(n)
+            b.key = k
+            b.t:SetText(("%s |cffaaaaaa%d|r"):format(t[2], counts[k]))
+            local w = b.t:GetStringWidth() + 14
+            b:SetWidth(w)
+            if x + w > maxW and x > 10 then x, y = 10, y - 21 end
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", x, y)
+            x = x + w + 4
+            local on = k == sel
+            b.bg:SetColorTexture(r * (on and 0.45 or 0.18), g * (on and 0.45 or 0.18), bl * (on and 0.45 or 0.18), 1)
+            b.line:SetColorTexture(r, g, bl, on and 1 or 0)
+            b.t:SetTextColor(on and 1 or 0.8, on and 1 or 0.8, on and 1 or 0.8)
+            b:Show()
+        end
+    end
+    for i = n + 1, #P.tabs do P.tabs[i]:Hide() end
+    if n <= 1 then HideTabs() return list, 0, sel end   -- just "All": no tabs needed
+    local out = {}
+    for _, e in ipairs(list) do if sel == "all" or e.cat == sel then out[#out + 1] = e end end
+    return out, (-78 - y) + 22, sel
+end
+Tabs.Hide, Tabs.Place, Tabs.Build = HideTabs, PlaceRows, BagTabs
+end
+
 RefreshPanel = function()
     if not (db and P:IsShown()) then return end
     local r, g, b = ns.BorderRGB()
     P.edge:SetColorTexture(r, g, b, 0.95)
-    for _, btn in ipairs({ scanBtn, durBtn, postBtn, bargBtn, P.crateBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
-    P.crateBtn.t:SetText(crate.running and "Stop" or (P.mode == "crates" and "Back to my bags" or (crate.done and "Favor crates (done)" or "Favor crates")))
-    scanBtn.t:SetText(scan.running and "Stop scan" or "Scan my bags")
+    for _, btn in ipairs({ scanBtn, durBtn, postBtn, bargBtn, P.crateBtn, P.outlBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+    -- one row of buttons: full labels when docked in the AH window, short ones in the narrower side panel
+    local wide = (P:GetWidth() or 0) >= 600
+    local function Lbl(long, short) return wide and long or short end
+    P.outlBtn.t:SetText(outl.running and "Stop" or (P.mode == "outliers" and (outl.done and Lbl("Back to my bags", "Back") or "Keep going") or "Outliers"))
+    P.crateBtn.t:SetText(crate.running and "Stop" or (P.mode == "crates" and Lbl("Back to my bags", "Back")
+        or (crate.done and Lbl("Favor crates (done)", "Crates") or Lbl("Favor crates", "Crates"))))
+    scanBtn.t:SetText(scan.running and "Stop scan" or Lbl("Scan my bags", "Scan bags"))
     if P.mode == "crates" then
-        durBtn:SetWidth(70)
+        durBtn:SetWidth(Lbl(70, 62))
         durBtn.t:SetText(db.treasurer.cratesAll and "All levels" or "My level")
+    elseif P.mode == "outliers" then
+        durBtn:SetWidth(Lbl(70, 62))
+        durBtn.t:SetText("+" .. Money(db.treasurer.outlierMin or 5000) .. "+")
     elseif P.mode == "bargains" then
-        durBtn:SetWidth(70)
+        durBtn:SetWidth(Lbl(70, 62))
         durBtn.t:SetText("+" .. Money(db.treasurer.bargainMin or 50) .. "+")
     else
         durBtn:SetWidth(44)
         durBtn.t:SetText(DUR[db.treasurer.duration or 2])
     end
-    bargBtn.t:SetText(barg.running and "Stop" or (P.mode == "bargains" and (barg.done and "Back to my bags" or "Resume") or "Vendor trash bargains"))
+    bargBtn.t:SetText(barg.running and "Stop" or (P.mode == "bargains" and (barg.done and Lbl("Back to my bags", "Back") or "Resume")
+        or Lbl("Vendor trash bargains", "Vendor trash")))
+    scanBtn:SetWidth(Lbl(100, 72))
+    bargBtn:SetWidth(Lbl(154, 82))
+    P.outlBtn:SetWidth(Lbl(100, 72))
+    P.crateBtn:SetWidth(Lbl(130, 62))
 
+    if P.mode ~= "bags" and P.mode ~= nil then Tabs.Hide() Tabs.Place(-78) end
     if P.mode == "crates" then CrateRows() return end
+    if P.mode == "outliers" then OutlierRows() return end
     if P.mode == "bargains" then
         local total = 0
         local shown = Shown()
@@ -1571,7 +2035,7 @@ RefreshPanel = function()
         for i = 1, MAX_ROWS do
             local b = shown[i]
             local row = Row(i)
-            row.e, row.crate = nil, nil
+            row.e, row.crate, row.outlier = nil, nil, nil
             row.bargain = b
             if b then
                 row.icon:SetTexture(b.icon)
@@ -1596,11 +2060,16 @@ RefreshPanel = function()
         return
     end
     MAX_ROWS = MaxRows()
-    for i = 1, #rows do local row = rows[i] row.bargain, row.crate = nil, nil if i > MAX_ROWS then row:Hide() end end
+    for i = 1, #rows do local row = rows[i] row.bargain, row.crate, row.outlier = nil, nil, nil if i > MAX_ROWS then row:Hide() end end
     local nameW = math.max(120, (P:GetWidth() or 330) - 250)
     for i = 1, MAX_ROWS do Row(i).name:SetWidth(nameW) end
 
-    local list = SellableItems()
+    local list, tabRoom = Tabs.Build(SellableItems())
+    Tabs.Place(-78 - tabRoom)
+    if tabRoom > 0 then
+        MAX_ROWS = math.max(4, MAX_ROWS - math.ceil(tabRoom / 21))
+        for i = MAX_ROWS + 1, #rows do rows[i]:Hide() end
+    end
     local ahSum, trySum, venSum, nxt = 0, 0, 0, nil
     local function better(a, b)   -- real listings first, then tries; more money first
         if (a.call == "auction") ~= (b.call == "auction") then return a.call == "auction" end
@@ -1825,7 +2294,7 @@ local function PlacePanel()
         P:SetFrameLevel(f:GetFrameLevel() + 300)
     else
         P:SetPoint("TOPLEFT", f, "TOPRIGHT", 6, 0)
-        P:SetSize(330, 420)
+        P:SetSize(400, 420)   -- wide enough for the scanner buttons on one row
     end
 end
 
@@ -2593,15 +3062,18 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         scan.running, scan.waiting = false, nil
         crate.running = false
+        outl.running, outl.sent, outl.cur = false, nil, nil
         P:Hide()
     elseif event == "AUCTION_ITEM_LIST_UPDATE" then
         if scan.running and not Modern() then ns.Guard("Treasurer", AH.LegacyResults) end
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
         if barg.running and not barg.paused then ns.Guard("Treasurer", BargainResults, event, arg1) end
         if crate.running then ns.Guard("Treasurer", CrateResults, event, arg1) end
+        if outl.running then ns.Guard("Treasurer", OutlierResults, event, arg1) end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
         if scan.running then ns.Guard("Treasurer", AH.ModernResults, event, arg1) end
         if crate.running then ns.Guard("Treasurer", CrateResults, event, arg1) end
+        if outl.running then ns.Guard("Treasurer", OutlierResults, event, arg1) end
     elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
         if busySince and ns.DebugNote then ns.DebugNote(("Treasurer: AH ready again after %.0fs"):format(GetTime() - busySince)) end
         busySince = nil
@@ -2618,6 +3090,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
         BackOff(60, "message dropped")
         if barg.running then ns.Guard("Treasurer", PauseBargains, 60, "request dropped") end
         if crate.running then ns.Guard("Treasurer", PauseCrates, 60, "request dropped") end
+        if outl.running then ns.Guard("Treasurer", PauseOutliers, 60, "request dropped") end
         if waitPost then ns.Guard("Treasurer", PostFailed, "the auction house was busy - waiting a minute") end
     elseif event == "AUCTION_HOUSE_POST_WARNING" then
         if ns.DebugNote then ns.DebugNote("Treasurer: AUCTION_HOUSE_POST_WARNING for " .. tostring(waitPost and waitPost.e.name)) end
@@ -2667,6 +3140,7 @@ end)
 function M.init()
     db = ns.GetDB()
     db.treasurer.prices = type(db.treasurer.prices) == "table" and db.treasurer.prices or {}
+    db.treasurer.typical = type(db.treasurer.typical) == "table" and db.treasurer.typical or {}
     db.treasurer.bankAlt = type(db.treasurer.bankAlt) == "table" and db.treasurer.bankAlt or {}
     for _, k in ipairs({ "empty", "tries", "pending", "mailSeen", "bad", "allow", "flips", "noMail", "okPost" }) do
         db.treasurer[k] = type(db.treasurer[k]) == "table" and db.treasurer[k] or {}

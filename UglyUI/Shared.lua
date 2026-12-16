@@ -46,6 +46,8 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\Spell_Holy_WordFortitude", desc = "Bigger, easier to read buff and debuff icons with big timers, blinking before they run out, and your weapon imbues." },
     { key = "chatpane", cat = "social", addon = "UglyUI_ChatPane",   name = "Chat pane",        data = "chatpane", default = true,
       icon = "Interface\\Icons\\INV_Letter_02", desc = "Themed main chat: backdrop, tabs, input box, short channel names, timestamps, bigger text and a copy button." },
+    { key = "losers", cat = "social", addon = "UglyUI_Losers",      name = "Total Losers",     data = "losers",   default = true,
+      icon = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras", desc = "An ignore list that doubles down: right-click someone and mark them a Total Loser - ignored, chat hidden, their invites, trades and duels turned down, and a red tag in their tooltip and over their head. /loser" },
     { key = "friends", cat = "social", addon = "UglyUI_Friends",     name = "Friends list",     data = "friends",  default = true,
       icon = "Interface\\Icons\\INV_Misc_GroupNeedMore", desc = "The friends window in your theme: names in class colors, a readable level / class / zone line, online dots and an online count." },
     { key = "talents",  addon = "UglyUI_Talents",       name = "Talents", cat = "bars", data = "talents", default = true,
@@ -72,6 +74,8 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\INV_Misc_Bomb_04", desc = "A PANIC button in the corner that pops out a bar of emergency stuff: hearthstone, healthstone, potions..." },
     { key = "fish",     addon = "UglyUI_Fishing",       name = "Fishing", cat = "bars", data = "fish", default = true,
       icon = "Interface\\Icons\\Trade_Fishing", desc = "With a fishing pole on: double right-click to cast, a louder splash, auto loot, a lure timer with one-click lure, and a catch log for every zone. /ufish" },
+    { key = "pets",     addon = "UglyUI_Pets",          name = "Ugly Pets", cat = "look", data = "pets", default = true,
+      icon = "Interface\\Icons\\Ability_Hunter_BeastCall", desc = "A little pet that tags along behind you: Uggo, a corgi, a chonky cat, a baby dragon and more. It fades out while you swim, indoors and in fights. Pick one in /ugly > Pets. /upets" },
     { key = "uggo",     addon = "UglyUI_Uggo",          name = "Uggo (helper bot)", cat = "bars", data = "uggo", default = true,
       icon = "Interface\\Icons\\INV_Gizmo_02", desc = "A little helper robot: click What now? for the one thing to do next, type a question in plain words, and get a one-line tip the first time you meet something new. /uggo" },
 }

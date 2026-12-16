@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.11-beta", lines = {
+        "|cffffd200New: Ugly Pets|r - a little buddy walks after you: Uggo, a baby, a corgi, Gizmo the tuxedo cat, a baby dragon and more, now with WoW-style models (the |cffffd200Look|r button switches back to the cartoon ones). |cffffd200/upets|r, or |cffffd200/ugly|r > Pets.",
+        "|cffffd200Uggo, smarter|r - What now? picks what's near you and bundles far turn-ins, new quests get explained, and Shaman and Rogue get combat calls with the next ability to press.",
+        "|cffffd200New: Total Losers|r - right-click a player to mark them: ignored, chat hidden, invites and duels turned down, and a heads-up when one is near. |cffffd200/loser list|r",
+        "|cffffd200Layer indicator|r under the minimap, |cffffd200skippable quests|r by chain with a Skip all button, purple dungeon headers, and a |cffffd200Quick access|r tab in the chat pane.",
+        "|cffffd200Treasurer Outliers|r finds underpriced auctions, the bag list has tabs, and the toss coin also marks outgrown food and bandages.",
+    } },
     { version = "1.5.10-beta", lines = {
         "|cffffd200Skip quests|r - pick a quest in the quest log and click |cffffd200Skip|r: it leaves your tracker and counts and won't be auto-accepted again. The |cffffd200Skip list|r at the bottom of your quests suggests gray quests and ones for dungeons you've outgrown, and can abandon all skipped quests at once.",
         "|cffffd200Advertise|r - pick a quest, click Advertise, choose LFG or LFM healer / tank / dps. It posts in General (Trade in capitals) and confirms in your chat.",

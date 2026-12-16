@@ -23,6 +23,7 @@ local M = {
         trashIcons = true,    -- when bags are nearly full, a copper coin on grey junk that's worth almost nothing
         trashAt   = 2,        -- ...at this many free slots or fewer
         trashMax  = 100,      -- ...worth this much or less (copper, whole stack); if nothing is, the cheapest grey item
+        trashFood = true,     -- ...and food, drink and bandages you've outgrown (10+ levels below you, cheap)
         bankRules = {         -- which things count (it's a matter of taste, so each rule can be switched off)
             patterns  = true, -- recipes / patterns for your professions that your skill can't use yet
             otherProf = false,-- recipes for professions you don't have (often better sold)
@@ -662,11 +663,12 @@ end
 ---------------------------------------------------------------------------
 local TRASH_ICON = "Interface\\MoneyFrame\\UI-CopperIcon"
 local trashSlots, trashCheapest = {}, nil   -- ["bag:slot"] = stack value in copper (filled by ScanTrash below)
+local trashWhy = {}                         -- ["bag:slot"] = "food" | "bandage" for outgrown consumables
 
 local function TrashBadge(b, bag, slot)
     local key = bag .. ":" .. slot
     local val = trashSlots[key]
-    b.uglyTrash = val and { val = val, cheapest = key == trashCheapest } or nil
+    b.uglyTrash = val and { val = val, cheapest = key == trashCheapest, why = trashWhy[key] } or nil
     if not val then
         if b.uglyTrashIcon then b.uglyTrashIcon:Hide() b.uglyTrashHalo:Hide() end
         return
@@ -684,8 +686,10 @@ local function TrashBadge(b, bag, slot)
         b:HookScript("OnEnter", function(self)
             local t = self.uglyTrash
             if t and GameTooltip:IsOwned(self) then
+                local what = (t.why == "food" and ", food or drink you've outgrown") or (t.why == "bandage" and ", a bandage you've outgrown")
+                    or (t.cheapest and ", the cheapest junk you have") or ""
                 GameTooltip:AddLine("|cffff6666UglyUI: safe to toss|r - worth " .. Money(t.val)
-                    .. (t.cheapest and ", the cheapest junk you have" or "") .. ". Drag it out of your bags to destroy it.", 1, 1, 1, true)
+                    .. what .. ". Drag it out of your bags to destroy it.", 1, 1, 1, true)
                 GameTooltip:Show()
             end
         end)
@@ -965,12 +969,26 @@ local function CountFree()
 end
 
 -- which slots get the coin: grey items worth trashMax or less, or if none are, the single cheapest grey item
+-- outgrown food/drink and bandages: item level 10+ below yours and the stack sells for under 10 silver
+local function OutgrownConsumable(link, id, count)
+    local _, _, _, ilvl, _, _, _, _, _, _, price, classID, subID = GII(link or id)
+    if classID ~= 0 or type(ilvl) ~= "number" or type(price) ~= "number" then return nil end
+    local why = (subID == 5 and "food") or (subID == 7 and "bandage")
+    if not why then return nil end
+    local lvl = UnitLevel("player") or 1
+    if ilvl > lvl - 10 then return nil end
+    local val = price * (count or 1)
+    if val > 1000 then return nil end
+    return why, val
+end
+
 local function ScanTrash()
     wipe(trashSlots)
+    wipe(trashWhy)
     trashCheapest = nil
     local B = db.bags
     if not B.trashIcons or CountFree() > (B.trashAt or 2) then return end
-    local cheapVal
+    local cheapVal, greyMarked
     for bag = FIRST_BAG, LAST_BAG do
         for slot = 1, NumSlots(bag) do
             local _, count, _, quality, link, id = ItemInfo(bag, slot)
@@ -978,13 +996,19 @@ local function ScanTrash()
                 local price = select(11, GII(link or id))   -- nil until the game has the item loaded
                 if type(price) == "number" then
                     local key, val = bag .. ":" .. slot, price * (count or 1)
-                    if val <= (B.trashMax or 100) then trashSlots[key] = val end
+                    if val <= (B.trashMax or 100) then trashSlots[key] = val greyMarked = true end
                     if not cheapVal or val < cheapVal then trashCheapest, cheapVal = key, val end
+                end
+            elseif id and B.trashFood ~= false and quality and quality <= 1 and not KEEP[id] and not QuestState(bag, slot, id) then
+                local ok, why, val = pcall(OutgrownConsumable, link, id, count)
+                if ok and why then
+                    local key = bag .. ":" .. slot
+                    trashSlots[key], trashWhy[key] = val, why
                 end
             end
         end
     end
-    if trashCheapest and not next(trashSlots) then trashSlots[trashCheapest] = cheapVal end
+    if trashCheapest and not greyMarked then trashSlots[trashCheapest] = cheapVal end
 end
 
 local Warn   -- below

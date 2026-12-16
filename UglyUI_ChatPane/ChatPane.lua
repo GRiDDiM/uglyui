@@ -2,6 +2,7 @@
 -- Restyles the main chat windows: a themed backdrop, cleaner tabs, a proper input box,
 -- short channel names ([1] instead of [1. General - Elwynn Forest], [G] for guild...), optional timestamps,
 -- bigger text, no button clutter, shift-scroll to jump to top / bottom, and a copy button for chat text.
+-- Plus a "Quick access" tab after the chat tabs that swaps the chat for a grid of UglyUI shortcuts.
 
 local ns = UglyUI
 if not ns then return end
@@ -22,6 +23,7 @@ local M = {
         editTop     = false,   -- input box above the chat instead of below
         copy        = true,    -- copy button in the corner
         fastScroll  = true,
+        quickTab    = true,    -- "Quick access" tab after the chat tabs: UglyUI shortcuts in place of the chat
     },
 }
 ns.RegisterModule(M)
@@ -298,10 +300,218 @@ if FCF_FadeInChatFrame then
     end)
 end
 
+
+---------------------------------------------------------------------------
+-- Quick access: a tab at the end of the chat tabs. Click it and the chat area turns into a grid of
+-- UglyUI shortcuts (settings, gear check, talents, loser list...). Click it again, a chat tab or Esc to go back.
+---------------------------------------------------------------------------
+local QA_ITEMS
+local function Slash(key, arg, module)
+    local f = SlashCmdList and SlashCmdList[key]
+    if f then pcall(f, arg or "") return end
+    ns.P((module or "That module") .. " is turned off - switch it on in /ugly > Modules.")
+end
+local function Page(name) if ns.OpenConfigTab then ns.OpenConfigTab(name) else Slash("UGLYUI", "") end end
+QA_ITEMS = {
+    { "Settings", "Trade_Engineering", function() Slash("UGLYUI", "") end, "/ugly" },
+    { "Modules", "INV_Gizmo_01", function() Page("Modules") end, "Switch UglyUI's parts on and off" },
+    { "Gear check", "INV_Chest_Chain_05", function() Slash("UGLYUICHECK", "", "Gear & upgrades") end, "/ucheck" },
+    { "Talents", "Ability_Marksmanship", function()
+        if ns.ToggleTalents then ns.ToggleTalents(true) elseif ToggleTalentFrame then ToggleTalentFrame() end end, "N" },
+    { "Quest log", "INV_Misc_Book_08", function() if ToggleQuestLog then ToggleQuestLog() end end, "L" },
+    { "Skip list", "Spell_Holy_Silence", function()
+        if ToggleQuestLog then ToggleQuestLog() end
+        C_Timer.After(0.3, function() if ns.QuestSkipPanelToggle then ns.QuestSkipPanelToggle() end end) end, "Quests worth skipping" },
+    { "Group radar", "INV_Misc_GroupNeedMore", function() Slash("UGLYUIRADAR", "", "Quest tracker") end, "/ugr" },
+    { "Goals", "INV_Misc_Book_09", function() Slash("UGLYUIGOALS", "", "Goals") end, "/ugoals" },
+    { "What to press", "INV_Misc_Book_07", function() Slash("UGLYUIROTATION", "", "Rotation helper") end, "/urot" },
+    { "Crafting helper", "Trade_LeatherWorking", function() Slash("UGLYUICRAFT", "", "Crafting") end, "/ucraft" },
+    { "Bags", "INV_Misc_Bag_08", function() if ns.ShowBags then ns.ShowBags() elseif ToggleAllBags then ToggleAllBags() end end, "B" },
+    { "World map", "INV_Misc_Map02", function() if ToggleWorldMap then ToggleWorldMap() end end, "M" },
+    { "Map overlay", "INV_Misc_Map_01", function()
+        if ns.ToggleMapOverlay then ns.ToggleMapOverlay() else Slash("UGLYUIMAPOVERLAY", "", "Minimap style") end end, "See-through map over the screen" },
+    { "Damage meter", "Ability_DualWield", function() Slash("UGLYUIMETER", "", "Damage meter") end, "/umeter" },
+    { "Total Losers", "Spell_Shadow_CurseOfSargeras", function()
+        if ns.LoserListToggle then ns.LoserListToggle() else Slash("UGLYUILOSER", "list", "Total Losers") end end, "/loser list" },
+    { "My layer", "Spell_Arcane_PortalStormwind", function() Slash("UGLYUILAYER", "") end, "/ulayer" },
+    { "Uggo", "INV_Gizmo_02", function() if ns.UggoShow then ns.UggoShow() else Slash("UGLYUIUGGO", "", "Uggo") end end, "/uggo" },
+    { "Macros", "INV_Misc_Book_11", function() Page("Macros") end, "/ugly > Macros" },
+    { "Games", "Spell_Fire_Volcano", function() Slash("UGLYUIGAMES", "", "Games") end, "/ugames" },
+}
+
+local QA, qaTab
+local function QAShown() return QA and QA:IsShown() end
+
+local function QATabLook()
+    if not qaTab then return end
+    local r, g, b = ns.BorderRGB()
+    local on = QAShown()
+    qaTab.line:SetColorTexture(r, g, b, 1)
+    qaTab.line:SetShown(on)
+    qaTab.text:SetTextColor(on and 1 or 0.6, on and 1 or 0.6, on and 1 or 0.65)
+end
+
+local function QALayout()
+    local w = math.max(200, (QA:GetWidth() or 400) - 26)
+    local cols = math.max(1, math.floor(w / 150))
+    local bw = math.floor((w - (cols - 1) * 4) / cols)
+    for i, b in ipairs(QA.btns) do
+        local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
+        b:ClearAllPoints()
+        b:SetSize(bw, 26)
+        b:SetPoint("TOPLEFT", QA.body, "TOPLEFT", c * (bw + 4), -r * 30)
+    end
+    QA.body:SetSize(w, math.ceil(#QA.btns / cols) * 30)
+end
+
+local function BuildQA()
+    QA = CreateFrame("Frame", "UglyUIQuickAccess", UIParent)
+    QA:EnableMouse(true)
+    QA:Hide()
+    tinsert(UISpecialFrames, "UglyUIQuickAccess")
+    QA.bg = QA:CreateTexture(nil, "BACKGROUND")
+    QA.bg:SetAllPoints()
+    QA.line = QA:CreateTexture(nil, "BORDER")
+    QA.line:SetPoint("TOPLEFT") QA.line:SetPoint("TOPRIGHT") QA.line:SetHeight(2)
+    QA.scroll = CreateFrame("ScrollFrame", nil, QA, "UIPanelScrollFrameTemplate")
+    QA.scroll:SetPoint("TOPLEFT", 6, -8)
+    QA.scroll:SetPoint("BOTTOMRIGHT", -24, 6)
+    QA.body = CreateFrame("Frame", nil, QA.scroll)
+    QA.body:SetSize(300, 10)
+    QA.scroll:SetScrollChild(QA.body)
+    QA.btns = {}
+    for i, it in ipairs(QA_ITEMS) do
+        local b = CreateFrame("Button", nil, QA.body)
+        b.bg = b:CreateTexture(nil, "BACKGROUND") b.bg:SetAllPoints()
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetSize(20, 20) b.icon:SetPoint("LEFT", 4, 0)
+        b.icon:SetTexture("Interface\\Icons\\" .. it[2])
+        b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        b.text:SetPoint("LEFT", b.icon, "RIGHT", 6, 0) b.text:SetPoint("RIGHT", -4, 0)
+        b.text:SetJustifyH("LEFT") b.text:SetWordWrap(false)
+        b.text:SetText(it[1])
+        local hl = b:CreateTexture(nil, "HIGHLIGHT") hl:SetAllPoints() hl:SetColorTexture(1, 1, 1, 0.12)
+        b:SetScript("OnClick", function()
+            QA:Hide()
+            QATabLook()
+            ns.Try("Chat pane", it[3])
+        end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(it[1])
+            GameTooltip:AddLine(it[4], 0.7, 0.7, 0.75)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        QA.btns[i] = b
+    end
+    QA:SetScript("OnHide", function()
+        -- give the chat its text back
+        for cf, alpha in pairs(QA.faded or {}) do cf:SetAlpha(alpha) end
+        QA.faded = nil
+        QATabLook()
+    end)
+    QA:SetScript("OnSizeChanged", function() QALayout() end)
+end
+
+local function ShowQA()
+    if not QA then BuildQA() end
+    local cf = DEFAULT_CHAT_FRAME or ChatFrame1
+    local base = ChatFrame1 or cf
+    QA:ClearAllPoints()
+    QA:SetPoint("TOPLEFT", base, "TOPLEFT", -6, 6)
+    QA:SetPoint("BOTTOMRIGHT", base, "BOTTOMRIGHT", 8, -8)
+    -- one strata above the chat so its text can't draw over the buttons
+    local st = base:GetFrameStrata()
+    QA:SetFrameStrata((st == "BACKGROUND" or st == "LOW") and "MEDIUM" or (st == "MEDIUM" and "HIGH") or st)
+    QA:SetFrameLevel(base:GetFrameLevel() + 40)
+    -- and fade out the text of every chat window under it while the menu is open
+    QA.faded = QA.faded or {}
+    for i = 1, N do
+        local f = _G["ChatFrame" .. i]
+        if f and f:IsShown() and not QA.faded[f] then
+            QA.faded[f] = f:GetAlpha()
+            f:SetAlpha(0)
+        end
+    end
+    local r, g, b = ns.BorderRGB()
+    QA.bg:SetColorTexture(0.03, 0.03, 0.05, 0.97)
+    QA.line:SetColorTexture(r, g, b, 0.9)
+    for _, btn in ipairs(QA.btns) do btn.bg:SetColorTexture(r * 0.18, g * 0.18, b * 0.18, 0.95) end
+    QA:Show()
+    QALayout()
+    QATabLook()
+end
+
+-- the tab: after the last chat tab (and after the Whispers button if that sits in the tab row)
+local function PlaceQATab()
+    if not qaTab then return end
+    local last, lastX
+    for i = 1, N do
+        local tab, cf = _G["ChatFrame" .. i .. "Tab"], _G["ChatFrame" .. i]
+        if tab and tab:IsShown() and cf and (cf.isDocked or i == 1) then
+            local x = tab:GetRight()
+            if x and (not lastX or x > lastX) then last, lastX = tab, x end
+        end
+    end
+    if not last then qaTab:Hide() return end
+    local anchor = last
+    local parent = last:GetParent()
+    if parent then
+        for _, c in ipairs({ parent:GetChildren() }) do
+            if c ~= qaTab and c:IsShown() and c.GetPoint then
+                local ok, _, rel = pcall(c.GetPoint, c, 1)
+                if ok and rel == last then anchor = c end
+            end
+        end
+    end
+    qaTab:SetParent(parent or UIParent)
+    qaTab:SetFrameStrata(last:GetFrameStrata())
+    qaTab:SetFrameLevel(last:GetFrameLevel() + 2)
+    qaTab:SetHeight(math.max(18, math.floor((last:GetHeight() or 22) - 4)))
+    qaTab:ClearAllPoints()
+    qaTab:SetPoint("LEFT", anchor, "RIGHT", 4, 0)
+    qaTab:SetShown(On() and db.chatpane.quickTab ~= false)
+    QATabLook()
+end
+
+local function MakeQATab()
+    if qaTab then return end
+    qaTab = CreateFrame("Button", "UglyUIQuickAccessTab", UIParent)
+    qaTab.text = qaTab:CreateFontString(nil, "OVERLAY")
+    qaTab.text:SetFont(font, 12, "OUTLINE")
+    qaTab.text:SetPoint("CENTER", 0, 1)
+    qaTab.text:SetText("Quick access")
+    qaTab:SetWidth(math.ceil(qaTab.text:GetStringWidth()) + 16)
+    qaTab.line = qaTab:CreateTexture(nil, "OVERLAY")
+    qaTab.line:SetPoint("BOTTOMLEFT", 6, 0) qaTab.line:SetPoint("BOTTOMRIGHT", -6, 0) qaTab.line:SetHeight(2)
+    local hl = qaTab:CreateTexture(nil, "HIGHLIGHT") hl:SetAllPoints() hl:SetColorTexture(1, 1, 1, 0.08)
+    qaTab:SetScript("OnClick", function() if QAShown() then QA:Hide() else ShowQA() end end)
+    qaTab:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Quick access")
+        GameTooltip:AddLine("UglyUI shortcuts in place of the chat. Click again, click a chat tab or press Esc to get the chat back.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    qaTab:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+ns.QuickAccessToggle = function() if QAShown() then QA:Hide() else ShowQA() end end
+-- clicking a real chat tab brings the chat back
+if FCF_Tab_OnClick then hooksecurefunc("FCF_Tab_OnClick", function() if QAShown() then QA:Hide() end end) end
+for _, fn in ipairs({ "FCF_DockUpdate", "FCFDock_UpdateTabs", "FCF_Close", "FCF_OpenNewWindow" }) do
+    -- after the Whispers button has found its spot
+    if _G[fn] then hooksecurefunc(fn, function() C_Timer.After(0.1, function() ns.Try("Chat pane", PlaceQATab) end) end) end
+end
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("UPDATE_CHAT_WINDOWS")
-ev:SetScript("OnEvent", function() C_Timer.After(0.5, StyleAll) end)
+ev:SetScript("OnEvent", function()
+    C_Timer.After(0.5, StyleAll)
+    C_Timer.After(0.8, function() MakeQATab() ns.Try("Chat pane", PlaceQATab) end)
+end)
 
 function M.apply()
     db = ns.GetDB()
@@ -312,4 +522,7 @@ function M.apply()
         C.clearBg = true
     end
     StyleAll()
+    MakeQATab()
+    PlaceQATab()
+    if QA and not (On() and C.quickTab ~= false) then QA:Hide() end
 end

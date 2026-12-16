@@ -35,6 +35,9 @@ local M = {
         skip         = {},     -- quests you chose to skip: [questID] = title. Left out of counts, focus and the tracker,
                                -- never auto-accepted again
         skipHints    = true,   -- point out quests that look worth skipping (gray, or for a dungeon you've outgrown)
+        skipChains   = true,   -- ...and quests that don't lead to any dungeon quest or attunement ("skippable")
+        skipTags     = true,   -- a "skip?" tag on those quests' rows in the quest log
+        logDungeons  = true,   -- purple bar + skull on dungeon / raid headers (quest log and tracker)
     },
 }
 ns.RegisterModule(M)
@@ -42,6 +45,7 @@ ns.RegisterModule(M)
 local STAR  = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:13:13:0:0|t"
 local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12:0:0|t"
 local CRUMB = "|cff55ccff»|r"
+local SKULL = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_8:13:13:0:0|t"
 
 ---------------------------------------------------------------------------
 -- What is a zone (and what isn't)
@@ -94,6 +98,20 @@ for _, n in ipairs({ "Ragefire Chasm", "Wailing Caverns", "The Deadmines", "Dead
     "Scholomance", "Stratholme", "Molten Core", "Onyxia's Lair", "Blackwing Lair", "Zul'Gurub", "Ruins of Ahn'Qiraj",
     "Ahn'Qiraj", "Temple of Ahn'Qiraj", "Naxxramas", "Warsong Gulch", "Arathi Basin", "Alterac Valley",
     "Battlegrounds", "Dungeon", "Dungeons", "Raid", "Raids" }) do GROUP_HEADERS[n] = true end
+
+-- dungeon and raid headers (not battlegrounds or the generic group headers): marked purple
+local NOT_DUNGEON = { ["Warsong Gulch"] = true, ["Arathi Basin"] = true, ["Alterac Valley"] = true, ["Battlegrounds"] = true }
+local function DNorm(n) return ((n or ""):lower():gsub("^the ", ""):gsub("[^%a]", "")) end
+local dungeonNames
+local function IsDungeonHeader(name)
+    if not name or NOT_DUNGEON[name] then return false end
+    if GROUP_HEADERS[name] then return true end
+    if not dungeonNames then   -- plus every instance the gear check knows (WoW Forever's own ones too)
+        dungeonNames = {}
+        for _, d in ipairs(ns.GEAR_CHECK_INSTANCES or {}) do dungeonNames[DNorm(d[1])] = true end
+    end
+    return dungeonNames[DNorm(name)] or false
+end
 
 -- class, profession and event headers: counted, but never the focus
 local OTHER_HEADERS = {}
@@ -400,6 +418,7 @@ local function Analyze()
     for _, z in ipairs(zones) do
         z.isGroup = GROUP_HEADERS[z.name] or (z.n > 0 and z.group * 2 >= z.n)
         z.isOther = OTHER_HEADERS[z.name]
+        z.isDungeon = IsDungeonHeader(z.name)
         z.rlo, z.rhi = ZoneRange(z.name)
         z.new = (#z.crumbsIn > 0) and NeverVisited(z.name) or nil
         if z.name == here then z.score = z.score * (1 + (Q.logHere or 30) / 100) end
@@ -452,6 +471,7 @@ function ns.QuestZoneMark(name)
     local s = ""
     if I.focus == z then s = STAR .. " " end
     if db.quests.logBread and #z.crumbsIn > 0 then s = s .. CRUMB .. " " end
+    if db.quests.logDungeons and z.isDungeon then s = s .. SKULL .. " |cffc58cff" end   -- the name after it turns purple
     return s
 end
 
@@ -558,6 +578,11 @@ local function Deco(f)
     d.edge:SetPoint("TOPLEFT", 0, -1) d.edge:SetPoint("BOTTOMLEFT", 0, 1) d.edge:SetWidth(3)
     d.star = d:CreateTexture(nil, "OVERLAY")
     d.star:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
+    d.skull = d:CreateTexture(nil, "OVERLAY")
+    d.skull:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
+    d.skull:SetSize(14, 14)
+    d.skull:SetPoint("RIGHT", d, "LEFT", -2, 0)
+    d.skull:Hide()
     d.star:SetSize(14, 14)
     d.star:SetPoint("RIGHT", d, "LEFT", -2, 0)
     d.text = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -572,11 +597,72 @@ local function Deco(f)
     return d
 end
 
+-- quest rows: a "skip?" tag on quests that look worth skipping, and why in their tooltip
+local function QuestRows()
+    local out = {}
+    local sf = _G.QuestScrollFrame
+    if sf then
+        for _, key in ipairs({ "titleFramePool", "questTitleFramePool" }) do
+            local pool = sf[key]
+            if pool and pool.EnumerateActive then
+                for f in pool:EnumerateActive() do if f.questID then out[#out + 1] = { f, f.questID } end end
+            end
+        end
+        if #out == 0 then
+            local function walk(fr, depth)
+                for _, c in ipairs({ fr:GetChildren() }) do
+                    if c.questID and c:IsShown() then out[#out + 1] = { c, c.questID }
+                    elseif depth < 4 then walk(c, depth + 1) end
+                end
+            end
+            walk(sf, 1)
+        end
+    end
+    for k = 1, (QUESTS_DISPLAYED or 27) do
+        local b = _G["QuestLogTitle" .. k] or _G["QuestLogListScrollFrameButton" .. k]
+        if not b then break end
+        if b:IsShown() and b.GetID then
+            local _, _, isHeader, qid = Entry(b:GetID())
+            if qid and not isHeader then out[#out + 1] = { b, qid } end
+        end
+    end
+    return out
+end
+
+local function RowTip(self)
+    local why = self.uuiSkipWhy
+    if not (why and GameTooltip:IsOwned(self)) then return end
+    GameTooltip:AddLine("Skip? " .. why, 1, 0.6, 0.25, true)
+    GameTooltip:Show()
+end
+
+local function DecorateRows()
+    local Q = db.quests
+    local byId = {}
+    if Q.skipTags and Q.skipHints then
+        for _, q in ipairs(Info().quests or {}) do if q.hint then byId[q.id] = q.hint end end
+    end
+    for _, r in ipairs(QuestRows()) do
+        local f, qid = r[1], r[2]
+        local why = byId[qid]
+        f.uuiSkipWhy = why
+        if why and not f.uuiSkipTag then
+            local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            t:SetPoint("RIGHT", f, "RIGHT", -4, 0)
+            t:SetTextColor(1, 0.55, 0.2)
+            t:SetText("skip?")
+            f.uuiSkipTag = t
+            if f.HookScript then f:HookScript("OnEnter", function(self) ns.Try("Quest log", RowTip, self) end) end
+        end
+        if f.uuiSkipTag then f.uuiSkipTag:SetShown(why and true or false) end
+    end
+end
+
 local function Decorate()
     if not db then return end
     local Q = db.quests
     local I = Info()
-    local on = Q.logCounts or Q.logReady or Q.logFocus or Q.logBread
+    local on = Q.logCounts or Q.logReady or Q.logFocus or Q.logBread or Q.logDungeons
     for _, f in ipairs(HeaderFrames()) do
         local name = on and HeaderName(f)
         local z = name and I.byName[name]
@@ -597,7 +683,13 @@ local function Decorate()
             d.text:SetText(table.concat(parts, "  "))
             local focus = I.focus == z
             local crumb = Q.logBread and #z.crumbsIn > 0
-            if focus then
+            local dungeon = Q.logDungeons and z.isDungeon
+            d.skull:SetShown(dungeon and not focus)
+            if dungeon and not focus then
+                d.fill:SetVertexColor(0.7, 0.35, 1) d.fill:SetAlpha(0.14)
+                d.edge:SetColorTexture(0.75, 0.45, 1, 0.95)
+                d.fill:Show() d.edge:Show() d.star:Hide()
+            elseif focus then
                 d.fill:SetVertexColor(1, 0.82, 0) d.fill:SetAlpha(0.16)
                 d.edge:SetColorTexture(1, 0.82, 0, 0.95)
                 d.fill:Show() d.edge:Show() d.star:Show()
@@ -611,6 +703,7 @@ local function Decorate()
             d:Show()
         end
     end
+    DecorateRows()
 end
 
 local pending
@@ -913,8 +1006,13 @@ local function DetailButtons()
         }
         detailBtns.lfg:SetWidth(84)
         detailBtns.lfg:SetScript("OnClick", function(self) ns.QuestAdvertise(SelectedQuest(), self) end)
+        -- up in the details header, right of the Back button: the bottom row is busy (Abandon / Share / Track)
+        local back = df and (df.BackButton or (df.BackFrame and df.BackFrame.BackButton))
         local below = df and (df.AbandonButton or df.ShareButton)
-        if below then
+        if back then
+            detailBtns.lfg:SetPoint("LEFT", back, "RIGHT", 6, 0)
+            detailBtns.lfg:SetFrameLevel(back:GetFrameLevel() + 5)
+        elseif below then
             detailBtns.lfg:SetPoint("BOTTOMLEFT", below, "TOPLEFT", 0, 4)
         elseif _G.QuestLogFrameAbandonButton then
             detailBtns.lfg:SetPoint("BOTTOMLEFT", QuestLogFrameAbandonButton, "TOPLEFT", 0, 4)
@@ -951,6 +1049,40 @@ local function DetailButtons()
     end
     detailBtns.skip:SetShown(true)
     detailBtns.skip:GetScript("OnShow")(detailBtns.skip)
+    -- where this quest leads: "skippable" or "leads to <dungeon>"
+    if not detailBtns.chain then
+        local c = CreateFrame("Frame", nil, host)
+        c:SetSize(90, 22)
+        c:SetPoint("LEFT", detailBtns.skip, "RIGHT", 6, 0)
+        c:SetFrameLevel(detailBtns.skip:GetFrameLevel())
+        c.text = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        c.text:SetPoint("LEFT") c.text:SetJustifyH("LEFT")
+        c:EnableMouse(true)
+        c:SetScript("OnEnter", function(self)
+            if not self.tip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(self.head or "")
+            GameTooltip:AddLine(self.tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        detailBtns.chain = c
+    end
+    local c, q = detailBtns.chain, SelectedQuest()
+    local what, where
+    if q and db.quests.skipChains and ns.QuestChain then what, where = ns.QuestChain(q.id, q.title) end
+    if what == "skippable" then
+        c.text:SetText("|cffff8c33skippable|r")
+        c.head = "Skippable"
+        c.tip = "This quest doesn't lead to any dungeon quest or attunement. Skipping it only costs its XP and reward."
+    elseif what == "keep" then
+        c.text:SetText("|cff55dd66leads somewhere|r")
+        c.head = "Part of a chain worth keeping"
+        c.tip = "It is, or leads to, a quest for " .. (where or "a dungeon") .. "."
+    else
+        c.text:SetText("") c.tip = nil
+    end
+    c:SetShown(what ~= nil)
 end
 ns.QuestSelected = function() return SelectedQuest() end
 
@@ -1340,8 +1472,15 @@ local function GroupButton()
         gqBtn = CreateFrame("Button", "UglyUIGroupQuestsButton", host, "UIPanelButtonTemplate")
         gqBtn:SetSize(104, 20)
         gqBtn:SetText("Group quests")
-        gqBtn:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 4, 4)
-        gqBtn:SetFrameLevel(host:GetFrameLevel() + 30)
+        local nav = host == _G.QuestMapFrame and _G.WorldMapFrame and WorldMapFrame.NavBar
+        if nav then
+            -- right end of the map's breadcrumb bar (left of Skip list): clear of the quest list and the Abandon / Share / Track row
+            gqBtn:SetPoint("RIGHT", nav, "RIGHT", -102, 0)
+            gqBtn:SetFrameLevel(nav:GetFrameLevel() + 10)
+        else
+            gqBtn:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 4, 4)
+            gqBtn:SetFrameLevel(host:GetFrameLevel() + 30)
+        end
         gqBtn:SetScript("OnClick", function() ns.QuestGroupPanelToggle() end)
         gqBtn:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -1373,6 +1512,12 @@ function M.apply()
     if _G.QuestMapFrame and QuestMapFrame.DetailsFrame and not M.detailHooked then
         M.detailHooked = true
         QuestMapFrame.DetailsFrame:HookScript("OnShow", function() ns.Try("Quest log", DetailButtons) end)
+        -- going straight from one quest's details to another doesn't re-show the frame
+        if type(QuestMapFrame_ShowQuestDetails) == "function" then
+            hooksecurefunc("QuestMapFrame_ShowQuestDetails", function()
+                C_Timer.After(0, function() ns.Try("Quest log", DetailButtons) end)
+            end)
+        end
         QuestMapFrame:HookScript("OnHide", function() if FP then FP:Hide() end end)
     elseif _G.QuestLogFrame and not M.detailHooked then
         M.detailHooked = true

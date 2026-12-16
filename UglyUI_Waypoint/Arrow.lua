@@ -26,6 +26,14 @@ ns.RegisterModule(M)
 
 local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
+-- the client can hand addons "secret" numbers that can't be used in math: treat those as unknown
+local function N(v)
+    if v == nil then return nil end
+    if issecretvalue and issecretvalue(v) then return nil end
+    if canaccessvalue and not canaccessvalue(v) then return nil end
+    return v
+end
+
 local f = CreateFrame("Button", "UglyUIArrow", UIParent)
 f:SetSize(64, 64)
 f:SetMovable(true)
@@ -58,14 +66,18 @@ local function PlayerMapPos()
     local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
     if not pos then return end
     local x, y = pos:GetXY()
-    if not x or (x == 0 and y == 0) then return end
+    x, y = N(x), N(y)
+    if not (x and y) or (x == 0 and y == 0) then return end
     return map, x, y
 end
 
 local function World(map, x, y)
     if not (C_Map.GetWorldPosFromMapPos and CreateVector2D) then return end
     local ok, cont, w = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
-    if ok and w then return cont, w.x, w.y end
+    if ok and w then
+        local wx, wy = N(w.x), N(w.y)
+        if wx and wy then return cont, wx, wy end
+    end
 end
 
 local function QuestTitle(id)
@@ -83,7 +95,8 @@ local function QuestsOnMap(map)
         local ok, list = pcall(C_QuestLog.GetQuestsOnMap, map)
         if ok and type(list) == "table" then
             for _, q in ipairs(list) do
-                if q.questID and q.x then out[#out + 1] = { q.questID, q.x, q.y } end
+                local qx, qy = N(q.x), N(q.y)
+                if q.questID and qx and qy then out[#out + 1] = { q.questID, qx, qy } end
             end
         end
     end
@@ -101,6 +114,7 @@ local function QuestsOnMap(map)
             end
             if id then
                 local ok, _, x, y = pcall(QuestPOIGetIconInfo, id)
+                x, y = N(x), N(y)
                 if ok and x and y then out[#out + 1] = { id, x, y } end
             end
         end
@@ -114,7 +128,8 @@ ns.QuestsOnMap = QuestsOnMap
 local function ForcedSpot(id, pMap)
     if C_QuestLog.GetNextWaypoint then
         local ok, m, x, y = pcall(C_QuestLog.GetNextWaypoint, id)
-        if ok and m and x then return m, x, y end
+        x, y = N(x), N(y)
+        if ok and m and x and y then return m, x, y end
     end
     local maps = { pMap }
     if C_QuestLog.GetQuestUiMapID then
@@ -144,6 +159,7 @@ local function CorpseSpot(pMap)
         local ok, pos = pcall(C_DeathInfo.GetCorpseMapPosition, map)
         if ok and type(pos) == "table" and pos.GetXY then
             local x, y = pos:GetXY()
+            x, y = N(x), N(y)
             if x and y and (x > 0 or y > 0) then return map, x, y end
         end
         local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map)
@@ -167,7 +183,8 @@ local function FindTarget(pMap, px, py)
         local pt = C_Map.GetUserWaypoint()
         if pt and pt.position then
             local x, y = pt.position:GetXY()
-            return pt.uiMapID, x, y, "Map pin", true
+            x, y = N(x), N(y)
+            if x and y then return pt.uiMapID, x, y, "Map pin", true end
         end
     end
     if not db.arrow.autoQuest then return end
@@ -177,7 +194,8 @@ local function FindTarget(pMap, px, py)
     if tracked and tracked ~= 0 then
         if C_QuestLog.GetNextWaypoint then
             local ok, m, x, y = pcall(C_QuestLog.GetNextWaypoint, tracked)
-            if ok and m and x then return m, x, y, QuestTitle(tracked) end
+            x, y = N(x), N(y)
+            if ok and m and x and y then return m, x, y, QuestTitle(tracked) end
         end
         for _, s in ipairs(spots) do if s[1] == tracked then return pMap, s[2], s[3], QuestTitle(tracked) end end
     end
@@ -188,6 +206,19 @@ local function FindTarget(pMap, px, py)
         if not bd or d < bd then best, bd = s, d end
     end
     if best then return pMap, best[2], best[3], QuestTitle(best[1]) end
+    -- nothing on this map (a city, say): head for your best-XP zone's quests, unfinished ones first
+    local I = ns.QuestZoneInfo and ns.QuestZoneInfo()
+    local z = I and I.focus
+    if z then
+        for pass = 1, 2 do
+            for _, q in ipairs(I.quests or {}) do
+                if q.zone == z and ((pass == 1) ~= (q.done and true or false)) then
+                    local m, x, y = ForcedSpot(q.id, pMap)
+                    if m then return m, x, y, QuestTitle(q.id) .. " (" .. z.name .. ")" end
+                end
+            end
+        end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -225,7 +256,7 @@ f:SetScript("OnUpdate", function(self, dt)
     else
         dNorth, dWest = -(ty - py), -(tx - px)
     end
-    local facing = GetPlayerFacing and GetPlayerFacing()
+    local facing = GetPlayerFacing and N(GetPlayerFacing())
     if not facing then   -- not available indoors in some instances
         self.arrow:SetAlpha(0) self.glow:SetAlpha(0) self.dist:SetText("") self.title:SetText("")
         return
@@ -264,7 +295,7 @@ end)
 f:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:AddLine("Waypoint arrow")
-    GameTooltip:AddLine("Points at your map pin, else your tracked quest, else the nearest quest.", 1, 1, 1, true)
+    GameTooltip:AddLine("Points at your map pin, else your tracked quest, else the nearest quest - or, with none on this map (in a city), your best-XP zone's quests.", 1, 1, 1, true)
     GameTooltip:AddLine("Right-click: stop pointing at the tracker quest / clear the map pin", 1, 1, 1)
     GameTooltip:AddLine("/uway 45 62  -  pin a spot on this map", 1, 1, 1)
     GameTooltip:Show()
@@ -274,9 +305,17 @@ f:SetScript("OnLeave", function() GameTooltip:Hide() end)
 -- a new map pin (ctrl-click on the map) takes over from a tracker pick
 local pinEv = CreateFrame("Frame")
 pcall(pinEv.RegisterEvent, pinEv, "USER_WAYPOINT_UPDATED")
-pinEv:SetScript("OnEvent", function()
+pcall(pinEv.RegisterEvent, pinEv, "QUEST_TURNED_IN")
+pcall(pinEv.RegisterEvent, pinEv, "QUEST_REMOVED")
+pinEv:SetScript("OnEvent", function(_, e, qid)
     f.cT = 0
-    if C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() and db and db.arrow.quest then ns.ArrowSetQuest(nil) end
+    if not (db and db.arrow) then return end
+    if e == "USER_WAYPOINT_UPDATED" then
+        if C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() and db.arrow.quest then ns.ArrowSetQuest(nil) end
+    elseif qid and qid == db.arrow.quest then
+        -- the quest it was pointing at is handed in (or abandoned): stop pointing at it
+        ns.ArrowSetQuest(nil)
+    end
 end)
 
 function M.apply()
