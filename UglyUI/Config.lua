@@ -1768,6 +1768,13 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
         "A bar over the mail window: all the gold waiting in your mail, how much came from auctions you sold, and how much you've taken.")
     Checkbox(p, R, -412, "Say it in chat", "treasurer.mailGoldChat", "One line in chat when the mailbox loads: 'mailbox: 152g waiting - 12 auctions sold for 140g'.")
     Checkbox(p, R, -436, "Take all gold button", "treasurer.mailTake", "A button on the bar that takes the gold out of every mail (C.O.D. mail is skipped, items stay put).")
+    Heading(p, R, -462, "Writ Coin Pouch estimates (silver)")
+    Stepper(p, R, -482, "Journeyman pouch", "treasurer.writPouchJ", 5, 0, 600, nil,
+        "What you expect a Journeyman writ's Coin Pouch to hold, in silver. The writ list uses it for profit (pouch minus writ and item). Pouches pay up to 1 gold.")
+    Stepper(p, R, -508, "Expert pouch", "treasurer.writPouchE", 5, 0, 600, nil,
+        "What you expect an Expert writ's Coin Pouch to hold, in silver. Pouches pay up to 2 gold 50 silver.")
+    Stepper(p, R, -534, "Artisan pouch", "treasurer.writPouchA", 5, 0, 1200, nil,
+        "What you expect an Artisan writ's Coin Pouch to hold, in silver. Pouches pay up to 6 gold.")
     Note(p, R, -62, "How to use it:\n1. Open the auction house.\n2. Click |cffffd200Scan my bags|r (one search per item - a minute or less).\n"
         .. "3. Click |cffffd200Post next|r once per auction, or click any green AUCTION row.\n4. Vendor whatever's marked vendor.\n\n"
         .. "Prices are shared by all your characters and the crafting helper uses them for your materials. "

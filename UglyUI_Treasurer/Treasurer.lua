@@ -10,6 +10,8 @@
 --   * At any vendor: gray junk is sold automatically.
 --   * Favor crates: the Waylaid Crate + bundle that costs the least gold per Merchant's Favor.
 --   * Outliers: items with plenty posted where one listing sits way under the rest - buy it, relist it.
+--   * Writ scanner: pick the zones you turn Craftsman's Writs in at; it prices each writ there and the item it
+--     asks for, cheapest first, and compares the zones by gold per reputation.
 -- Works with both the old and the new auction house; it detects which one the game has.
 
 local ns = UglyUI
@@ -59,6 +61,12 @@ local M = {
         bagMarks  = true,     -- show those letters on your bag items
         vendorList = true,    -- at a vendor: list of items marked vendor, with checkboxes and "Sell all marked"
         vendorKeep = {},      -- [itemID] = true: unchecked in that list (stays unchecked)
+        writZones  = {},      -- [zone] = true: zones picked in the writ scanner
+        writPrices = {},      -- ["Item Name"] = { p = cheapest, q = how many up, id, t } or { none = true, t }: writ scanner prices
+        writSort   = "profit", -- writ scanner order: "profit" (pouch - cost, best first), "total" (writ + item), "item", "rep" (gold per rep)
+        writPouchJ = 70,      -- Coin Pouch estimate per writ tier, in silver (pays up to 1g / 2g50s / 6g since the Dec 8 hotfix)
+        writPouchE = 175,
+        writPouchA = 420,
     },
 }
 ns.RegisterModule(M)
@@ -269,6 +277,7 @@ local scan = { queue = {}, i = 0, running = false, waiting = nil, started = 0, f
 local Status, RefreshPanel   -- below
 local barg, StartBargains, ShowBargain   -- bargain finder, further down
 local outl, StartOutliers, OutlierResults, PauseOutliers, OutlierRows   -- outlier finder, further down
+local writ, StartWrits, WritResults, PauseWrits, WritRows   -- writ scanner, further down
 
 local function ScanNext()
     if not scan.running then return end
@@ -690,7 +699,7 @@ local function SmallBtn(parent, w, h, text, onClick, tip)
 end
 
 local scanBtn = SmallBtn(P, 100, 24, "Scan my bags", function()
-    if P.mode == "bargains" or P.mode == "crates" or P.mode == "outliers" then P.mode = "bags" RefreshPanel() return end   -- first click: back to your bag list
+    if P.mode == "bargains" or P.mode == "crates" or P.mode == "outliers" or P.mode == "writs" then P.mode = "bags" RefreshPanel() return end   -- first click: back to your bag list
     StartScan() RefreshPanel()
 end,
     "Looks up prices for what's in your bags that hasn't been priced in the last 6 hours (Shift-click: everything). "
@@ -699,6 +708,7 @@ scanBtn:SetPoint("TOPLEFT", 10, -34)
 local DUR = { "12h", "24h", "48h" }
 local BARGAIN_STEPS = { 5, 25, 50, 100, 500 }   -- copper per item: the bargain threshold choices
 local durBtn = SmallBtn(P, 44, 24, "24h", function()
+    if P.mode == "writs" then P.WritView() return end
     if P.mode == "crates" then
         db.treasurer.cratesAll = not db.treasurer.cratesAll
         if crate and crate.done and db.treasurer.cratesAll then ns.P("crates of every level: Shift-click Favor crates to price their bundles too.") end
@@ -719,7 +729,10 @@ local durBtn = SmallBtn(P, 44, 24, "24h", function()
 end, nil)
 durBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    if P.mode == "crates" then
+    if P.mode == "writs" then
+        GameTooltip:AddLine("Zones or writs", 1, 0.82, 0)
+        GameTooltip:AddLine("Switch between the zone list (pick zones, compare them) and the writs of the picked zones, cheapest first.", 1, 1, 1, true)
+    elseif P.mode == "crates" then
         GameTooltip:AddLine("Which crates", 1, 0.82, 0)
         GameTooltip:AddLine("Mine = only crates you can open at your level. All = every level (e.g. to stock up before you level).", 1, 1, 1, true)
     elseif P.mode == "outliers" then
@@ -825,6 +838,8 @@ local function Row(i)
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.08)
     r:SetScript("OnEnter", function(self)
+        if self.wzone and P.WritZoneTip then P.WritZoneTip(self, self.wzone) return end
+        if self.writ and P.WritTip then P.WritTip(self, self.writ) return end
         if self.crate and P.CrateTip then P.CrateTip(self, self.crate) return end
         if self.outlier and P.OutlierTip then P.OutlierTip(self, self.outlier) return end
         local b = self.bargain
@@ -873,6 +888,8 @@ local function Row(i)
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r:SetScript("OnClick", function(self)
+        if self.wzone and P.WritZoneClick then P.WritZoneClick(self.wzone, IsShiftKeyDown()) return end
+        if self.writ and P.WritClick then P.WritClick(self.writ, IsShiftKeyDown()) return end
         if self.crate and P.CrateClick then P.CrateClick(self.crate, IsShiftKeyDown()) return end
         if self.outlier and P.OutlierClick then P.OutlierClick(self.outlier) return end
         if self.bargain then ShowBargain(self.bargain) return end
@@ -1045,6 +1062,7 @@ function StartBargains()
     if scan.running then ns.P("finish the bag scan first.") return end
     if crate.running then ns.P("stop the Favor crate search first.") return end
     if outl.running then ns.P("stop the outlier search first.") return end
+    if writ.running then ns.P("stop the writ scan first.") return end
     if PostWait() > 0 then ns.P("the auction house needs a moment - try again when the countdown ends.") return end
     P.mode = "bargains"
     local fresh = IsShiftKeyDown() or barg.done or not barg.wave
@@ -1488,6 +1506,7 @@ StartCrates = function()
     if scan.running then ns.P("finish the bag scan first.") return end
     if barg.running then ns.P("stop the vendor trash bargain search first.") return end
     if outl.running then ns.P("stop the outlier search first.") return end
+    if writ.running then ns.P("stop the writ scan first.") return end
     P.mode = "crates"
     crate.running, crate.paused, crate.done, crate.recheck, crate.retried = true, false, false, nil, nil
     crate.ids, crate.list, crate.loading, crate.mats, crate.deep, crate.pages = {}, {}, {}, {}, {}, 1
@@ -1829,6 +1848,7 @@ StartOutliers = function()
     if scan.running then ns.P("finish the bag scan first.") return end
     if barg.running then ns.P("stop the vendor trash bargain search first.") return end
     if crate.running then ns.P("stop the Favor crate search first.") return end
+    if writ.running then ns.P("stop the writ scan first.") return end
     if PostWait() > 0 then ns.P("the auction house needs a moment - try again when the countdown ends.") return end
     P.mode = "outliers"
     local fresh = IsShiftKeyDown() or outl.done or not outl.phase
@@ -1914,6 +1934,657 @@ P.outlBtn:SetPoint("LEFT", bargBtn, "RIGHT", 6, 0)
 P.crateBtn:ClearAllPoints()
 P.crateBtn:SetPoint("LEFT", P.outlBtn, "RIGHT", 6, 0)
 P.OutlierTip, P.OutlierClick, P.OutlierSteps = OutlierTip, OutlierClick, OUTLIER_STEPS
+end
+
+---------------------------------------------------------------------------
+-- Writ scanner: pick the zones you'd turn Craftsman's Writs in at, and it prices every writ whose customer
+-- stands there - the writ itself and the item it asks for (one browse search each, new AH only) - then
+-- lists them cheapest first, so you can buy the cheap ones and compare zones.
+-- Customers and tiers: the WoW Forever writ lists (Wowhead's writ guide, talentsforever.com), Dec 2026.
+-- Reputation per writ after the Dec 8 hotfix: Journeyman 175, Expert 225, Artisan 300. Each writ asks for
+-- one item, except Crafted Solid Shot (200). A writ can be turned in once per character.
+---------------------------------------------------------------------------
+do
+writ = { running = false, queue = {}, qi = 0, view = "zones", offset = 0 }
+local WRIT_PREFIX = "Craftsman's Writ: "
+local REP = { J = 175, E = 225, A = 300 }
+local TIER = { J = "Journeyman", E = "Expert", A = "Artisan" }
+local UNKNOWN = "Customer not found yet"
+local FRESH = 3600        -- a writ price younger than this isn't searched again (Shift-click to redo)
+local SORTS = { "profit", "total", "item", "rep" }
+local SORT_IDX = { profit = 1, total = 2, item = 3, rep = 4 }
+local SORT_LABEL = { profit = "profit", total = "writ + item", item = "item only", rep = "gold per rep" }
+-- Coin Pouch estimate (copper): the settings on /ugly > Treasurer, in silver. Pouches pay up to 1g / 2g50s / 6g
+-- (Journeyman / Expert / Artisan, Dec 8 2026 hotfix); the defaults are about 70% of that.
+local POUCH_DEFAULT = { J = 70, E = 175, A = 420 }
+local function Pouch(tier)
+    local v = db.treasurer["writPouch" .. tier]
+    return math.floor((tonumber(v) or POUCH_DEFAULT[tier] or 0) * 100)
+end
+
+-- item, how many, tier, profession, customer, customer's zone ("" = nobody has found the customer yet)
+local WRITS = {
+    { "Flask of Chromatic Resistance", 1, "A", "Alchemy", "", "" },
+    { "Draught of Water Breathing", 1, "J", "Alchemy", "Kixxle", "Wetlands" },
+    { "Elixir of Defense", 1, "J", "Alchemy", "Rizzle Brassbolts", "Thousand Needles" },
+    { "Elixir of Lesser Agility", 1, "J", "Alchemy", "Ziz Fizziks", "Stonetalon Mountains" },
+    { "Elixir of Ogre's Strength", 1, "J", "Alchemy", "Sos'mol", "Alterac Mountains" },
+    { "Elixir of Wisdom", 1, "J", "Alchemy", "Muggol Breezebeard", "Arathi Highlands" },
+    { "Free Action Potion", 1, "J", "Alchemy", "Webbed Mudsnout Gnoll", "Hillsbrad Foothills" },
+    { "Lesser Mana Potion", 1, "J", "Alchemy", "Ash'alari", "Ashenvale" },
+    { "Lesser Troll's Blood Elixir", 1, "J", "Alchemy", "Short John Mithril", "Stranglethorn Vale" },
+    { "Shadow Protection Potion", 1, "J", "Alchemy", "Kzixx", "Duskwood" },
+    { "Catseye Draught", 1, "E", "Alchemy", "Scout Raroul", "Feralas" },
+    { "Elixir of Agility", 1, "E", "Alchemy", "Juo", "The Hinterlands" },
+    { "Fire Protection Potion", 1, "E", "Alchemy", "Durganon", "Searing Gorge" },
+    { "Frost Protection Potion", 1, "E", "Alchemy", "Lotwil Veriatus", "Badlands" },
+    { "Goblin Rocket Fuel", 1, "E", "Alchemy", "Alchemist Pestlezugg", "Tanaris" },
+    { "Great Rage Potion", 1, "E", "Alchemy", "Dendrite Starblaze", "Moonglade" },
+    { "Lesser Invisibility Potion", 1, "E", "Alchemy", "Centaur Pariah", "Desolace" },
+    { "Lesser Stoneshield Potion", 1, "E", "Alchemy", "Mudcrush Durtfeet", "Dustwallow Marsh" },
+    { "Mana Potion", 1, "E", "Alchemy", "Spek", "Riverglades" },
+    { "Nature Protection Potion", 1, "E", "Alchemy", "Greta Mosshoof", "Felwood" },
+    { "Shadow Oil", 1, "E", "Alchemy", "Mukomonji", "Swamp of Sorrows" },
+    { "Wildvine Potion", 1, "E", "Alchemy", "Spark Nilminer", "Un'Goro Crater" },
+    { "Distilled Firewater", 1, "A", "Alchemy", "Bor'dorc", "Winterspring" },
+    { "Draught of Detect Demon", 1, "A", "Alchemy", "Hastings", "Deadwind Pass" },
+    { "Dreamless Sleep Potion", 1, "A", "Alchemy", "Kum'isha the Collector", "Blasted Lands" },
+    { "Gift of Arthas", 1, "A", "Alchemy", "Adon", "Eastern Plaguelands" },
+    { "Greater Fire Protection Potion", 1, "A", "Alchemy", "Gorzeeki Wildeyes", "Burning Steppes" },
+    { "Limited Invulnerability Potion", 1, "A", "Alchemy", "Jarund Stoutstrider", "Silithus" },
+    { "Major Rejuvenation Potion", 1, "A", "Alchemy", "Kirala Fairgrass", "Western Plaguelands" },
+    { "Potion of Demonslaying", 1, "A", "Alchemy", "Archmage Xylem", "Azshara" },
+    { "Big Bronze Knife", 1, "J", "Blacksmithing", "\"Plucky\" Johnson", "Thousand Needles" },
+    { "Golden Rod", 1, "J", "Blacksmithing", "Muggol Breezebeard", "Arathi Highlands" },
+    { "Green Iron Boots", 1, "J", "Blacksmithing", "Kixxle", "Wetlands" },
+    { "Green Iron Gauntlets", 1, "J", "Blacksmithing", "\"Sea Wolf\" MacKinley", "Stranglethorn Vale" },
+    { "Heavy Bronze Mace", 1, "J", "Blacksmithing", "Gorgrash", "Hillsbrad Foothills" },
+    { "Iridescent Hammer", 1, "J", "Blacksmithing", "Cowardly Peon", "Ashenvale" },
+    { "Pearl-Handled Dagger", 1, "J", "Blacksmithing", "Alan Sneeks", "Alterac Mountains" },
+    { "Rough Bronze Leggings", 1, "J", "Blacksmithing", "Ziz Fizziks", "Stonetalon Mountains" },
+    { "Silver Skeleton Key", 1, "J", "Blacksmithing", "Battered Trunk (a chest)", "Duskwood" },
+    { "Blue Glittering Axe", 1, "E", "Blacksmithing", "Scout Raroul", "Feralas" },
+    { "Golden Scale Coif", 1, "E", "Blacksmithing", "Spek", "Riverglades" },
+    { "Golden Scale Gauntlets", 1, "E", "Blacksmithing", "Gilveradin Sunchaser", "The Hinterlands" },
+    { "Heavy Mithril Axe", 1, "E", "Blacksmithing", "Torwa Pathfinder", "Un'Goro Crater" },
+    { "Inlaid Mithril Cylinder", 1, "E", "Blacksmithing", "Bibbly F'utzbuckle", "Desolace" },
+    { "Moonsteel Broadsword", 1, "E", "Blacksmithing", "Meliri", "Moonglade" },
+    { "Ornate Mithril Shoulders", 1, "E", "Blacksmithing", "Taronn Redfeather", "Felwood" },
+    { "Solid Sharpening Stone", 1, "E", "Blacksmithing", "Master Smith Burninate", "Searing Gorge" },
+    { "Steel Plate Helm", 1, "E", "Blacksmithing", "Furious Shadowforge Digger", "Badlands" },
+    { "Steel Weapon Chain", 1, "E", "Blacksmithing", "Ugbert", "Dustwallow Marsh" },
+    { "Truesilver Rod", 1, "E", "Blacksmithing", "Spigot Operator Luglunket", "Tanaris" },
+    { "Wicked Mithril Blade", 1, "E", "Blacksmithing", "Mukomonji", "Swamp of Sorrows" },
+    { "Arcanite Skeleton Key", 1, "A", "Blacksmithing", "", "" },
+    { "Darkrune Gauntlets", 1, "A", "Blacksmithing", "", "" },
+    { "Ebon Shiv", 1, "A", "Blacksmithing", "Xizzer Fizzbolt", "Winterspring" },
+    { "Huge Thorium Battleaxe", 1, "A", "Blacksmithing", "", "" },
+    { "Imperial Plate Chest", 1, "A", "Blacksmithing", "", "" },
+    { "Mithril Spurs", 1, "A", "Blacksmithing", "Calliard", "Deadwind Pass" },
+    { "Orcish War Leggings", 1, "A", "Blacksmithing", "Ugkragg", "Burning Steppes" },
+    { "Radiant Belt", 1, "A", "Blacksmithing", "Kum'isha the Collector", "Blasted Lands" },
+    { "Radiant Circlet", 1, "A", "Blacksmithing", "Rayan Dawnrisen", "Azshara" },
+    { "Big Bronze Bomb", 1, "J", "Engineering", "Razzeric", "Thousand Needles" },
+    { "Crafted Solid Shot", 200, "J", "Engineering", "Kixxle", "Wetlands" },
+    { "Explosive Sheep", 1, "J", "Engineering", "Alyce", "Arathi Highlands" },
+    { "Gnomish Universal Remote", 1, "J", "Engineering", "Scooty", "Stranglethorn Vale" },
+    { "Minor Recombobulator", 1, "J", "Engineering", "Kzixx", "Duskwood" },
+    { "Moonsight Rifle", 1, "J", "Engineering", "Grembly", "Ashenvale" },
+    { "Ornate Spyglass", 1, "J", "Engineering", "Alan Sneeks", "Alterac Mountains" },
+    { "Practice Lock", 1, "J", "Engineering", "Gorgrash", "Hillsbrad Foothills" },
+    { "Shadow Goggles", 1, "J", "Engineering", "Ziz Fizziks", "Stonetalon Mountains" },
+    { "Advanced Target Dummy", 1, "E", "Engineering", "Bibbly F'utzbuckle", "Desolace" },
+    { "Catseye Ultra Goggles", 1, "E", "Engineering", "Scout Raroul", "Feralas" },
+    { "Craftsman's Monocle", 1, "E", "Engineering", "The Ravenous", "Dustwallow Marsh" },
+    { "Dark Iron Bomb", 1, "E", "Engineering", "Gibbert", "Un'Goro Crater" },
+    { "Fire Goggles", 1, "E", "Engineering", "Durganon", "Searing Gorge" },
+    { "Flash Bomb", 1, "E", "Engineering", "Spek", "Riverglades" },
+    { "Goblin Land Mine", 1, "E", "Engineering", "Jessir Moonbow", "Felwood" },
+    { "Gyromatic Micro-Adjuster", 1, "E", "Engineering", "Jhordy Lapforge", "Tanaris" },
+    { "Mechanical Dragonling", 1, "E", "Engineering", "Garyanne Fleezlebop", "Badlands" },
+    { "Mechanical Repair Kit", 1, "E", "Engineering", "Rhapsody Shindigger", "The Hinterlands" },
+    { "Mithril Frag Bomb", 1, "E", "Engineering", "Bullets Bigblast", "Swamp of Sorrows" },
+    { "Unstable Trigger", 1, "E", "Engineering", "Narianna", "Moonglade" },
+    { "Field Repair Bot 74A", 1, "A", "Engineering", "Kaylaena Springwhisper", "Mount Hyjal" },
+    { "Gnomish Alarm-O-Bot", 1, "A", "Engineering", "Hastings", "Deadwind Pass" },
+    { "Goblin Jumper Cables XL", 1, "A", "Engineering", "Caretaker Alen", "Eastern Plaguelands" },
+    { "Green Lens", 1, "A", "Engineering", "Kum'isha the Collector", "Blasted Lands" },
+    { "Lifelike Mechanical Toad", 1, "A", "Engineering", "Ugkragg", "Burning Steppes" },
+    { "Masterwork Target Dummy", 1, "A", "Engineering", "Rayan Dawnrisen", "Azshara" },
+    { "Sniper Scope", 1, "A", "Engineering", "Suspicious Adventurer", "Western Plaguelands" },
+    { "Tranquil Mechanical Yeti", 1, "A", "Engineering", "", "" },
+    { "Truesilver Transformer", 1, "A", "Engineering", "Khur Hornstriker", "Silithus" },
+    { "Barbaric Gloves", 1, "J", "Leatherworking", "Goblin Pit Boss", "Thousand Needles" },
+    { "Dark Leather Shoulders", 1, "J", "Leatherworking", "Narkk", "Stranglethorn Vale" },
+    { "Dark Leather Tunic", 1, "J", "Leatherworking", "Kzixx", "Duskwood" },
+    { "Fine Leather Pants", 1, "J", "Leatherworking", "Alyce", "Arathi Highlands" },
+    { "Heavy Leather Ball", 1, "J", "Leatherworking", "Sos'mol", "Alterac Mountains" },
+    { "Heavy Quiver", 1, "J", "Leatherworking", "Ziz Fizziks", "Stonetalon Mountains" },
+    { "Herbalist's Gloves", 1, "J", "Leatherworking", "Murache", "Ashenvale" },
+    { "Pilferer's Gloves", 1, "J", "Leatherworking", "Kris Legace", "Hillsbrad Foothills" },
+    { "Red Whelp Gloves", 1, "J", "Leatherworking", "Kixxle", "Wetlands" },
+    { "Big Voodoo Mask", 1, "E", "Leatherworking", "Mukomonji", "Swamp of Sorrows" },
+    { "Big Voodoo Robe", 1, "E", "Leatherworking", "Yeh'kinya", "Tanaris" },
+    { "Comfortable Leather Hat", 1, "E", "Leatherworking", "Garek", "Badlands" },
+    { "Dusky Bracers", 1, "E", "Leatherworking", "The Ravenous", "Dustwallow Marsh" },
+    { "Guardian Cloak", 1, "E", "Leatherworking", "Azore Aldamort", "Desolace" },
+    { "Nightscape Shoulders", 1, "E", "Leatherworking", "Evonice Sootsmoker", "Searing Gorge" },
+    { "Quickdraw Quiver", 1, "E", "Leatherworking", "Narianna", "Moonglade" },
+    { "Swift Boots", 1, "E", "Leatherworking", "Spek", "Riverglades" },
+    { "Thick Leather Ammo Pouch", 1, "E", "Leatherworking", "Nergal", "Un'Goro Crater" },
+    { "Turtle Scale Breastplate", 1, "E", "Leatherworking", "Juo", "The Hinterlands" },
+    { "Wild Leather Helmet", 1, "E", "Leatherworking", "Ivy Leafrunner", "Felwood" },
+    { "Wild Leather Shoulders", 1, "E", "Leatherworking", "Scout Raroul", "Feralas" },
+    { "Chimeric Vest", 1, "A", "Leatherworking", "Earthcaller Franzahl", "Winterspring" },
+    { "Frostsaber Boots", 1, "A", "Leatherworking", "Blixxrak", "Winterspring" },
+    { "Heavy Scorpid Helm", 1, "A", "Leatherworking", "", "" },
+    { "Runic Leather Bracers", 1, "A", "Leatherworking", "Fallen Adventurer", "Western Plaguelands" },
+    { "Runic Leather Headband", 1, "A", "Leatherworking", "Hastings", "Deadwind Pass" },
+    { "Volcanic Breastplate", 1, "A", "Leatherworking", "", "" },
+    { "Wicked Leather Bracers", 1, "A", "Leatherworking", "Quartermaster Miranda Breechlock", "Eastern Plaguelands" },
+    { "Wicked Leather Pants", 1, "A", "Leatherworking", "", "" },
+    { "Azure Silk Hood", 1, "J", "Tailoring", "Cowardly Peon", "Ashenvale" },
+    { "Blue Overalls", 1, "J", "Tailoring", "Alyce", "Arathi Highlands" },
+    { "Colorful Kilt", 1, "J", "Tailoring", "Hekshi", "Stranglethorn Vale" },
+    { "Greater Adept's Robe", 1, "J", "Tailoring", "Magus Tirth", "Thousand Needles" },
+    { "Lesser Wizard's Robe", 1, "J", "Tailoring", "Alan Sneeks", "Alterac Mountains" },
+    { "Phoenix Pants", 1, "J", "Tailoring", "Bath'rah the Windwatcher", "Alterac Mountains" },
+    { "Red Woolen Boots", 1, "J", "Tailoring", "Ziz Fizziks", "Stonetalon Mountains" },
+    { "Small Silk Pack", 1, "J", "Tailoring", "Kzixx", "Duskwood" },
+    { "Spider Silk Slippers", 1, "J", "Tailoring", "Kixxle", "Wetlands" },
+    { "Black Mageweave Vest", 1, "E", "Tailoring", "Spek", "Riverglades" },
+    { "Cindercloth Robe", 1, "E", "Tailoring", "Atal'ai Exile", "The Hinterlands" },
+    { "Crimson Silk Robe", 1, "E", "Tailoring", "Tabetha", "Dustwallow Marsh" },
+    { "Earthen Silk Belt", 1, "E", "Tailoring", "Petra Grossen", "Un'Goro Crater" },
+    { "Enchanted Mageweave Pouch", 1, "E", "Tailoring", "Impsy", "Felwood" },
+    { "Mageweave Bag", 1, "E", "Tailoring", "Rigglefuzz", "Badlands" },
+    { "Orange Martial Shirt", 1, "E", "Tailoring", "Bullets Bigblast", "Swamp of Sorrows" },
+    { "Red Mageweave Pants", 1, "E", "Tailoring", "Lookout Captain Lolo Longstriker", "Searing Gorge" },
+    { "Shadoweave Gloves", 1, "E", "Tailoring", "Willow", "Desolace" },
+    { "Shadoweave Robe", 1, "E", "Tailoring", "Eridan Bluewind", "Felwood" },
+    { "Star Belt", 1, "E", "Tailoring", "Mylentha Riverbend", "Moonglade" },
+    { "White Bandit Mask", 1, "E", "Tailoring", "Vizzklick", "Tanaris" },
+    { "Cenarion Herb Bag", 1, "A", "Tailoring", "", "" },
+    { "Felcloth Boots", 1, "A", "Tailoring", "Egan", "Eastern Plaguelands" },
+    { "Ghostweave Vest", 1, "A", "Tailoring", "", "" },
+    { "Gordok Ogre Suit", 1, "A", "Tailoring", "", "" },
+    { "Runecloth Bag", 1, "A", "Tailoring", "Kum'isha the Collector", "Blasted Lands" },
+    { "Runecloth Boots", 1, "A", "Tailoring", "Gorzeeki Wildeyes", "Burning Steppes" },
+    { "Shadoweave Mask", 1, "A", "Tailoring", "Hermit Ortell", "Silithus" },
+    { "Soul Pouch", 1, "A", "Tailoring", "Zelizax", "Winterspring" },
+    { "Tuxedo Jacket", 1, "A", "Tailoring", "Hastings", "Deadwind Pass" },
+    { "Wizardweave Turban", 1, "A", "Tailoring", "Joy Ar'nareth", "Azshara" },
+}
+
+local ZONES, BYZONE = {}, {}
+for _, w in ipairs(WRITS) do
+    local z = w[6] ~= "" and w[6] or UNKNOWN
+    if not BYZONE[z] then BYZONE[z] = {} ZONES[#ZONES + 1] = z end
+    table.insert(BYZONE[z], w)
+end
+table.sort(ZONES, function(a, b)
+    if a == UNKNOWN or b == UNKNOWN then return b == UNKNOWN and a ~= UNKNOWN end
+    return a < b
+end)
+
+local function T() return db.treasurer end
+local function Picked() return T().writZones end
+
+-- what's in your bags, by item name
+local function BagByName()
+    local out = {}
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, NumSlots(bag) do
+            local id, count = SlotInfo(bag, slot)
+            local name = id and GII(id)
+            if name then out[name] = (out[name] or 0) + (count or 1) end
+        end
+    end
+    return out
+end
+
+-- what one writ costs: the writ (free if it's in your bags) + the items it asks for (minus what you have)
+local function Cost(w, have)
+    local wn = WRIT_PREFIX .. w[1]
+    local wp, ip = T().writPrices[wn], T().writPrices[w[1]]
+    local haveWrit = (have[wn] or 0) > 0
+    local need = math.max(0, w[2] - (have[w[1]] or 0))
+    local wc = haveWrit and 0 or (wp and wp.p)
+    local ic = need == 0 and 0 or (ip and ip.p and ip.p * need)
+    local c = { w = w, writName = wn, wp = wp, ip = ip, haveWrit = haveWrit, need = need, have = have[w[1]] or 0,
+                wc = wc, ic = ic, rep = REP[w[3]] or 0, zone = w[6] ~= "" and w[6] or UNKNOWN }
+    c.pouch = Pouch(w[3])
+    if wc and ic then c.total = wc + ic c.per = c.total / math.max(1, c.rep) c.profit = c.pouch - c.total end
+    return c
+end
+
+-- one zone: how many writs, how many priced, all of them bought for how much, gold per rep
+local function ZoneSum(z, have)
+    local s = { zone = z, n = 0, priced = 0, sum = 0, rep = 0, scanned = false, cheapest = nil }
+    for _, w in ipairs(BYZONE[z]) do
+        local c = Cost(w, have)
+        s.n = s.n + 1
+        if c.wp or c.ip then s.scanned = true end
+        if c.total then
+            s.priced, s.sum, s.rep = s.priced + 1, s.sum + c.total, s.rep + c.rep
+            if not s.cheapest or c.total < s.cheapest.total then s.cheapest = c end
+        end
+    end
+    if s.rep > 0 then s.per = s.sum / s.rep end
+    return s
+end
+
+local function SelectedZones()
+    local out = {}
+    for _, z in ipairs(ZONES) do if Picked()[z] then out[#out + 1] = z end end
+    return out
+end
+
+local function ZoneList(have)
+    local out, best = {}, nil
+    for _, z in ipairs(ZONES) do
+        local s = ZoneSum(z, have)
+        s.picked = Picked()[z] and true or false
+        if s.per and (not best or s.per < best.per) then best = s end
+        out[#out + 1] = s
+    end
+    if best then best.best = true end
+    return out
+end
+
+local function ItemList(have)
+    local zones = writ.only and { writ.only } or SelectedZones()
+    if #zones == 0 then   -- nothing picked: everything that has a price
+        for _, z in ipairs(ZONES) do if ZoneSum(z, have).scanned then zones[#zones + 1] = z end end
+    end
+    local out = {}
+    for _, z in ipairs(zones) do for _, w in ipairs(BYZONE[z]) do out[#out + 1] = Cost(w, have) end end
+    local key = T().writSort or "profit"
+    local function v(c)
+        if key == "item" then return c.ic end
+        if key == "rep" then return c.per end
+        if key == "profit" then return c.profit and -c.profit end   -- biggest profit first
+        return c.total
+    end
+    table.sort(out, function(a, b)
+        local va, vb = v(a), v(b)
+        if (va ~= nil) ~= (vb ~= nil) then return va ~= nil end
+        if va and vb and va ~= vb then return va < vb end
+        local pa, pb = (a.wc and 1 or 0) + (a.ic and 1 or 0), (b.wc and 1 or 0) + (b.ic and 1 or 0)
+        if pa ~= pb then return pa > pb end
+        return a.w[1] < b.w[1]
+    end)
+    return out, zones
+end
+
+---------------------------------------------------------------------------
+-- searching
+---------------------------------------------------------------------------
+local Step
+
+local function Sorts()
+    return { { sortOrder = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price) or 0, reverseSort = false } }
+end
+
+local function Done(why)
+    writ.running, writ.sent, writ.paused = false, nil, false
+    if why then Status(why) RefreshPanel() return end
+    local have, best = BagByName(), nil
+    for _, z in ipairs(SelectedZones()) do
+        local s = ZoneSum(z, have)
+        if s.per and (not best or s.per < best.per) then best = s end
+    end
+    writ.view = "items"
+    writ.offset = 0
+    if best then
+        Status(("Done. Cheapest zone: %s - %d writ%s for %s, %d rep (%s per 100 rep). Click a writ to find its item in the Buy tab."):format(
+            best.zone, best.priced, best.priced == 1 and "" or "s", Money(best.sum), best.rep, Money(best.per * 100)))
+    else
+        Status("Done - nothing for those zones is on the auction house right now.")
+    end
+    RefreshPanel()
+end
+
+local function Record(want, found)
+    local rec = found or { none = true }
+    rec.t = Now()
+    T().writPrices[want] = rec
+    if found then Remember(found.id, found.p) end
+end
+
+local function FromResults(results)
+    local want = writ.queue[writ.qi]
+    if not want or writ.answered == writ.qi then return end
+    local wl = want:lower()
+    local found, unloaded
+    for _, r in ipairs(results or {}) do
+        local id = r.itemKey and r.itemKey.itemID
+        local name = id and GII(id)
+        if not name and id then
+            unloaded = true
+            if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+        elseif name and name:lower() == wl and r.minPrice and r.minPrice > 0 then
+            if not found or r.minPrice < found.p then found = { id = id, p = r.minPrice, q = r.totalQuantity or 0 } end
+        end
+    end
+    if not found and unloaded and writ.retried ~= writ.qi then
+        -- the game is still loading some of those items: look at the same results again in a moment
+        writ.retried = writ.qi
+        local qi = writ.qi
+        C_Timer.After(1, function()
+            if writ.running and writ.qi == qi then
+                local ok, all = pcall(C_AuctionHouse.GetBrowseResults)
+                FromResults(ok and all or {})
+            end
+        end)
+        return
+    end
+    writ.answered, writ.sent = writ.qi, nil
+    Record(want, found)
+    C_Timer.After(STEP, function() if writ.running and not writ.paused then Step() end end)
+end
+
+Step = function()
+    if not writ.running then return end
+    writ.qi = writ.qi + 1
+    local want = writ.queue[writ.qi]
+    if not want then Done() return end
+    Status(("Pricing writs: %s (%d of %d)"):format(want, writ.qi, #writ.queue))
+    writ.sent = GetTime()
+    local ok, err = pcall(C_AuctionHouse.SendBrowseQuery, { searchString = want, sorts = Sorts(), filters = {}, itemClassFilters = {} })
+    if not ok then ns.LogError("Treasurer", "writs: " .. tostring(err)) end
+    RefreshPanel()
+end
+
+WritResults = function(event)
+    if not writ.running or writ.paused or event ~= "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then return end
+    local ok, all = pcall(C_AuctionHouse.GetBrowseResults)
+    FromResults(ok and all or {})
+end
+
+-- the AH said slow down: wait, then send the same search again
+PauseWrits = function(seconds, why)
+    if not writ.running or writ.paused then return end
+    writ.paused, writ.sent = true, nil
+    Status(("The auction house asked to slow down (%s) - continuing in %ds."):format(why, seconds))
+    C_Timer.After(seconds, function()
+        writ.paused = false
+        if not writ.running then return end
+        writ.qi = writ.qi - 1
+        Step()
+    end)
+end
+
+-- nothing listed sometimes answers with silence: after 12 seconds count it as none listed and go on
+local writWatch = CreateFrame("Frame")
+writWatch:SetScript("OnUpdate", function()
+    if writ.running and writ.sent and not writ.paused and GetTime() - writ.sent > 12 then
+        writ.sent = nil
+        writ.answered = writ.qi
+        local want = writ.queue[writ.qi]
+        if want then Record(want, nil) end
+        Step()
+    end
+end)
+
+StartWrits = function()
+    if not (C_AuctionHouse and C_AuctionHouse.SendBrowseQuery) then ns.P("the writ scanner needs the newer auction house.") return end
+    if writ.running then Done("Stopped - prices found so far are kept. Click Scan to carry on.") return end
+    if scan.running then ns.P("finish the bag scan first.") return end
+    if barg.running then ns.P("stop the vendor trash bargain search first.") return end
+    if crate.running then ns.P("stop the Favor crate search first.") return end
+    if outl.running then ns.P("stop the outlier search first.") return end
+    if PostWait() > 0 then ns.P("the auction house needs a moment - try again when the countdown ends.") return end
+    P.mode = "writs"
+    local zones = SelectedZones()
+    if #zones == 0 then
+        writ.view = "zones"
+        Status("Click the zones you'd turn writs in at (as many as you like), then Scan.")
+        RefreshPanel()
+        return
+    end
+    local force, seen = IsShiftKeyDown(), {}
+    writ.queue = {}
+    local function add(name)
+        if seen[name] then return end
+        seen[name] = true
+        local rec = T().writPrices[name]
+        if force or not rec or Now() - (rec.t or 0) > FRESH then writ.queue[#writ.queue + 1] = name end
+    end
+    for _, z in ipairs(zones) do
+        for _, w in ipairs(BYZONE[z]) do add(WRIT_PREFIX .. w[1]) add(w[1]) end
+    end
+    if #writ.queue == 0 then
+        writ.view = "items"
+        Status("Every price for those zones is from the last hour. Shift-click Scan to look them all up again.")
+        RefreshPanel()
+        return
+    end
+    writ.running, writ.paused, writ.qi, writ.answered, writ.retried = true, false, 0, nil, nil
+    writ.view, writ.offset = "items", 0
+    Step()
+end
+
+---------------------------------------------------------------------------
+-- the list
+---------------------------------------------------------------------------
+local function Price(rec, n)
+    if not rec then return "|cff888888not scanned|r" end
+    if rec.none then return "|cff888888none listed|r" end
+    return Money(rec.p * (n or 1))
+end
+
+local function ItemIcon(c)
+    local id = (c.ip and c.ip.id) or (c.wp and c.wp.id)
+    local icon = id and ((C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id)))
+    return icon or "Interface\\Icons\\INV_Scroll_03"
+end
+
+local function SearchBuy(name)
+    if ns.TreasurerTabHide then ns.TreasurerTabHide() end
+    local f = AuctionHouseFrame
+    local bar = f and f.SearchBar
+    if bar and bar.SetSearchText and bar.StartSearch then
+        if f.SetDisplayMode and AuctionHouseFrameDisplayMode then pcall(f.SetDisplayMode, f, AuctionHouseFrameDisplayMode.Buy) end
+        pcall(bar.SetSearchText, bar, name)
+        pcall(bar.StartSearch, bar)
+    else
+        ns.P("search for " .. name .. " in the Buy tab.")
+    end
+end
+
+local function WritTip(row, c)
+    local w = c.w
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(WRIT_PREFIX .. w[1], 1, 0.82, 0)
+    GameTooltip:AddLine(("%s %s - +%d reputation with your trade company"):format(TIER[w[3]] or "", w[4], c.rep), 1, 1, 1, true)
+    if w[5] ~= "" then
+        GameTooltip:AddDoubleLine("Turn in to", ("%s, %s"):format(w[5], w[6]), 0.7, 0.7, 0.7, 1, 1, 1)
+    else
+        GameTooltip:AddLine("Nobody has found this customer yet - accepting the writ marks them on your map.", 1, 0.5, 0.3, true)
+    end
+    GameTooltip:AddLine(" ")
+    if c.haveWrit then
+        GameTooltip:AddDoubleLine("Writ", "in your bags", 1, 1, 1, 0.4, 0.8, 1)
+    else
+        GameTooltip:AddDoubleLine("Writ", Price(c.wp) .. (c.wp and c.wp.q and c.wp.q > 0 and (" |cff888888(%d up)|r"):format(c.wp.q) or ""), 1, 1, 1, 1, 1, 1)
+    end
+    local itemLabel = w[2] > 1 and ("%d %s"):format(w[2], w[1]) or w[1]
+    if c.need == 0 then
+        GameTooltip:AddDoubleLine(itemLabel, "in your bags", 1, 1, 1, 0.4, 0.8, 1)
+    else
+        GameTooltip:AddDoubleLine(itemLabel .. (c.have > 0 and (" (you have %d)"):format(c.have) or ""),
+            Price(c.ip, c.need) .. (c.ip and c.ip.q and c.ip.q > 0 and (" |cff888888(%d up)|r"):format(c.ip.q) or ""), 1, 1, 1, 1, 1, 1)
+    end
+    if c.total then
+        GameTooltip:AddDoubleLine("Total cost", Money(c.total), 0.2, 1, 0.2, 0.2, 1, 0.2)
+        GameTooltip:AddDoubleLine("Per 100 rep", Money(c.per * 100), 0.2, 1, 0.2, 0.2, 1, 0.2)
+    end
+    GameTooltip:AddDoubleLine("Coin Pouch (estimate)", "~" .. Money(c.pouch), 1, 1, 1, 1, 0.82, 0)
+    if c.profit then
+        GameTooltip:AddDoubleLine("Profit (estimate)", (c.profit >= 0 and "|cff33ff33+" or "|cffff5555-") .. Money(math.abs(c.profit)) .. "|r", 1, 1, 1, 1, 1, 1)
+    end
+    GameTooltip:AddLine("The pouch's gold varies; set your own estimates on /ugly > Treasurer.", 0.6, 0.6, 0.6, true)
+    if c.need > 1 then GameTooltip:AddLine("Estimate from the cheapest listing - buying that many can cost a bit more.", 0.6, 0.6, 0.6, true) end
+    local age = math.max(c.wp and c.wp.t or 0, c.ip and c.ip.t or 0)
+    if age > 0 then GameTooltip:AddLine(("Prices from %s."):format(Now() - age < 3600 and "the last hour" or (math.floor((Now() - age) / 3600) .. "h ago")), 0.6, 0.6, 0.6) end
+    GameTooltip:AddLine("Each writ can be turned in once per character.", 0.6, 0.6, 0.6, true)
+    GameTooltip:AddLine("Click: find the item in the Buy tab.  Shift-click: find the writ.", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+end
+
+local function WritClick(c, shift)
+    if shift then
+        SearchBuy(c.writName)
+        ns.P(("%s - %s."):format(c.writName, c.haveWrit and "you already have one" or (c.wc and ("cheapest " .. Money(c.wc)) or "not priced")))
+    else
+        SearchBuy(c.w[1])
+        ns.P(("%s%s for the %s writ (%s, %s) - %s."):format(c.need > 1 and (c.need .. " ") or "", c.w[1], TIER[c.w[3]] or "",
+            c.w[5] ~= "" and c.w[5] or "customer unknown", c.zone, c.ic and Money(c.ic) or "not priced"))
+    end
+end
+
+local function ZoneTip(row, s)
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(s.zone, 1, 0.82, 0)
+    local have, npcs, seenNpc = BagByName(), {}, {}
+    for _, w in ipairs(BYZONE[s.zone]) do
+        local c = Cost(w, have)
+        GameTooltip:AddDoubleLine(("%s |cff888888(%s)|r"):format(w[1], TIER[w[3]] or ""),
+            c.total and Money(c.total) or ((c.wp or c.ip) and "|cff888888not all listed|r" or "|cff888888not scanned|r"), 1, 1, 1, 1, 1, 1)
+        if w[5] ~= "" and not seenNpc[w[5]] then seenNpc[w[5]] = true npcs[#npcs + 1] = w[5] end
+    end
+    if #npcs > 0 then GameTooltip:AddLine("Customers: " .. table.concat(npcs, ", "), 0.7, 0.7, 0.7, true) end
+    if s.per then GameTooltip:AddLine(("All %d priced: %s for %d rep (%s per 100 rep)."):format(s.priced, Money(s.sum), s.rep, Money(s.per * 100)), 0.2, 1, 0.2, true) end
+    GameTooltip:AddLine("Click: pick or unpick this zone.  Shift-click: show just its writs.", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+end
+
+local function ZoneClick(s, shift)
+    if shift then
+        writ.only, writ.view, writ.offset = s.zone, "items", 0
+    else
+        Picked()[s.zone] = not Picked()[s.zone] or nil
+    end
+    RefreshPanel()
+end
+
+WritRows = function()
+    MAX_ROWS = MaxRows()
+    for i = MAX_ROWS + 1, #rows do rows[i]:Hide() end
+    local nameW = math.max(120, (P:GetWidth() or 330) - 250)
+    local have = BagByName()
+    local items = writ.view == "items"
+    local list, zones
+    if items then list, zones = ItemList(have) else list = ZoneList(have) end
+    writ.offset = math.max(0, math.min(writ.offset or 0, #list - MAX_ROWS))
+    for i = 1, MAX_ROWS do
+        local x = list[i + writ.offset]
+        local row = Row(i)
+        row.e, row.bargain, row.crate, row.outlier = nil, nil, nil, nil
+        row.writ, row.wzone = items and x or nil, (not items) and x or nil
+        row.name:SetWidth(nameW)
+        if x and items then
+            row.icon:SetTexture(ItemIcon(x))
+            row.name:SetText(("%s%s |cff888888%s|r"):format(x.w[1], x.w[2] > 1 and (" x" .. x.w[2]) or "", x.zone))
+            if x.total then
+                -- cost (writ + item) and the pouch you get back
+                row.val:SetText(("%s |cff888888cost, pouch|r ~%s"):format(Money(x.total), Money(x.pouch)))
+                row.call:SetText(("%s%s|r |cffffd200%d|r"):format(x.profit >= 0 and "|cff33ff33+" or "|cffff5555-", Money(math.abs(x.profit)), x.rep))
+            else
+                local ic = x.need == 0 and "|cff66ccffhave|r" or (x.ic and Money(x.ic) or Price(x.ip))
+                local wc = x.haveWrit and "|cff66ccffhave|r" or (x.wc and Money(x.wc) or Price(x.wp))
+                row.val:SetText(ic .. " |cff888888+ writ|r " .. wc)
+                row.call:SetText(("|cff888888pouch ~|r%s |cffffd200%d|r"):format(Money(x.pouch), x.rep))
+            end
+            row:Show()
+        elseif x then
+            row.icon:SetTexture(x.picked and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\Buttons\\UI-CheckBox-Up")
+            row.name:SetText(("%s%s |cff888888(%d)|r"):format(x.picked and "|cffffffff" or "|cffaaaaaa", x.zone, x.n) .. "|r")
+            if x.priced > 0 then
+                row.val:SetText(("%s|cff888888 for %d of %d|r"):format(Money(x.sum), x.priced, x.n))
+                row.call:SetText(("%s%s|r|cff888888/100 rep|r"):format(x.best and "|cff33ff33" or "|cffffffff", Money(x.per * 100)))
+            else
+                row.val:SetText(x.scanned and "|cff888888none listed|r" or "|cff888888not scanned|r")
+                row.call:SetText("")
+            end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    local more = #list - MAX_ROWS
+    local scroll = more > 0 and ("  |cff888888(scroll for %d more)|r"):format(more) or ""
+    if items then
+        local sum, rep, priced, gain, good = 0, 0, 0, 0, 0
+        for _, c in ipairs(list) do
+            if c.total then sum, rep, priced = sum + c.total, rep + c.rep, priced + 1 end
+            if c.profit and c.profit > 0 then gain, good = gain + c.profit, good + 1 end
+        end
+        local where = writ.only or (#zones == 1 and zones[1]) or (("%d zones"):format(#zones))
+        P.total:SetText(#list == 0 and "Nothing scanned yet - pick zones (Zones button), then Scan."
+            or (("%s: %d writs, %d priced - all of those for |cff33ff33%s|r, %d rep%s"):format(where, #list, priced, Money(sum), rep,
+                rep > 0 and (" (%s per 100)"):format(Money(sum / rep * 100)) or "")
+            .. (good > 0 and ("; %d make a profit, |cff33ff33+%s|r in all"):format(good, Money(gain)) or "") .. scroll))
+        local key = SORT_IDX[T().writSort] and T().writSort or "profit"
+        postBtn.t:SetText(("Sorted by %s - click to sort by %s"):format(SORT_LABEL[key],
+            SORT_LABEL[SORTS[(SORT_IDX[key] or 1) % #SORTS + 1]]))
+        postBtn:SetScript("OnClick", function()
+            local idx = SORT_IDX[T().writSort] or 1
+            T().writSort = SORTS[idx % #SORTS + 1]
+            writ.offset = 0
+            RefreshPanel()
+        end)
+        postBtn:Enable() postBtn:SetAlpha(1)
+    else
+        local n = #SelectedZones()
+        P.total:SetText(("%d zone%s picked. Green = least gold per rep of the zones priced so far.%s"):format(n, n == 1 and "" or "s", scroll))
+        postBtn.t:SetText(n > 0 and ("Show the writs of the %d picked zone%s"):format(n, n == 1 and "" or "s") or "Click zones to pick them")
+        postBtn:SetScript("OnClick", n > 0 and function() writ.only, writ.view, writ.offset = nil, "items", 0 RefreshPanel() end or nil)
+        if n > 0 then postBtn:Enable() postBtn:SetAlpha(1) else postBtn:Disable() postBtn:SetAlpha(0.5) end
+    end
+    if writ.running then
+        postBtn.t:SetText(("Scanning %d of %d... (click Stop to stop)"):format(writ.qi, #writ.queue))
+        postBtn:SetScript("OnClick", nil)
+        postBtn:Disable() postBtn:SetAlpha(0.5)
+    end
+end
+
+-- the view toggle (on the setting button) and the scan button
+function P.WritView()
+    writ.view = writ.view == "items" and "zones" or "items"
+    if writ.view == "zones" then writ.only = nil end
+    writ.offset = 0
+    RefreshPanel()
+end
+function P.WritLabel(wide)
+    if writ.running then return "Stop" end
+    if P.mode ~= "writs" then return "Writs" end
+    local n = #SelectedZones()
+    if not wide then return n > 0 and "Scan" or "Pick" end   -- the narrow side panel
+    return n > 0 and ("Scan %d zone%s"):format(n, n == 1 and "" or "s") or "Pick zones"
+end
+
+P.writBtn = SmallBtn(P, 90, 24, "Writs", function()
+    if P.mode ~= "writs" and not writ.running then
+        P.mode = "writs"
+        if #SelectedZones() == 0 then writ.view = "zones" end
+        Status(#SelectedZones() == 0 and "Click the zones you'd turn writs in at (as many as you like), then Scan." or "")
+        RefreshPanel()
+        return
+    end
+    StartWrits()
+end, "Writ scanner: pick the zones you'd turn Craftsman's Writs in at, and it prices every writ whose customer is there - "
+    .. "the writ and the item it asks for - cheapest first, so you can buy them cheap and compare zones. "
+    .. "Searches slowly so the auction house doesn't lock you out. Click to scan, again to stop; Shift-click scans everything again.")
+P.writBtn:SetPoint("LEFT", P.crateBtn, "RIGHT", 6, 0)   -- on the button row with Scan / Outliers / Crates
+P:EnableMouseWheel(true)
+P:SetScript("OnMouseWheel", function(_, delta)
+    if P.mode ~= "writs" then return end
+    writ.offset = math.max(0, (writ.offset or 0) - delta * 3)
+    RefreshPanel()
+end)
+P.WritTip, P.WritClick, P.WritZoneTip, P.WritZoneClick = WritTip, WritClick, ZoneTip, ZoneClick
 end
 
 local Tabs = {}   -- bag list tabs (below)
@@ -2035,15 +2706,20 @@ RefreshPanel = function()
     if not (db and P:IsShown()) then return end
     local r, g, b = ns.BorderRGB()
     P.edge:SetColorTexture(r, g, b, 0.95)
-    for _, btn in ipairs({ scanBtn, durBtn, postBtn, bargBtn, P.crateBtn, P.outlBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+    for _, btn in ipairs({ scanBtn, durBtn, postBtn, bargBtn, P.crateBtn, P.outlBtn, P.writBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+    for _, row in ipairs(rows) do row.writ, row.wzone = nil, nil end
     -- one row of buttons: full labels when docked in the AH window, short ones in the narrower side panel
     local wide = (P:GetWidth() or 0) >= 600
     local function Lbl(long, short) return wide and long or short end
+    P.writBtn.t:SetText(P.WritLabel(wide))
     P.outlBtn.t:SetText(outl.running and "Stop" or (P.mode == "outliers" and (outl.done and Lbl("Back to my bags", "Back") or "Keep going") or "Outliers"))
     P.crateBtn.t:SetText(crate.running and "Stop" or (P.mode == "crates" and Lbl("Back to my bags", "Back")
         or (crate.done and Lbl("Favor crates (done)", "Crates") or Lbl("Favor crates", "Crates"))))
     scanBtn.t:SetText(scan.running and "Stop scan" or Lbl("Scan my bags", "Scan bags"))
-    if P.mode == "crates" then
+    if P.mode == "writs" then
+        durBtn:SetWidth(Lbl(70, 62))
+        durBtn.t:SetText(writ.view == "items" and "Zones" or "Writs")
+    elseif P.mode == "crates" then
         durBtn:SetWidth(Lbl(70, 62))
         durBtn.t:SetText(db.treasurer.cratesAll and "All levels" or "My level")
     elseif P.mode == "outliers" then
@@ -2062,10 +2738,12 @@ RefreshPanel = function()
     bargBtn:SetWidth(Lbl(154, 82))
     P.outlBtn:SetWidth(Lbl(100, 72))
     P.crateBtn:SetWidth(Lbl(130, 62))
+    P.writBtn:SetWidth(Lbl(110, 60))
 
     if P.mode ~= "bags" and P.mode ~= nil then Tabs.Hide() Tabs.Place(-78) end
     if P.mode == "crates" then CrateRows() return end
     if P.mode == "outliers" then OutlierRows() return end
+    if P.mode == "writs" then WritRows() return end
     if P.mode == "bargains" then
         local total = 0
         local shown = Shown()
@@ -2333,7 +3011,7 @@ local function PlacePanel()
         P:SetFrameLevel(f:GetFrameLevel() + 300)
     else
         P:SetPoint("TOPLEFT", f, "TOPRIGHT", 6, 0)
-        P:SetSize(400, 420)   -- wide enough for the scanner buttons on one row
+        P:SetSize(460, 420)   -- wide enough for the scanner buttons on one row (writs too)
     end
 end
 
@@ -3283,6 +3961,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
         scan.running, scan.waiting = false, nil
         crate.running = false
         outl.running, outl.sent, outl.cur = false, nil, nil
+        writ.running, writ.sent, writ.paused = false, nil, false
         P:Hide()
     elseif event == "AUCTION_ITEM_LIST_UPDATE" then
         if scan.running and not Modern() then ns.Guard("Treasurer", AH.LegacyResults) end
@@ -3290,6 +3969,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
         if barg.running and not barg.paused then ns.Guard("Treasurer", BargainResults, event, arg1) end
         if crate.running then ns.Guard("Treasurer", CrateResults, event, arg1) end
         if outl.running then ns.Guard("Treasurer", OutlierResults, event, arg1) end
+        if writ.running then ns.Guard("Treasurer", WritResults, event, arg1) end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
         if scan.running then ns.Guard("Treasurer", AH.ModernResults, event, arg1) end
         if crate.running then ns.Guard("Treasurer", CrateResults, event, arg1) end
@@ -3311,6 +3991,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
         if barg.running then ns.Guard("Treasurer", PauseBargains, 60, "request dropped") end
         if crate.running then ns.Guard("Treasurer", PauseCrates, 60, "request dropped") end
         if outl.running then ns.Guard("Treasurer", PauseOutliers, 60, "request dropped") end
+        if writ.running then ns.Guard("Treasurer", PauseWrits, 60, "request dropped") end
         if waitPost then ns.Guard("Treasurer", PostFailed, "the auction house was busy - waiting a minute") end
     elseif event == "AUCTION_HOUSE_POST_WARNING" then
         if ns.DebugNote then ns.DebugNote("Treasurer: AUCTION_HOUSE_POST_WARNING for " .. tostring(waitPost and waitPost.e.name)) end
@@ -3367,7 +4048,7 @@ function M.init()
     db.treasurer.prices = type(db.treasurer.prices) == "table" and db.treasurer.prices or {}
     db.treasurer.typical = type(db.treasurer.typical) == "table" and db.treasurer.typical or {}
     db.treasurer.bankAlt = type(db.treasurer.bankAlt) == "table" and db.treasurer.bankAlt or {}
-    for _, k in ipairs({ "empty", "tries", "pending", "mailSeen", "bad", "allow", "flips", "noMail", "okPost" }) do
+    for _, k in ipairs({ "empty", "tries", "pending", "mailSeen", "bad", "allow", "flips", "noMail", "okPost", "writZones", "writPrices" }) do
         db.treasurer[k] = type(db.treasurer[k]) == "table" and db.treasurer[k] or {}
     end
     -- one-time cleanup: an earlier version counted unanswered searches as "none listed"
