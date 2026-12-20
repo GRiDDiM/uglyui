@@ -38,15 +38,15 @@ local CATALOG = {
         { "Enhancement", imbue = { "Windfury Weapon", "Flametongue Weapon" },
           auras = "Lightning Shield, Flurry, Unleashed Rage, Clearcasting, Shamanistic Rage, Maelstrom Weapon, Bloodlust, Heroism",
           hud = "Stormstrike, Earth Shock, Flame Shock, Frost Shock, Shamanistic Rage, Feral Spirit",
-          debuffs = "Flame Shock, Stormstrike, Frost Shock", ready = "", remind = { shield = true } },
+          debuffs = "Flame Shock, Stormstrike, Frost Shock", ready = "", remind = { shield = true, wolf = true } },
         { "Elemental", imbue = { "Flametongue Weapon", "Flametongue Weapon" },
           auras = "Lightning Shield, Water Shield, Clearcasting, Elemental Mastery, Nature's Swiftness, Elemental Devastation, Bloodlust, Heroism",
           hud = "Flame Shock, Earth Shock, Chain Lightning, Lava Burst, Elemental Mastery, Nature's Swiftness, Thunderstorm",
-          debuffs = "Flame Shock", ready = "", remind = { shield = true } },
+          debuffs = "Flame Shock", ready = "", remind = { shield = true, wolf = true } },
         { "Restoration", imbue = { "Earthliving Weapon", "Earthliving Weapon" },
           auras = "Water Shield, Lightning Shield, Nature's Swiftness, Tidal Waves, Tidal Force, Mana Tide, Bloodlust, Heroism",
           hud = "Nature's Swiftness, Mana Tide Totem, Riptide, Earth Shield, Chain Heal, Tidal Force",
-          debuffs = "", ready = "", remind = { shield = true } },
+          debuffs = "", ready = "", remind = { shield = true, wolf = true } },
     },
     ROGUE = {
         { "Combat", imbue = { "Instant Poison", "Deadly Poison" },
@@ -167,9 +167,11 @@ local SPEC_ALIAS = { ["Feral Combat"] = "Feral", ["Beastmastery"] = "Beast Maste
 -- Reminders: a big pulsing word when a buff you keep up is missing.
 --   any  = buff names that count (* = anything, e.g. "Seal of *")
 --   need = the spell you must know for it to apply (default: the first name)
---   when = "always" (not while dead, mounted or on a taxi), "combat", or "target" (fighting something)
+--   when = "always" (not while dead, mounted or on a taxi), "combat", "target" (fighting something),
+--          or "ooc" (out of combat, outdoors, not eating or drinking - like "always" but never in a fight)
 local REMIND = {
     shield      = { label = "Lightning / Water Shield in fights", text = "SHIELD DOWN", any = { "Lightning Shield", "Water Shield", "Earth Shield" }, when = "target" },
+    wolf        = { label = "Ghost Wolf out of combat", text = "NO WOLF FORM", any = { "Ghost Wolf" }, when = "ooc", form = true },
     snd         = { label = "Slice and Dice in fights", text = "SLICE AND DICE", any = { "Slice and Dice" }, when = "target" },
     battleShout = { label = "Battle Shout in fights", text = "BATTLE SHOUT", any = { "Battle Shout", "Commanding Shout" }, when = "combat" },
     aspect      = { label = "An aspect", text = "NO ASPECT", any = { "Aspect of *" }, need = "Aspect of the Monkey", when = "always" },
@@ -188,7 +190,7 @@ local REMIND = {
     rfury       = { label = "Righteous Fury", text = "RIGHTEOUS FURY", any = { "Righteous Fury" }, when = "always" },
 }
 local CLASS_REMIND = {
-    SHAMAN = { "shield" }, ROGUE = { "snd" }, WARRIOR = { "battleShout" }, HUNTER = { "aspect", "trueshot" },
+    SHAMAN = { "shield", "wolf" }, ROGUE = { "snd" }, WARRIOR = { "battleShout" }, HUNTER = { "aspect", "trueshot" },
     MAGE = { "intellect", "armor" }, DRUID = { "motw", "omen" }, PRIEST = { "innerFire", "fort", "shadowform" },
     WARLOCK = { "demonArmor" }, PALADIN = { "seal", "blessing", "aura", "rfury" },
 }
@@ -1488,7 +1490,12 @@ local function Reminders(buffs)
             local now = (r.when == "always" and not Busy())
                 or (r.when == "combat" and fighting and not UnitIsDeadOrGhost("player"))
                 or (r.when == "target" and fighting and Attackable())
-            if now and not HasAny(buffs, r.any) then return r.text end
+                or (r.when == "ooc" and not fighting and not Busy() and not ns.Truthy(IsIndoors and IsIndoors())
+                    and not (UnitInVehicle and ns.Truthy(UnitInVehicle("player")))
+                    and not HasAny(buffs, { "Drink", "Food", "Refreshment" }))
+            -- a form counts even if the game doesn't list it as a buff
+            local inForm = r.form and GetShapeshiftForm and (tonumber(GetShapeshiftForm()) or 0) > 0
+            if now and not inForm and not HasAny(buffs, r.any) then return r.text end
         end
     end
 end
@@ -1865,7 +1872,8 @@ function ns.HelperPage(tab)
         for _, k in ipairs(keys) do
             local r = REMIND[k]
             add("R", "check", r.label, base .. "remind." .. k, ("Big pulsing '%s' when it's missing%s."):format(r.text,
-                r.when == "target" and " in a fight" or (r.when == "combat" and " in combat" or "")))
+                r.when == "target" and " in a fight" or (r.when == "combat" and " in combat"
+                or (r.when == "ooc" and " out of combat (not indoors, mounted, eating or drinking)" or ""))))
         end
     end
     if IS_SHAMAN then

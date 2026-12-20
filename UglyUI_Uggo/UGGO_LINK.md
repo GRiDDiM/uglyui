@@ -106,6 +106,22 @@ Any language and any schedule. Every few minutes it should:
 - **Your AI:** a provider with `missed(question)` gets what he can't answer; one with `taught(question, answer)` hears what you teach him,
   so your AI can learn it too.
 
+## Help train Uggo (send your log)
+
+Uggo writes down every question he can't answer, plus whatever you teach him, in his own small file. It has
+no character names and nothing else from your settings. `/uggo missed` lists it, `/uggo missed clear` empties it,
+`/uggo share` tells you what to send. Switch it off in /ugly > Uggo ("Log questions he can't answer").
+
+Send these to **Ugly Shammy on CurseForge** (UglyUI page, author uUIDev). Type `/reload` first so WoW saves the file.
+
+| File | Who | What's in it |
+|---|---|---|
+| `WTF\Account\<ACCOUNT>\SavedVariables\UglyUI_Uggo.lua` | Everyone | `UggoTrainingDB`: missed questions (times asked, zone, level, class, faction, UglyUI version, Link on/off) and taught answers |
+| Your companion's `WTF\...\SavedVariables\<Companion>.lua` | Uggo Link users, optional | The questions it passed to your AI (`missed`) |
+| Your companion's `Interface\AddOns\<Companion>\Inbox.lua` | Uggo Link users, optional | Your AI's answers. May hold private chat, so look it over first |
+
+Never send your sync's config file: that's where API keys live.
+
 ## Chatrooms
 
 A provider's `targets()` can list rooms and people (`{ key = "room", label = "THE ROOM" }, { key = "dm:alice", label = "DM Alice" }`).

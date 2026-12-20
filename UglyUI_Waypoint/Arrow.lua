@@ -34,6 +34,22 @@ local function N(v)
     return v
 end
 
+-- x, y from a map position. Some clients hand back a plain {x=, y=} table whose GetXY errors, so read the
+-- fields first and only then try GetXY (protected)
+local function XY(pos)
+    if type(pos) ~= "table" and type(pos) ~= "userdata" then return end
+    local x, y
+    local okf = pcall(function() x, y = pos.x, pos.y end)
+    if not (okf and type(x) == "number" and type(y) == "number") then
+        x, y = nil, nil
+        if pos.GetXY then
+            local ok, a, b = pcall(pos.GetXY, pos)
+            if ok then x, y = a, b end
+        end
+    end
+    return N(x), N(y)
+end
+
 local f = CreateFrame("Button", "UglyUIArrow", UIParent)
 f:SetSize(64, 64)
 f:SetMovable(true)
@@ -65,8 +81,7 @@ local function PlayerMapPos()
     if not map then return end
     local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
     if not pos then return end
-    local x, y = pos:GetXY()
-    x, y = N(x), N(y)
+    local x, y = XY(pos)
     if not (x and y) or (x == 0 and y == 0) then return end
     return map, x, y
 end
@@ -144,11 +159,23 @@ end
 function ns.ArrowSetQuest(id)
     db = db or ns.GetDB()
     db.arrow.quest = id
+    if id then db.arrow.pin = nil end
     f.cT = 0   -- pick the new target right away
     if id and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, id) end
     if ns.QuestsChanged then ns.QuestsChanged() end
 end
 function ns.ArrowQuest() db = db or ns.GetDB() return db and db.arrow and db.arrow.quest end
+-- point at your map pin (Uggo's "Point at my pin"); false if there's no pin
+function ns.ArrowPointPin()
+    db = db or ns.GetDB()
+    if not (C_Map.HasUserWaypoint and C_Map.HasUserWaypoint()) then return false end
+    db.arrow.quest, db.arrow.pin = nil, true
+    if not db.arrow.enabled then db.arrow.enabled = true f:Show() end
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+    f.cT = 0
+    if ns.QuestsChanged then ns.QuestsChanged() end
+    return true
+end
 
 -- your body, while you're a ghost: look on this map, then the zone / continent above it
 local function CorpseSpot(pMap)
@@ -157,9 +184,8 @@ local function CorpseSpot(pMap)
     local map, hops = pMap, 0
     while map and map > 0 and hops < 4 do
         local ok, pos = pcall(C_DeathInfo.GetCorpseMapPosition, map)
-        if ok and type(pos) == "table" and pos.GetXY then
-            local x, y = pos:GetXY()
-            x, y = N(x), N(y)
+        if ok and pos then
+            local x, y = XY(pos)
             if x and y and (x > 0 or y > 0) then return map, x, y end
         end
         local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map)
@@ -168,24 +194,62 @@ local function CorpseSpot(pMap)
     end
 end
 
+-- your map pin (ctrl-click on the world map), if there is one: map, x, y
+local function PinSpot()
+    if not (C_Map.HasUserWaypoint and C_Map.HasUserWaypoint()) then return end
+    local okp, pt = pcall(C_Map.GetUserWaypoint)
+    pt = okp and pt or nil
+    if pt and pt.position and pt.uiMapID then
+        local x, y = XY(pt.position)
+        if x and y then return pt.uiMapID, x, y end
+    end
+    -- backup 1: the pin's spot on its own map, or on the map you're on
+    if C_Map.GetUserWaypointPositionForMap then
+        local maps = { pt and pt.uiMapID, C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") }
+        for _, m in ipairs(maps) do
+            if m then
+                local ok, pos = pcall(C_Map.GetUserWaypointPositionForMap, m)
+                if ok and pos then
+                    local x, y = XY(pos)
+                    if x and y and (x > 0 or y > 0) then return m, x, y end
+                end
+            end
+        end
+    end
+    -- backup 2: the pin's chat link reads "worldmap:<map>:<x>:<y>" (x and y in hundredths of a percent)
+    if C_Map.GetUserWaypointHyperlink then
+        local ok, link = pcall(C_Map.GetUserWaypointHyperlink)
+        if ok and type(link) == "string" then
+            local m, x, y = link:match("worldmap:(%d+):(%d+):(%d+)")
+            if m then return tonumber(m), tonumber(x) / 10000, tonumber(y) / 10000 end
+        end
+    end
+end
+local function PinFocused()
+    return C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint and C_SuperTrack.IsSuperTrackingUserWaypoint()
+end
+function ns.ArrowPinSpot() return PinSpot() end
+function ns.ArrowOnPin() db = db or ns.GetDB() return (PinFocused() or (db and db.arrow and db.arrow.pin)) and PinSpot() ~= nil end
+
 -- where should the arrow point?  returns map, x, y, label, isPin
 local function FindTarget(pMap, px, py)
     if db.arrow.corpse ~= false then
         local m, x, y = CorpseSpot(pMap)
         if m then return m, x, y, "Your corpse" end
     end
+    -- the pin you clicked to focus (or asked Uggo to point at) beats a quest picked earlier
+    if PinFocused() or db.arrow.pin then
+        local m, x, y = PinSpot()
+        if m then return m, x, y, "Map pin", true end
+    end
     local forced = db.arrow.quest
     if forced then
         local m, x, y = ForcedSpot(forced, pMap)
         if m then return m, x, y, QuestTitle(forced) end
     end
-    if C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() then
-        local pt = C_Map.GetUserWaypoint()
-        if pt and pt.position then
-            local x, y = pt.position:GetXY()
-            x, y = N(x), N(y)
-            if x and y then return pt.uiMapID, x, y, "Map pin", true end
-        end
+    do
+        local m, x, y = PinSpot()
+        if m then return m, x, y, "Map pin", true end
     end
     if not db.arrow.autoQuest then return end
     local spots = QuestsOnMap(pMap)
@@ -236,7 +300,14 @@ f:SetScript("OnUpdate", function(self, dt)
     local now = GetTime()
     if pMap and (pMap ~= self.cMap or now - (self.cT or 0) > 0.5) then
         self.cMap, self.cT = pMap, now
-        self.c = { FindTarget(pMap, px, py) }
+        -- if anything goes wrong, drop the old target rather than keep pointing at it (your corpse after you rez...)
+        local res = { pcall(FindTarget, pMap, px, py) }
+        if res[1] then
+            self.c = { res[2], res[3], res[4], res[5], res[6] }
+        else
+            self.c = nil
+            if ns.LogError then pcall(ns.LogError, "Arrow", tostring(res[2])) end
+        end
     end
     if pMap and self.c then tMap, tx, ty, label, isPin = self.c[1], self.c[2], self.c[3], self.c[4], self.c[5] end
     if not tMap then
@@ -253,8 +324,18 @@ f:SetScript("OnUpdate", function(self, dt)
     if c1 and c2 and c1 == c2 then
         dNorth, dWest = wx2 - wx1, wy2 - wy1
         yards = math.sqrt(dNorth * dNorth + dWest * dWest)
-    else
+    elseif tMap == pMap then
         dNorth, dWest = -(ty - py), -(tx - px)
+    else
+        -- on another continent (or a map we can't line up with yours): say where, don't guess a direction
+        local info = C_Map.GetMapInfo and C_Map.GetMapInfo(tMap)
+        self.arrow:SetRotation(0)
+        self.arrow:SetVertexColor(0.6, 0.6, 0.7)
+        self.arrow:SetAlpha(0.35)
+        self.glow:SetAlpha(0)
+        self.dist:SetText((info and info.name or "Far away") .. ((c1 and c2 and c1 ~= c2) and " - other continent" or ""))
+        self.title:SetText(A.showTitle and label or "")
+        return
     end
     local facing = GetPlayerFacing and N(GetPlayerFacing())
     if not facing then   -- not available indoors in some instances
@@ -289,6 +370,7 @@ f:SetScript("OnClick", function()
     if db.arrow.quest then ns.ArrowSetQuest(nil) ns.P("stopped pointing at that quest.") return end
     if C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() then
         pcall(C_Map.ClearUserWaypoint)
+        db.arrow.pin = nil
         ns.P("map pin cleared.")
     end
 end)
@@ -305,13 +387,32 @@ f:SetScript("OnLeave", function() GameTooltip:Hide() end)
 -- a new map pin (ctrl-click on the map) takes over from a tracker pick
 local pinEv = CreateFrame("Frame")
 pcall(pinEv.RegisterEvent, pinEv, "USER_WAYPOINT_UPDATED")
+pcall(pinEv.RegisterEvent, pinEv, "SUPER_TRACKING_CHANGED")
 pcall(pinEv.RegisterEvent, pinEv, "QUEST_TURNED_IN")
 pcall(pinEv.RegisterEvent, pinEv, "QUEST_REMOVED")
 pinEv:SetScript("OnEvent", function(_, e, qid)
     f.cT = 0
     if not (db and db.arrow) then return end
     if e == "USER_WAYPOINT_UPDATED" then
-        if C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() and db.arrow.quest then ns.ArrowSetQuest(nil) end
+        local has = C_Map.HasUserWaypoint and C_Map.HasUserWaypoint()
+        if has and db.arrow.quest then ns.ArrowSetQuest(nil) end
+        if not has then db.arrow.pin = nil end
+    elseif e == "SUPER_TRACKING_CHANGED" then
+        -- you clicked your pin to focus it: point there (and let go of a quest picked earlier)
+        if PinFocused() and C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() then
+            db.arrow.quest, db.arrow.pin = nil, true
+        elseif C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID then
+            local q = N(C_SuperTrack.GetSuperTrackedQuestID())
+            if q and q ~= 0 then
+                -- you focused a quest instead (clicked it on the map or in the map's quest list): point at THAT one.
+                -- A quest picked earlier (tracker click, auto-arrow on accept) used to win over it, so the arrow never moved.
+                db.arrow.pin = nil
+                if q ~= db.arrow.quest then
+                    db.arrow.quest = q
+                    if ns.QuestsChanged then ns.QuestsChanged() end
+                end
+            end
+        end
     elseif qid and qid == db.arrow.quest then
         -- the quest it was pointing at is handed in (or abandoned): stop pointing at it
         ns.ArrowSetQuest(nil)
@@ -344,6 +445,7 @@ SlashCmdList.UGLYUIWAY = function(msg)
     if ok then
         if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
         ns.ArrowSetQuest(nil)
+        db.arrow.pin = true
         ns.P(("pinned %s, %s"):format(x, y))
     end
 end

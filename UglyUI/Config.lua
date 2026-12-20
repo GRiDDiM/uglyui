@@ -592,6 +592,9 @@ PAGES[#PAGES + 1] = { "General", function(p)
         "No red 'Spell is not ready yet' / 'Ability is not ready yet' text and no voice line when you mash a button on cooldown. Other errors still show.")
     Checkbox(p, R, -164, "Hide 'not enough energy' too", "quietResource",
         "Also hides 'Not enough energy / rage / mana', 'No combo points' and 'You have no target'.")
+    Checkbox(p, R, -188, "Resize grips on windows", "resizeGrips",
+        "A drag corner at the bottom-right of UglyUI's panels (bags, Uggo, Treasurer, vendor list...) and Blizzard's windows (character, spellbook, vendor, quest log, map...). "
+        .. "Drag it to make the panel bigger or smaller; right-click it for normal size. 'Reset positions & size' puts them all back.")
 
     Heading(p, R, -62, "Out-of-combat fade")
     Stepper(p, R, -80, "Faded opacity", "fadeAlpha", 0.05, 0, 1, "%.2f",
@@ -876,32 +879,77 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
     Checkbox(p, L, -240, "Combat calls", "uggo.combatCalls", "In a fight his bubble shows what to press next (with the spell's icon), "
         .. "when to switch to AoE (counts the enemies on you), interrupts, cooldowns that are ready and debuffs that fell off. "
         .. "Shaman and Rogue for now. Anything the game hides in combat is skipped, never guessed.")
-    PushButton(p, L, -274, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
+    Checkbox(p, L, -264, "Log questions he can't answer", "uggo.logMissed", "He writes down questions he couldn't answer (and what you "
+        .. "teach him) in their own small file - no character names. |cffffd200/uggo missed|r shows the list, |cffffd200/uggo share|r says where the file is.")
+    Checkbox(p, L, -288, "Ask me to help train him", "uggo.trainHint", "When he can't answer, he asks you to pass the log to Ugly Shammy "
+        .. "on CurseForge. With Uggo Link connected he only reminds you about once a week.")
+    PushButton(p, L, -322, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
         "Show Uggo", "Brings him back if you closed him.")
-    PushButton(p, L, -302, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
+    PushButton(p, L, -350, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
         "Tips again", "Forgets which first-time tips you've seen, so he shows them again.")
     Heading(p, R, -90, "Using him")
     Note(p, R, -108, "Click his face (or What now?) for the next thing to do: hand in a quest, spend a talent point, "
         .. "sell junk, the best zone for XP...\n\nType a question in the box and press Enter: \"how do I repair\", "
         .. "\"what are combo points\", \"where do I turn in\".\n\nRight-click his face or the _ to shrink him to a head - "
         .. "it bounces when he has something to say. Drag his face to move him (|cffffd200/uggo home|r puts him back above chat). x hides him (/uggo brings him back).")
-    NoteL(p, L, -336, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
+    NoteL(p, L, -384, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
         .. "and says so when he doesn't know. " .. UggoCredits() .. " Teach him your own answers: "
         .. "|cffffd200/uggo teach where is the mailbox = next to the inn|r (|cffffd200/uggo taught|r lists them, |cffffd200/uggo forget|r drops one).")
 end }
 
+local petsTab = 1   -- which Pets tab was open last (kept while you play)
 PAGES[#PAGES + 1] = { "Pets", function(p)
-    Heading(p, L, -6, "Ugly Pets")
-    Note(p, L, -24, "A little buddy that tags along behind you. Click one to pick it. |cffffd200/upets|r hides or shows it, "
-        .. "|cffffd200/upets list|r names them all." .. (ns.PETS_PACK and "" or " |cffffd200More pets and pet battles:|r get the Ugly Pets Pack addon."))
-    -- the pet picker: one tile per pet with its picture
+    -- three tabs so everything fits in the window: PICK PETS / LOOK & FOLLOW / BATTLES
+    local subs, tbtn = {}, {}
+    local function ShowTab(n)
+        petsTab = n
+        for i, f in ipairs(subs) do f:SetShown(i == n) end
+        for i, t in ipairs(tbtn) do
+            t.sel:SetShown(i == n)
+            t.bar:SetShown(i == n)
+            t.label:SetTextColor(i == n and 1 or 0.7, i == n and 1 or 0.7, i == n and 1 or 0.74)
+        end
+    end
+    for i, name in ipairs({ "PICK PETS", "LOOK & FOLLOW", "BATTLES" }) do
+        local t = CreateFrame("Button", nil, p)
+        t:SetSize(140, 24)
+        t:SetPoint("TOPLEFT", L + (i - 1) * 146, -2)
+        Frame1px(t, 0.85)
+        t.sel = Paint(t:CreateTexture(nil, "BORDER"), "sel")
+        t.sel:SetPoint("TOPLEFT", 1, -1)
+        t.sel:SetPoint("BOTTOMRIGHT", -1, 1)
+        t.bar = Paint(t:CreateTexture(nil, "OVERLAY"), "edge")
+        t.bar:SetHeight(2)
+        t.bar:SetPoint("BOTTOMLEFT", 1, 1)
+        t.bar:SetPoint("BOTTOMRIGHT", -1, 1)
+        local hl = Paint(t:CreateTexture(nil, "HIGHLIGHT"), "hl")
+        hl:SetPoint("TOPLEFT", 1, -1)
+        hl:SetPoint("BOTTOMRIGHT", -1, 1)
+        t.label = t:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        t.label:SetPoint("CENTER", 0, 1)
+        t.label:SetText(name)
+        t:SetScript("OnClick", function() ShowTab(i) end)
+        tbtn[i] = t
+        local f = CreateFrame("Frame", nil, p)
+        f:SetPoint("TOPLEFT", 0, -34)
+        f:SetPoint("BOTTOMRIGHT")
+        subs[i] = f
+    end
+
+    ---------------------------------------------------------------- PICK PETS
+    local s1 = subs[1]
+    local hint = s1:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("TOPLEFT", L, -2)
+    hint:SetWidth(510)
+    hint:SetJustifyH("LEFT")
     local list = ns.PETS_LIST or {}
     local TW, TH, GAP, COLS = 96, 100, 6, 5
+    local GY = -34
     local tiles = {}
     for i, def in ipairs(list) do
-        local t = CreateFrame("Button", nil, p)
+        local t = CreateFrame("Button", nil, s1)
         t:SetSize(TW, TH)
-        t:SetPoint("TOPLEFT", L + ((i - 1) % COLS) * (TW + GAP), -56 - math.floor((i - 1) / COLS) * (TH + GAP))
+        t:SetPoint("TOPLEFT", L + ((i - 1) % COLS) * (TW + GAP), GY - math.floor((i - 1) / COLS) * (TH + GAP))
         Frame1px(t, 0.6)
         t.sel = Paint(t:CreateTexture(nil, "BORDER"), "sel")
         t.sel:SetPoint("TOPLEFT", 1, -1)
@@ -924,69 +972,94 @@ PAGES[#PAGES + 1] = { "Pets", function(p)
         local name = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         name:SetPoint("BOTTOM", 0, 6)
         name:SetText(def.name)
+        -- follower number (1 = your main pet) on the pets that are following you
+        t.num = t:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        t.num:SetPoint("TOPRIGHT", -6, -4)
         t:SetScript("OnClick", function()
-            if ns.PetsSet then ns.PetsSet(def.key) end
+            if ns.PetsPick then ns.PetsPick(def.key) elseif ns.PetsSet then ns.PetsSet(def.key) end
             ns.SafeApply()
         end)
         Tip(t, def.name, def.desc)
         t.key = def.key
         tiles[#tiles + 1] = t
     end
+    local y = GY - math.max(1, math.ceil(#list / COLS)) * (TH + GAP) - 8
+    Choice(s1, L, y, 206, "Followers", "pets.followers", { "1", "2", "3" },
+        "How many pets follow you (up to 3). With 2 or 3, click pets in the list to choose who follows you; "
+        .. "any open slot is filled from your battle team (Ugly Pets Pack). Also |cffffd200/upets follow 1-3|r.")
+    Checkbox(s1, R, y + 2, "Show my pet", "pets.show", "Hide or show your pets without turning the module off. Also |cffffd200/upets|r.")
+    Checkbox(s1, R, y - 22, "Random pet each login", "pets.random", "A different main pet keeps you company every time you log in.")
     widgets[#widgets + 1] = { Refresh = function()
-        local cur = Get("pets.pet") or "uggo"
+        local want = math.max(1, math.min(3, tonumber(Get("pets.followers")) or 1))
+        local active = ns.PetsActive and ns.PetsActive() or { Get("pets.pet") or "uggo" }
+        local pos = {}
+        for i, k in ipairs(active) do pos[k] = i end
         for _, t in ipairs(tiles) do
             if ns.PetsPortrait then ns.PetsPortrait(t.pic, t.key) end   -- follows the Look setting
-            local on = t.key == cur
-            t.sel:SetShown(on)
-            for _, e in ipairs(t.edge) do e:SetShown(on) end
+            local n = pos[t.key]
+            t.sel:SetShown(n ~= nil)
+            for _, e in ipairs(t.edge) do e:SetShown(n ~= nil) e:SetAlpha(n == 1 and 1 or 0.6) end
+            t.num:SetText(want > 1 and n and tostring(n) or "")
+        end
+        if want == 1 then
+            hint:SetText("Click a pet to make it yours. Set |cffffd200Followers|r to 2 or 3 to have more pets walk with you. "
+                .. "|cffffd200/upets|r hides or shows it." .. (ns.PETS_PACK and "" or " More pets and pet battles: get the Ugly Pets Pack addon."))
+        else
+            hint:SetText(("%d pets follow you (numbered). Click a pet to add it, click a numbered pet to make it your main pet (|cffffd2001|r). "
+                .. "Lower |cffffd200Followers|r to have fewer."):format(want))
         end
     end }
-    local y = -56 - math.max(1, math.ceil(#list / COLS)) * (TH + GAP) - 10
-    Checkbox(p, L, y, "Show my pet", "pets.show", "Hide or show your pet without turning the module off. Also |cffffd200/upets|r.")
-    Checkbox(p, L, y - 24, "Random pet each login", "pets.random", "A different pet keeps you company every time you log in.")
-    Choice(p, L, y - 54, 206, "Side", "pets.side", { "auto", "left", "right" },
+
+    ---------------------------------------------------------------- LOOK & FOLLOW
+    local s2 = subs[2]
+    Choice(s2, L, -4, 206, "Side", "pets.side", { "auto", "left", "right" },
         "Auto: it keeps whichever side of you it's on after you turn, avoids being hidden behind you, and strolls over to the other side now and then. Left / Right: always that side.")
-    Slider(p, L, y - 84, "Size", "pets.size", 0.05, 0.5, 2, "%.2f", "How big your pet is.")
-    Slider(p, L, y - 122, "Distance behind you", "pets.back", 0.1, 1, 5, "%.1f", "How many yards behind you it walks (smaller pets stay a bit closer).")
-    PushButton(p, L, y - 164, 206, "Reset pet settings", function()
+    Slider(s2, L, -36, "Size", "pets.size", 0.05, 0.5, 2, "%.2f", "How big your pets are.")
+    Slider(s2, L, -76, "Distance behind you", "pets.back", 0.1, 1, 5, "%.1f", "How many yards behind you it walks (smaller pets stay a bit closer).")
+    Stepper(s2, L, -120, "Camera tilt guess", "pets.pitch", 2, -10, 60, nil,
+        "Addons can't read the camera's tilt, so it's guessed. Raise it if your pet seems to float, lower it if it sinks into the ground.")
+    PushButton(s2, L, -160, 206, "Reset pet settings", function()
         if ns.PetsCommand then ns.PetsCommand("reset") end
         ns.SafeApply()
-    end, "Reset", "Size, side, fades and the camera guesses go back to the defaults. Keeps your pet.")
-    Heading(p, R, y, "Fade out")
-    Checkbox(p, R, y - 18, "While swimming", "pets.fadeSwim", "It fades out in the water and pops back next to you when you climb out.")
-    Checkbox(p, R, y - 42, "Inside buildings", "pets.fadeIndoors", "Fades out indoors, where the camera gets cramped. Most dungeons count as indoors too.")
-    Checkbox(p, R, y - 66, "In combat", "pets.fadeCombat", "Fades out when a fight starts and back in a moment after it ends.")
-    Checkbox(p, R, y - 90, "See-through over mobs", "pets.fadeMobs", "Goes see-through when it stands over a mob on your screen. Works for mobs that show a nameplate.")
-    Stepper(p, R, y - 122, "Camera tilt guess", "pets.pitch", 2, -10, 60, nil,
-        "Addons can't read the camera's tilt, so it's guessed. Raise it if your pet seems to float, lower it if it sinks into the ground.")
-    PushButton(p, L, y - 200, 206, "Battle team & practice", function()
+    end, "Reset", "Size, side, fades and the camera guesses go back to the defaults. Keeps your pets.")
+    Heading(s2, R, -4, "Fade out")
+    Checkbox(s2, R, -22, "While swimming", "pets.fadeSwim", "It fades out in the water and pops back next to you when you climb out.")
+    Checkbox(s2, R, -46, "Inside buildings", "pets.fadeIndoors", "Fades out indoors, where the camera gets cramped. Most dungeons count as indoors too.")
+    Checkbox(s2, R, -70, "In combat", "pets.fadeCombat", "Fades out when a fight starts and back in a moment after it ends.")
+    Checkbox(s2, R, -94, "See-through over mobs", "pets.fadeMobs", "Goes see-through when it stands over a mob on your screen. Works for mobs that show a nameplate.")
+
+    ---------------------------------------------------------------- BATTLES
+    local s3 = subs[3]
+    PushButton(s3, L, -4, 206, "Battle team & practice", function()
         if ns.PetsSyncCommand then ns.PetsSyncCommand("practice") end
     end, "Battle team & practice", "Pick your team of 3, then practice against a random computer team or take on a boss (Milktea, Mecha-Uggo, King Gloop). Needs the Ugly Pets Pack. "
         .. "To battle a friend who runs UglyUI: right-click them, or target them and type |cffffd200/upets battle|r.")
-    PushButton(p, R, y - 200, 206, "UglyUI players seen", function()
+    PushButton(s3, R, -4, 206, "UglyUI players seen", function()
         if ns.PetsSyncCommand then ns.PetsSyncCommand("who") end
     end, "UglyUI players seen", "Lists the UglyUI players who said hi this session (guild, group, or someone you targeted) and their pets. "
         .. "Their pets show next to their friendly nameplates. |cffffd200/upets others|r turns that off.")
     -- UglyUI players who have the Ugly Pets Pack and can battle (they say hi in guild / group / when targeted)
-    Heading(p, L, y - 232, "Players you can battle")
+    Heading(s3, L, -44, "Players you can battle")
+    local by = -44
     local brows = {}
-    for i = 1, 8 do
+    for i = 1, 16 do
         local x, row = (i % 2 == 1) and L or R, math.floor((i - 1) / 2)
-        local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        fs:SetPoint("TOPLEFT", x, y - 256 - row * 24) fs:SetWidth(138) fs:SetJustifyH("LEFT") fs:SetWordWrap(false)
-        local b = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-        b:SetSize(64, 20) b:SetPoint("TOPLEFT", x + 140, y - 252 - row * 24) b:SetText("Battle")
+        local fs = s3:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("TOPLEFT", x, by - 24 - row * 26) fs:SetWidth(160) fs:SetJustifyH("LEFT") fs:SetWordWrap(false)
+        local b = CreateFrame("Button", nil, s3, "UIPanelButtonTemplate")
+        b:SetSize(64, 20) b:SetPoint("TOPLEFT", x + 166, by - 20 - row * 26) b:SetText("Battle")
         b:SetScript("OnClick", function(self) if self.who and ns.PetsSyncCommand then ns.PetsSyncCommand("battle", self.who) end end)
         brows[i] = { fs = fs, b = b }
     end
-    local bnote = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    bnote:SetPoint("TOPLEFT", L, y - 256) bnote:SetWidth(440) bnote:SetJustifyH("LEFT")
+    local bnote = s3:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    bnote:SetPoint("TOPLEFT", L, by - 24) bnote:SetWidth(480) bnote:SetJustifyH("LEFT")
     widgets[#widgets + 1] = { Refresh = function()
-        local list = {}
-        for who, u in pairs(ns.PetsUsers or {}) do if u.pack then list[#list + 1] = { who = who, u = u } end end
-        table.sort(list, function(a, b) return a.who < b.who end)
+        local plist = {}
+        for who, u in pairs(ns.PetsUsers or {}) do if u.pack then plist[#plist + 1] = { who = who, u = u } end end
+        table.sort(plist, function(a, b) return a.who < b.who end)
+        local max = #brows
         for i, r in ipairs(brows) do
-            local e = list[i]
+            local e = plist[i]
             if e and ns.PETS_PACK then
                 local def = ns.PETS_BY_KEY and ns.PETS_BY_KEY[e.u.pet]
                 r.fs:SetText(e.who .. " |cff999999- " .. (def and def.name or e.u.pet) .. "|r")
@@ -995,12 +1068,12 @@ PAGES[#PAGES + 1] = { "Pets", function(p)
             else r.fs:Hide() r.b:Hide() end
         end
         if not ns.PETS_PACK then bnote:SetText("Pet battles need the Ugly Pets Pack addon (both players).") bnote:Show()
-        elseif #list == 0 then bnote:SetText("Nobody yet. UglyUI players with the pack show up here when they're in your guild or group, or when you target them.") bnote:Show()
-        elseif #list > 8 then bnote:Hide() brows[8].fs:SetText(("+%d more - /upets who"):format(#list - 7)) brows[8].b:Hide()
+        elseif #plist == 0 then bnote:SetText("Nobody yet. UglyUI players with the pack show up here when they're in your guild or group, or when you target them.") bnote:Show()
+        elseif #plist > max then bnote:Hide() brows[max].fs:SetText(("+%d more - /upets who"):format(#plist - max + 1)) brows[max].b:Hide()
         else bnote:Hide() end
     end }
-    Choice(p, R, y - 164, 206, "Followers", "pets.followers", { "1", "2", "3" },
-        "How many pets follow you. 2 or 3 adds pets from your battle team (Ugly Pets Pack, |cffffd200/upets team|r). Also |cffffd200/upets follow 1-3|r.")
+
+    ShowTab(petsTab)
 end }
 
 PAGES[#PAGES + 1] = { "Games", function(p)
@@ -1681,6 +1754,10 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
     Checkbox(p, L, -384, "Open on the Treasurer tab", "treasurer.openTab", "The auction house opens straight to the Treasurer tab (click Buy for Blizzard's view).")
     Checkbox(p, L, -432, "Auto repair at vendors", "treasurer.autoRepair",
         "Repairs all your gear whenever you open a vendor that can repair, and says what it cost in chat.")
+    Checkbox(p, L, -456, "A / V / T letters on bag items", "treasurer.bagMarks",
+        "After a bag scan at the auction house, a big letter on each item in your bags: A = auction it, V = vendor it, T = try it (nobody's selling).")
+    Checkbox(p, L, -480, "Vendor list at vendors", "treasurer.vendorList",
+        "At a vendor, a list of everything marked V with a checkbox each, and a 'Sell all marked' button. Unchecked items stay unchecked next time.")
     Checkbox(p, L, -408, "Theme the auction house", "treasurer.skinAH",
         "Dark backdrop, borders in your color and clean tabs on the auction house window. Turning it off fully needs a /reload.")
     Heading(p, R, -368, "Mailbox gold")
@@ -2372,7 +2449,7 @@ PAGES[#PAGES + 1] = { "Quests", function(p)
     Note(p, L, -380, "In the tracker:\n|cffffd200Click|r a quest - the waypoint arrow points at it (click again to stop)\n"
         .. "|cffffd200Shift-click|r - quest log   |cffffd200Ctrl-click|r - world map\n|cffffd200Right-click|r - menu: share, hide, abandon...\n"
         .. "Click the title to fold it, right-click it to switch between all quests and this zone. Click a zone to fold it.\n\n"
-        .. "On the map, click a quest's dot to point the arrow there.\n\nQuest spots come from the game's own quest map data. "
+        .. "On the map, click a quest's marker to point the arrow there; right-click it to skip it, mark it important or abandon it.\n\nQuest spots come from the game's own quest map data. "
         .. "Quests the game has no map spot for show in the tracker but not on the map. |cffffd200/uq|r folds the tracker, "
         .. "|cffffd200/uq probe|r says what quest data the game gives for the map you're on.")
 end }
@@ -2447,8 +2524,11 @@ PAGES[#PAGES + 1] = { "Quest log", function(p)
     Checkbox(p, R, -422, "'skip?' on quest log rows", "quests.skipTags",
         "Suggested quests get an orange 'skip?' on their row in the quest log; hover it for why. "
         .. "Quest details also say 'skippable' or 'leads somewhere'.")
+    Checkbox(p, R, -446, "Skip box on zone headers", "quests.skipBoxes",
+        "A checkbox on each zone header in the quest log to skip or unskip every quest in that zone at once. "
+        .. "Single quests are skipped from the Skip list (click one there to read it first). Skipping never abandons anything.")
     Note(p, L, -426, "Pick a quest and click Skip (top of its details, next to Back): it leaves your tracker, zone counts and focus, and won't be auto-accepted again. "
-        .. "The Skip list can abandon every skipped quest at once.")
+        .. "The Skip list can abandon every skipped quest at once, and remembers who gave them to you so you can go back.")
         :SetPoint("RIGHT", p, "LEFT", R - 14, 0)
 end }
 

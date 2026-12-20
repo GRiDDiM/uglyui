@@ -55,6 +55,10 @@ local M = {
         outlierPosted = 4,    -- ...on items with at least this many up
         outlierMin    = 5000, -- ...and flipping it makes at least this much (copper)
         typical   = {},       -- [itemID] = { p = usual unit price (median of the listings), t = time seen }
+        marks     = {},       -- [itemID] = "A" auction / "V" vendor / "T" try: the last scan's call (letters on bag items)
+        bagMarks  = true,     -- show those letters on your bag items
+        vendorList = true,    -- at a vendor: list of items marked vendor, with checkboxes and "Sell all marked"
+        vendorKeep = {},      -- [itemID] = true: unchecked in that list (stays unchecked)
     },
 }
 ns.RegisterModule(M)
@@ -181,7 +185,8 @@ local function KnownBuggy(e)
     return not (T.okPost[e.id] or T.allow[e.id])
 end
 
-local function Judge(e)
+local Judge
+local function JudgeCall(e)
     local bad = db.treasurer.bad[e.id]
     if (bad and (bad.n or 0) >= 2) or KnownBuggy(e) then
         e.call, e.ahTotal, e.vendorTotal, e.ah = "buggy", 0, e.sell * e.count, nil
@@ -221,6 +226,39 @@ local function Judge(e)
     e.call = (e.ahTotal > bar) and "auction" or "vendor"
 end
 
+-- remember the call as a letter for the bag window (A auction, V vendor, T try); a fresh "nobody lists it,
+-- not trying" clears it, an item not scanned yet keeps whatever it had
+local MARK = { auction = "A", vendor = "V", buggy = "V", try = "T" }
+Judge = function(e)
+    JudgeCall(e)
+    local T = db.treasurer
+    T.marks = T.marks or {}
+    local m = MARK[e.call]
+    if m then T.marks[e.id] = m elseif e.call == "none" then T.marks[e.id] = nil end
+end
+-- forget the letter (and the vendor-list checkbox) of anything that's no longer in your bags.
+-- Reads item IDs straight from the slots, and does nothing if the bags read as empty (not loaded yet at login).
+local function PruneMarks()
+    local T = db.treasurer
+    if not (T.marks and next(T.marks)) and not (T.vendorKeep and next(T.vendorKeep)) then return end
+    local have, any = {}, false
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, NumSlots(bag) do
+            local id = SlotInfo(bag, slot)
+            if id then have[id], any = true, true end
+        end
+    end
+    if not any then return end
+    for id in pairs(T.marks or {}) do if not have[id] then T.marks[id] = nil end end
+    for id in pairs(T.vendorKeep or {}) do if not have[id] then T.vendorKeep[id] = nil end end
+end
+ns.TreasurerPruneMarks = PruneMarks
+
+function ns.TreasurerMark(id)
+    if not (db and db.treasurer.enabled and db.treasurer.bagMarks ~= false and id) then return end
+    return db.treasurer.marks and db.treasurer.marks[id]
+end
+
 ---------------------------------------------------------------------------
 -- Auction house: old (QueryAuctionItems) or new (C_AuctionHouse)
 ---------------------------------------------------------------------------
@@ -240,6 +278,7 @@ local function ScanNext()
         scan.running = false
         Status(("Scan done: prices for %d of %d items."):format(scan.found, #scan.queue))
         RefreshPanel()
+        if ns.BagsRefresh then C_Timer.After(0.2, function() pcall(ns.BagsRefresh) end) end   -- A / V / T letters
         return
     end
     Status(("Scanning %d / %d: %s"):format(scan.i, #scan.queue, e.name))
@@ -3005,6 +3044,187 @@ local function SellJunk()
 end
 
 ---------------------------------------------------------------------------
+-- Vendor list: items the last auction scan marked VENDOR, each with a checkbox, and "Sell all marked"
+---------------------------------------------------------------------------
+local VP = CreateFrame("Frame", "UglyUITreasurerVendor", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+VP:SetSize(250, 330)
+VP:SetFrameStrata("HIGH")
+VP:EnableMouse(true)
+VP:Hide()
+if VP.SetBackdrop then
+    VP:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    VP:SetBackdropColor(0.03, 0.03, 0.05, 0.95)
+end
+VP.title = VP:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+VP.title:SetPoint("TOPLEFT", 10, -8)
+VP.title:SetText("Marked to vendor")
+VP.close = CreateFrame("Button", nil, VP, "UIPanelCloseButton")
+VP.close:SetPoint("TOPRIGHT", 2, 2)
+VP.close:SetScript("OnClick", function() VP:Hide() VP.closed = true end)
+VP.allBox = CreateFrame("CheckButton", nil, VP, "UICheckButtonTemplate")
+VP.allBox:SetSize(20, 20)
+VP.allBox:SetPoint("TOPLEFT", 6, -26)
+VP.allLabel = VP:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+VP.allLabel:SetPoint("LEFT", VP.allBox, "RIGHT", 2, 0)
+VP.allLabel:SetText("All")
+VP.scroll = CreateFrame("ScrollFrame", nil, VP, "UIPanelScrollFrameTemplate")
+VP.scroll:SetPoint("TOPLEFT", 6, -48)
+VP.scroll:SetPoint("BOTTOMRIGHT", -28, 58)
+VP.child = CreateFrame("Frame", nil, VP.scroll)
+VP.child:SetSize(210, 10)
+VP.scroll:SetScrollChild(VP.child)
+VP.total = VP:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+VP.total:SetPoint("BOTTOMLEFT", 10, 38)
+VP.sell = CreateFrame("Button", nil, VP, "UIPanelButtonTemplate")
+VP.sell:SetSize(230, 24)
+VP.sell:SetPoint("BOTTOM", 0, 8)
+VP.sell:SetText("Sell all marked")
+VP.rows, VP.items = {}, {}
+
+local function VendorItems()
+    local out = {}
+    for _, e in ipairs(SellableItems()) do
+        if e.sell > 0 and db.treasurer.marks and db.treasurer.marks[e.id] == "V" then out[#out + 1] = e end
+    end
+    table.sort(out, function(a, b) return a.sell * a.count > b.sell * b.count end)
+    return out
+end
+
+local VendorRefresh
+local function VRow(i)
+    local r = VP.rows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, VP.child)
+    r:SetSize(210, 22)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * 22)
+    r.box = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+    r.box:SetSize(20, 20)
+    r.box:SetPoint("LEFT", 0, 0)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(18, 18)
+    r.icon:SetPoint("LEFT", r.box, "RIGHT", 2, 0)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
+    r.name:SetPoint("RIGHT", -64, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.val = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.val:SetPoint("RIGHT", -2, 0)
+    local function Toggle(self)
+        local e = (self.e or self:GetParent().e)
+        if not e then return end
+        local keep = db.treasurer.vendorKeep
+        if keep[e.id] then keep[e.id] = nil else keep[e.id] = true end
+        VendorRefresh()
+    end
+    r.box:SetScript("OnClick", Toggle)
+    r:SetScript("OnClick", Toggle)
+    r:SetScript("OnEnter", function(self)
+        if not self.e then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if self.e.link then GameTooltip:SetHyperlink(self.e.link) else GameTooltip:AddLine(self.e.name) end
+        GameTooltip:AddLine("Unchecked items stay in your bags (and stay unchecked next time).", 0.7, 0.7, 0.75, true)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    VP.rows[i] = r
+    return r
+end
+
+VendorRefresh = function()
+    if not (MerchantFrame and MerchantFrame:IsShown()) then VP:Hide() return end
+    local list = VendorItems()
+    VP.items = list
+    if #list == 0 then VP:Hide() return end
+    local keep, sum, n = db.treasurer.vendorKeep, 0, 0
+    for i, e in ipairs(list) do
+        local r = VRow(i)
+        r.e = e
+        r.icon:SetTexture(GetItemIcon and GetItemIcon(e.id) or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id)))
+        r.name:SetText((e.link or e.name) .. (e.count > 1 and (" x" .. e.count) or ""))
+        r.val:SetText(Money(e.sell * e.count))
+        local on = not keep[e.id]
+        r.box:SetChecked(on)
+        r:SetAlpha(on and 1 or 0.5)
+        if on then sum, n = sum + e.sell * e.count, n + 1 end
+        r:Show()
+    end
+    for i = #list + 1, #VP.rows do VP.rows[i]:Hide() end
+    VP.child:SetHeight(math.max(10, #list * 22))
+    VP.allBox:SetChecked(n == #list)
+    VP.total:SetText(("%d of %d checked: %s"):format(n, #list, Money(sum)))
+    VP.sell:SetEnabled(n > 0 and not VP.selling)
+    local r, g, b = ns.BorderRGB()
+    if VP.SetBackdropBorderColor then VP:SetBackdropBorderColor(r, g, b, 0.9) end
+    VP:Show()
+    VP.Place()
+end
+
+-- sit beside the crafting helper's "Crafting leftovers" panel when it's up, instead of on top of it
+function VP.Place()
+    if not VP:IsShown() then return end
+    local LP = _G.UglyUICraftLeftovers
+    VP:ClearAllPoints()
+    if LP and LP:IsShown() then
+        VP:SetPoint("TOPLEFT", LP, "BOTTOMLEFT", 0, -4)   -- under the leftovers panel
+    else
+        VP:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 4, 0)
+    end
+    if not VP.lpHooked and LP then   -- it can open or close after us
+        VP.lpHooked = true
+        LP:HookScript("OnShow", function() VP.Place() end)
+        LP:HookScript("OnHide", function() VP.Place() end)
+        LP:HookScript("OnSizeChanged", function() VP.Place() end)
+    end
+end
+
+VP.allBox:SetScript("OnClick", function(self)
+    local keep = db.treasurer.vendorKeep
+    for _, e in ipairs(VP.items) do keep[e.id] = (not self:GetChecked()) or nil end
+    VendorRefresh()
+end)
+
+VP.sell:SetScript("OnClick", function()
+    local keep, todo, total = db.treasurer.vendorKeep, {}, 0
+    for _, e in ipairs(VP.items) do
+        if not keep[e.id] then
+            for _, s in ipairs(e.stacks) do
+                if not s.locked then todo[#todo + 1] = { s.bag, s.slot, e.id } total = total + e.sell * s.count end
+            end
+        end
+    end
+    if #todo == 0 then return end
+    VP.selling = true
+    VP.sell:SetEnabled(false)
+    local sellFn = (CT and CT.UseContainerItem) or UseContainerItem
+    for i, it in ipairs(todo) do
+        C_Timer.After((i - 1) * 0.15, function()
+            -- only if that slot still holds the same item (bags can shift while selling)
+            if MerchantFrame and MerchantFrame:IsShown() and SlotInfo(it[1], it[2]) == it[3] then pcall(sellFn, it[1], it[2]) end
+            if i == #todo then
+                VP.selling = false
+                C_Timer.After(0.5, function() ns.Guard("Treasurer", VendorRefresh) end)
+            end
+        end)
+    end
+    ns.P(("selling %d stack%s marked vendor for about %s.%s"):format(#todo, #todo == 1 and "" or "s", Money(total),
+        #todo > 12 and " (the vendor's buyback tab only keeps the last 12)" or ""))
+end)
+VP.sell:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Sell all marked")
+    GameTooltip:AddLine("Sells every checked item. The vendor's Buyback tab keeps only your last 12 sales.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+VP.sell:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+local function VendorShow()
+    VP.closed = false
+    if db.treasurer.vendorList == false then VP:Hide() return end
+    VendorRefresh()
+end
+
+---------------------------------------------------------------------------
 -- Repair everything at vendors that can
 ---------------------------------------------------------------------------
 local function AutoRepair(retry)
@@ -3116,7 +3336,12 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
     elseif event == "MERCHANT_SHOW" then
         C_Timer.After(0.3, function() ns.Guard("Treasurer", SellJunk) end)
         C_Timer.After(0.2, function() ns.Guard("Treasurer", AutoRepair) end)
+        C_Timer.After(0.8, function() ns.Guard("Treasurer", VendorShow) end)   -- after the junk sale
+    elseif event == "MERCHANT_CLOSED" then
+        VP:Hide()
     elseif event == "BAG_UPDATE_DELAYED" then
+        ns.Guard("Treasurer", PruneMarks)
+        if VP:IsShown() and not VP.selling and not VP.closed then ns.Guard("Treasurer", VendorRefresh) end
         if P:IsShown() and not scan.running then ns.Guard("Treasurer", RefreshPanel) end
         if MP:IsShown() then ns.Guard("Treasurer", ns.TreasurerMail) end
     elseif event == "MAIL_INBOX_UPDATE" then
@@ -3193,7 +3418,7 @@ function M.init()
         db.treasurer.pendingFixed = true
     end
     for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_ITEM_LIST_UPDATE",
-                         "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "MERCHANT_SHOW",
+                         "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
                          "BAG_UPDATE_DELAYED", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_INBOX_UPDATE",
                          "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_MULTISELL_UPDATE", "CHAT_MSG_SYSTEM", "AUCTION_HOUSE_POST_ERROR",
                          "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_POST_WARNING", "UI_ERROR_MESSAGE",

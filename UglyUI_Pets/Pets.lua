@@ -86,6 +86,7 @@ local function Opt()
         o.migrated = true
     end
     for k, v in pairs(DEFAULTS) do if o[k] == nil then o[k] = v end end
+    o.diag = nil   -- the Dec 16 camera test recording
     return o
 end
 -- a pet from what someone typed: its key, its name ("baby maxwell"), a nickname ("corgi") or the start of one
@@ -142,8 +143,13 @@ for i = 1, MAX_FOLLOW do
     local sh = fr:CreateTexture(nil, "BACKGROUND")
     sh:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
     sh:SetVertexColor(0, 0, 0, 0.35)
+    -- the pictures glide across the screen: don't let the game snap them to whole pixels (that's a 1px judder)
+    for _, t in ipairs({ tex, sh }) do
+        if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+        if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+    end
     FL[i] = { F = fr, T = tex, shadow = sh,
-              S = { n = nil, w = nil, h = 0, phase = 0, idle = 0, fade = 0, side = 1, sideHold = 0, wander = 30 + i * 7, why = "" } }
+              S = { fx = {}, fy = {}, fs = {}, n = nil, w = nil, vn = 0, vw = 0, walking = false, k = nil, h = 0, phase = 0, idle = 0, fade = 0, side = 1, sideHold = 0, wander = 30 + i * 7, why = "" } }
 end
 
 local function SetCell(fl, pet, walking, k, frame)
@@ -175,7 +181,41 @@ local S = { camOff = 0, pn = 0, pw = 0, dead = false, dbg = 0, fightOver = nil }
 local function PlayerSpot(dt, face, speed)
     local y, x = UnitPosition("player")
     y, x = N(y), N(x)
-    if y and x then S.dead = false return y, x end
+    if y and x then
+        S.dead = false
+        -- The game doesn't always give a new position every frame: it can sit still for a few frames, then jump.
+        -- Read raw, the pet's spot (worked out from yours) froze and then lurched, which looked like sliding.
+        -- So keep a smooth guess: the last real position plus how fast you were really going since then.
+        local now = GetTime()
+        if not S.rN or (S.rN - y) ^ 2 + (S.rW - x) ^ 2 > 400 then   -- first read, or a teleport / zone change
+            S.rN, S.rW, S.rT, S.vN, S.vW, S.gN, S.gW = y, x, now, 0, 0, 0, 0
+            return y, x
+        end
+        local function Guess()
+            local age = math.min(now - S.rT, 0.6)
+            return S.rN + S.vN * age, S.rW + S.vW * age
+        end
+        if y ~= S.rN or x ~= S.rW then
+            local on, ow = Guess()   -- where we thought you were, just before this reading
+            local gap = now - S.rT
+            if gap > 0.005 and gap < 0.6 then
+                local vn, vw = (y - S.rN) / gap, (x - S.rW) / gap
+                S.vN, S.vW = S.vN + (vn - S.vN) * 0.5, S.vW + (vw - S.vW) * 0.5   -- a little smoothing of the speed
+            else S.vN, S.vW = 0, 0 end
+            S.rN, S.rW, S.rT = y, x, now
+            -- the reading landed a bit off the guess: don't snap, carry the difference and shrink it away
+            local nn, nw = Guess()
+            S.gN, S.gW = S.gN + on - nn, S.gW + ow - nw
+        elseif speed <= 0.05 or now - S.rT > 0.6 then
+            S.vN, S.vW = 0, 0   -- you stopped (or the game stopped telling us): don't keep guessing ahead
+        end
+        local keep = math.max(0, 1 - (dt or 0) * 12)
+        S.gN, S.gW = S.gN * keep, S.gW * keep
+        local off = math.sqrt(S.gN * S.gN + S.gW * S.gW)
+        if off > 1.5 then S.gN, S.gW = S.gN / off * 1.5, S.gW / off * 1.5 end
+        local gn, gw = Guess()
+        return gn + S.gN, gw + S.gW
+    end
     -- no position from the game (instances, or a hidden value): walk an imaginary spot along with you
     S.dead = true
     if face and speed and speed > 0 then
@@ -185,24 +225,53 @@ local function PlayerSpot(dt, face, speed)
     return S.pn, S.pw
 end
 
+-- know for sure when you're dragging the camera: hook the game's own mouse actions (left button in the world =
+-- CameraOrSelectOrMove, right button = TurnOrAction). Left-drag spins only the camera, so it isn't "mouselook".
+S.hooked = false
+if hooksecurefunc then
+    local function H(fn, f) if _G[fn] then hooksecurefunc(fn, f) S.hooked = true end end
+    H("CameraOrSelectOrMoveStart", function() S.camDrag = true end)
+    H("CameraOrSelectOrMoveStop", function() S.camDrag = false end)
+    H("TurnOrActionStart", function() S.turnDrag = true end)
+    H("TurnOrActionStop", function() S.turnDrag = false end)
+end
+
+local function OverWorld()
+    local foci = GetMouseFoci and GetMouseFoci()
+    local f = foci and foci[1] or (GetMouseFocus and GetMouseFocus())
+    return f == nil or f == WorldFrame
+end
+
+-- WoW Forever doesn't tell addons where the camera points while you left-drag it (tested Dec 16 2026: no mouse
+-- delta, nameplate positions and the minimap compass are hidden too). So when you swing the camera off your back the
+-- pets run off and fade out, and come running back once the camera is surely behind you again: you right-click to
+-- steer (your character turns to face the camera), or you walk a bit with a camera style that swings back behind you.
 local function CameraYaw(o, dt, face, moving)
     local right = IsMouseButtonDown and IsMouseButtonDown("RightButton")
     local left = IsMouseButtonDown and IsMouseButtonDown("LeftButton")
     local looking = IsMouselooking and IsMouselooking()
-    if right and looking then
-        S.camOff = 0                                  -- steering: the camera is right behind you
-    elseif left and looking then
-        if GetCursorDelta and o.turn > 0 then         -- spinning the camera around you
-            local dx = N(GetCursorDelta())
-            if dx then
-                local speed = tonumber(GetCVar and GetCVar("cameraYawMoveSpeed")) or 180
-                S.camOff = Wrap(S.camOff - math.rad(dx * speed / 300) * o.turn)
-            end
-        end
+    if not left then S.camDrag = false end      -- in case a Stop was missed
+    if not right then S.turnDrag = false end
+    local steer = right and (S.turnDrag or looking)
+    local held = left and not steer and (S.camDrag or looking or (not S.hooked and OverWorld()))
+    S.leftT = held and (S.leftT or 0) + dt or 0
+    local spin = held and S.leftT > 0.2              -- a quick click to target something doesn't move the camera
+    if steer then
+        S.camOff, S.camAway = 0, false                -- steering: the camera is right behind you
+    elseif spin then
+        S.camAway, S.awayWalk = true, 0               -- camera swung off your back: where to, we can't know
     elseif moving then
-        -- walking: the camera swings back behind you
-        local d = Diff(0, S.camOff)
-        S.camOff = Wrap(S.camOff + d * math.min(1, dt * 2.2))
+        if S.camAway then
+            local style = GetCVar and GetCVar("cameraSmoothStyle")
+            if style ~= "0" then                      -- this camera swings back behind you as you walk
+                S.awayWalk = (S.awayWalk or 0) + dt
+                if S.awayWalk > 1.6 then S.camAway, S.camOff = false, 0 end
+            end
+        else
+            -- walking: the camera swings back behind you
+            local d = Diff(0, S.camOff)
+            S.camOff = Wrap(S.camOff + d * math.min(1, dt * 2.2))
+        end
     end
     return Wrap(face + S.camOff)
 end
@@ -290,14 +359,47 @@ local function OverMob(sx, sy, size)
     return false
 end
 
-local function Off(fl) fl.T:SetAlpha(0) fl.shadow:SetAlpha(0) end
+-- screen smoothing ("one euro" filter): kills the tiny frame-to-frame shake from your position and the camera
+-- guess, but follows big real moves (you turning the camera, the pet walking) with almost no lag
+local function Smooth(st, x, dt, minCut, beta, maxLag)
+    if not st.x or dt <= 0 then st.x, st.dx = x, 0 return x end
+    local function A(cut) local tau = 1 / (6.2832 * cut) return 1 / (1 + tau / dt) end
+    local dx = (x - st.x) / dt
+    st.dx = st.dx + (dx - st.dx) * A(1)
+    local cut = minCut + beta * math.abs(st.dx)
+    st.x = st.x + (x - st.x) * A(cut)
+    -- never trail the real spot by more than a hair: smoothing only eats the tiny shake, so the picture can't
+    -- keep gliding after the legs stop (that read as ice skating)
+    if maxLag then
+        if st.x < x - maxLag then st.x = x - maxLag elseif st.x > x + maxLag then st.x = x + maxLag end
+    end
+    return st.x
+end
+local function Off(fl) fl.T:SetAlpha(0) fl.shadow:SetAlpha(0) fl.S.fx, fl.S.fy, fl.S.fs = {}, {}, {} end
 
 local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
     local P = fl.S
     local T, shadow, F = fl.T, fl.shadow, fl.F
     P.why = why
-    if P.fade < want then P.fade = math.min(want, P.fade + dt * FADE_IN)
-    elseif P.fade > want then P.fade = math.max(want, P.fade - dt * FADE_OUT) end
+    local away = S.camAway
+    if away then want, why, P.why = 0, "camera moved", "camera moved" end
+    if away and P.n and not P.awayN then
+        -- scamper off: straight away from you (from behind you if it's right on top of you)
+        local an, aw = P.n - pn, P.w - pw
+        local d = math.sqrt(an * an + aw * aw)
+        if d < 0.3 then an, aw, d = -math.cos(f), -math.sin(f), 1 end
+        P.awayN, P.awayW = P.n + an / d * 9, P.w + aw / d * 9
+    end
+    if not away then P.awayN, P.awayW = nil, nil end
+    if away then
+        P.wasAway, P.returning = true, false
+    elseif P.wasAway then
+        P.wasAway, P.returning, P.returnPlace = false, true, true   -- camera's back: run back in
+    end
+    local outRate = away and 1.5 or FADE_OUT          -- slower when running off, so you see it go
+    local inRate = P.returning and 5 or FADE_IN       -- coming back: solid almost at once, so you see the run in
+    if P.fade < want then P.fade = math.min(want, P.fade + dt * inRate)
+    elseif P.fade > want then P.fade = math.max(want, P.fade - dt * outRate) end
 
     -- which side: fixed, or picked on the fly (the 2nd pet takes the other side, the 3rd walks behind)
     if idx > 1 then P.side = idx == 2 and -FL[1].S.side or 1
@@ -324,25 +426,46 @@ local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
         end
     end
 
-    -- where it wants to be: behind you and a little to the side
+    -- where it wants to be: behind you and a little to the side (or off and away while the camera is moved)
     local tn, tw = SpotFor(o, pet, pn, pw, f, P.side, idx)
-    if not P.n or P.fade <= 0.01 or (P.n - tn) ^ 2 + (P.w - tw) ^ 2 > 45 * 45 then
+    if away and P.awayN then tn, tw = P.awayN, P.awayW end
+    if P.returnPlace then
+        -- start a few yards straight out from its spot, so there's a clear run back in
+        P.returnPlace = false
+        local an, aw = tn - pn, tw - pw
+        local d = math.sqrt(an * an + aw * aw)
+        if d < 0.3 then an, aw, d = -math.cos(f), -math.sin(f), 1 end
+        P.n, P.w, P.vn, P.vw = tn + an / d * 6, tw + aw / d * 6, 0, 0
+        P.fx, P.fy, P.fs = {}, {}, {}
+    end
+    if not P.n or (P.fade <= 0.01 and not P.returning) or (P.n - tn) ^ 2 + (P.w - tw) ^ 2 > 45 * 45 then
         -- first time, faded out, or you zoomed off: it simply pops into place
-        P.n, P.w = tn, tw
+        P.n, P.w, P.vn, P.vw, P.walking = tn, tw, 0, 0, false
+        P.fx, P.fy, P.fs = {}, {}, {}
         if P.fade <= 0.01 then P.h, P.idle = f, 0 Off(fl) return end
     end
     local dn, dw = tn - P.n, tw - P.w
     local dist = math.sqrt(dn * dn + dw * dw)
+    if P.returning then
+        P.retT = (P.retT or 0) + dt
+        if dist < 0.6 or P.retT > 2.5 then P.returning, P.retT = false, 0 end
+    end
     local mySpeed = 0
-    if dist > 0.35 then
+    local startAt = P.walking and 0.15 or 0.35   -- a little give, so it doesn't flick between walking and standing
+    if dist > startAt then
         mySpeed = math.min(dist * 4, math.max(speed * 1.3, 8))
         if dist > 12 then mySpeed = math.max(mySpeed, speed * 1.6, 14) end   -- falling behind: hurry
         local step = math.min(dist, mySpeed * dt)
         P.n, P.w = P.n + dn / dist * step, P.w + dw / dist * step
+        P.moved = step
+        P.walking, P.walkHold = true, 0.25
         local wantH = Wrap(math.atan2(dw, dn))
         P.h = Wrap(P.h + Diff(wantH, P.h) * math.min(1, dt * 10))
         P.idle = 0
     else
+        P.moved = 0
+        P.walkHold = (P.walkHold or 0) - dt
+        if P.walkHold <= 0 then P.walking = false end
         P.idle = P.idle + dt
         if P.idle > 1.2 then
             -- standing around: look at you for a bit, then turn to face the camera (angled your way)
@@ -361,6 +484,11 @@ local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
     if depth < 1.2 then Off(fl) return end   -- first person, or it's behind the camera
     local size = SpriteSize(o, pet, focal, depth)
     if size > 600 or size < 6 then Off(fl) return end
+    if o.smooth ~= false then
+        sx = Smooth(P.fx, sx, dt, 1.2, 0.012, 2)
+        sy = Smooth(P.fy, sy, dt, 1.2, 0.012, 2)
+        size = Smooth(P.fs, size, dt, 0.8, 0.02, 1)
+    end
     F:ClearAllPoints()
     F:SetSize(size, size)
     F:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", sx, sy - size * pet.feet)
@@ -378,9 +506,15 @@ local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
 
     -- which picture: view angle from its heading vs the camera, walk frame from distance covered
     local rel = Wrap(P.h - cam)
-    local k = math.floor(rel / (TAU / ANG) + 0.5) % ANG
-    if mySpeed > 0 then
-        P.phase = (P.phase + dt * math.min(mySpeed / (pet.stride * o.size), 3.6)) % 1
+    local cell = TAU / ANG
+    local k = math.floor(rel / cell + 0.5) % ANG
+    if P.k and k ~= P.k and math.abs(Diff(rel, P.k * cell)) < cell * 0.62 then k = P.k end   -- stick near the edge
+    P.k = k
+    if mySpeed > 0 or P.walking then
+        -- legs from the ground really covered this frame (not the speed it aimed for); a pause shorter than a
+        -- quarter second keeps the walk pose instead of snapping to standing and back
+        local cyc = (P.moved or 0) / math.max(0.05, pet.stride * o.size)
+        P.phase = (P.phase + math.min(cyc, dt * 5)) % 1   -- 5 steps/s max: faster reads as shaking
         SetCell(fl, pet, true, k, math.floor(P.phase * FR) % FR)
     else
         P.phase = 0
@@ -391,23 +525,32 @@ local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
         S.dbg = S.dbg + dt
         if S.dbg > 1 then
             S.dbg = 0
-            ns.P(("pet %s: face %s cam %.0f° pos %s dist %.1f view %d zoom %.1f side %s fade %.2f %s"):format(pet.key,
-                face and ("%.0f°"):format(math.deg(face)) or "?", math.deg(cam), S.dead and "guessed" or "game", dist, k,
+            ns.P(("pet %s: face %s cam %.0f° (off %.0f° away %s hooks %s) pos %s dist %.1f view %d zoom %.1f side %s fade %.2f %s"):format(pet.key,
+                face and ("%.0f°"):format(math.deg(face)) or "?", math.deg(cam), math.deg(S.camOff),
+                tostring(S.camAway), tostring(S.hooked), S.dead and "guessed" or "game", dist, k,
                 N(GetCameraZoom and GetCameraZoom()) or -1, P.side == 1 and "left" or "right", P.fade, P.why))
         end
     end
 end
 
--- the pets that follow you: your pet, then (with Followers set to 2 or 3) your battle team from the Ugly Pets Pack
+-- the pets that follow you: your pet, then (with Followers set to 2 or 3) the extra pets you picked in
+-- /ugly > Pets, then your battle team from the Ugly Pets Pack, then any other pet to fill the slots
 local function Followers(o)
     local list = { Pet(o) }
     local want = math.max(1, math.min(MAX_FOLLOW, tonumber(o.followers) or 1))
     if want > 1 then
+        for _, k in ipairs(type(o.extra) == "table" and o.extra or {}) do
+            if #list >= want then break end
+            local p, dup = BY_KEY[k], false
+            for _, q in ipairs(list) do if p and q.key == p.key then dup = true end end
+            if p and not dup then list[#list + 1] = Look(p, o) end
+        end
         local team = ns.PetBattleTeam and ns.PetBattleTeam() or {}
         for _, k in ipairs(team) do
             if #list >= want then break end
-            local p = BY_KEY[k]
-            if p and p.key ~= list[1].key then list[#list + 1] = Look(p, o) end
+            local p, dup = BY_KEY[k], false
+            for _, q in ipairs(list) do if p and q.key == p.key then dup = true end end
+            if p and not dup then list[#list + 1] = Look(p, o) end
         end
         if #list < want then   -- no team yet: fill with other pets you have
             for _, p in ipairs(LIST) do
@@ -467,6 +610,48 @@ function ns.PetsSet(key)
     o.pet = pet.key
     o.show = true
     FL[1].S.fade = 0
+    S.follow = nil
+    Refresh()
+    if ns.RefreshConfig then ns.RefreshConfig() end
+    return pet
+end
+
+-- the keys of the pets following you right now, in order (1 = your main pet)
+function ns.PetsActive()
+    local o = Opt()
+    if not o then return {} end
+    local keys = {}
+    for i, p in ipairs(Followers(o)) do keys[i] = p.key end
+    return keys
+end
+
+-- a click on a pet tile in /ugly > Pets. With 1 follower it becomes your pet. With 2 or 3:
+-- a pet that isn't following joins (taking the slot of the extra you picked longest ago),
+-- an extra that is following becomes your main pet (they swap), and your main pet stays put.
+function ns.PetsPick(key)
+    local o = Opt()
+    local pet = o and BY_KEY[(key or ""):lower()]
+    if not pet then return nil end
+    local want = math.max(1, math.min(MAX_FOLLOW, tonumber(o.followers) or 1))
+    if want == 1 then return ns.PetsSet(pet.key) end
+    local active = ns.PetsActive()
+    local extra = {}
+    for i = 2, #active do extra[#extra + 1] = active[i] end
+    if pet.key == active[1] then
+        return pet
+    end
+    local slot
+    for i, k in ipairs(extra) do if k == pet.key then slot = i end end
+    if slot then
+        extra[slot] = active[1]   -- swap: the old main pet keeps following as an extra
+        o.pet = pet.key
+    else
+        table.insert(extra, 1, pet.key)
+        while #extra > want - 1 do table.remove(extra) end
+    end
+    o.extra = extra
+    o.show = true
+    S.follow = nil
     Refresh()
     if ns.RefreshConfig then ns.RefreshConfig() end
     return pet

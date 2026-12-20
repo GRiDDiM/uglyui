@@ -23,6 +23,7 @@ local M = {
         doneFirst  = false,    -- finished quests at the top of their zone
         collapsed  = false,
         hidden     = {},       -- [questID] = true: hidden from the tracker
+        marked     = {},       -- [questID] = title: quests you marked important yourself (right-click a quest)
         folded     = {},       -- [zone] = true: zone header folded
         autoArrow  = true,     -- point the arrow at quests you accept
         flash      = true,     -- flash an objective when it moves forward
@@ -428,19 +429,51 @@ menu:SetScript("OnUpdate", function(self, dt)
     if self.away > 1.5 then self:Hide() end
 end)
 
-local function OpenMenu(anchor, q)
+-- quests you marked important yourself: they count as "important" everywhere (quest details, skip hints)
+function ns.QuestMarked(qid)
+    local m = db and db.quests.marked
+    return qid ~= nil and type(m) == "table" and m[qid] ~= nil
+end
+local function ToggleImportant(q)
+    db.quests.marked = db.quests.marked or {}
+    local m = db.quests.marked
+    if m[q.id] then
+        m[q.id] = nil
+        ns.P(("no longer marked important: %s"):format(q.title or "quest"))
+    else
+        m[q.id] = q.title or true
+        if ns.QuestSkipped and ns.QuestSkipped(q.id) and ns.QuestSkipToggle then ns.QuestSkipToggle(q) end   -- important = not skipped
+        ns.P(("marked important: %s - it won't be called skippable."):format(q.title or "quest"))
+    end
+    if ns.QuestLogRefresh then ns.QuestLogRefresh() end
+    Soon()
+end
+
+-- opts.fromMap: opened from the world map (sits above it, no "show on map"); opts.cursor: open at the mouse
+local function OpenMenu(anchor, q, opts)
+    opts = opts or {}
+    local skipped = ns.QuestSkipped and ns.QuestSkipped(q.id)
+    local marked = ns.QuestMarked(q.id)
     local acts = {
         { (ns.ArrowQuest and ns.ArrowQuest() == q.id) and "Stop pointing the arrow" or "Point the arrow here", function() PointAt(q) end },
-        { "Show on the world map", function() ShowMap(q) end },
+        not opts.fromMap and { "Show on the world map", function() ShowMap(q) end } or nil,
         { "Open in the quest log", function() OpenLog(q) end },
         { "Share with my group", function() SelectQuest(q.id, q.i) if QuestLogPushQuest then QuestLogPushQuest() end end },
-        { "Hide from the tracker", function() db.quests.hidden[q.id] = true Soon() ns.P("hidden '" .. q.title .. "'. /ugly > Quests shows them again.") end },
+        { marked and "Unmark important" or "|cffffd100Mark as important|r", function() ToggleImportant(q) end },
+        ns.QuestSkipToggle and { skipped and "Unskip" or "|cffff8c33Skip this quest|r", function()
+            if not skipped and marked then db.quests.marked[q.id] = nil end   -- skipping it un-marks it
+            ns.QuestSkipToggle(q)
+            Soon()
+        end } or nil,
+        { "Hide from the tracker", function() db.quests.hidden[q.id] = true Soon() ns.P("hidden '" .. (q.title or "quest") .. "'. /ugly > Quests shows them again.") end },
         { "|cffff6060Abandon...|r", function()
             SelectQuest(q.id, q.i)
             if C_QuestLog and C_QuestLog.SetAbandonQuest then C_QuestLog.SetAbandonQuest() elseif SetAbandonQuest then SetAbandonQuest() end
-            StaticPopup_Show("ABANDON_QUEST", q.title)
+            local d = StaticPopup_Show("ABANDON_QUEST", q.title)
+            if d and opts.fromMap and d.SetFrameStrata then d:SetFrameStrata("FULLSCREEN_DIALOG") d:Raise() end   -- not hidden under the map
         end },
     }
+    do local packed = {} for i = 1, 10 do if acts[i] then packed[#packed + 1] = acts[i] end end acts = packed end
     if ns.QuestLFG and ns.QuestLFMPicker then
         table.insert(acts, 5, { "LFG in chat", function() ns.QuestLFG(q) end })
         table.insert(acts, 6, { "LFM in chat (healer / tank / dps)...", function()
@@ -468,7 +501,15 @@ local function OpenMenu(anchor, q)
     for i = #acts + 1, #menu.items do menu.items[i]:Hide() end
     menu:SetHeight(#acts * 20 + 8)
     menu:ClearAllPoints()
-    menu:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -4, 0)
+    if opts.cursor then
+        local x, y = GetCursorPosition()
+        local sc = UIParent:GetEffectiveScale()
+        menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / sc + 6, y / sc - 6)
+    else
+        menu:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -4, 0)
+    end
+    menu:SetFrameStrata(opts.fromMap and "FULLSCREEN_DIALOG" or "DIALOG")   -- the world map can be FULLSCREEN
+    menu:Raise()
     menu.away = 0
     menu:Show()
 end
@@ -517,6 +558,44 @@ local function QuestInfoByID()
     return byId
 end
 
+-- Right-click the game's own quest markers on the map: the same menu as the tracker (skip, important, abandon...)
+-- Skipped quests aren't in ReadLog, so build a bare one from the quest log for those (so you can unskip them).
+local function QuestStub(qid)
+    local i = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(qid)
+    if not i then return end   -- not in your log: nothing to skip or abandon
+    local title = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(qid)
+    local sk = db.quests.skip and db.quests.skip[qid]
+    return { id = qid, i = i, title = title or (type(sk) == "string" and sk) or "quest", objs = {} }
+end
+local function PinRightClick(pin, btn)
+    if btn ~= "RightButton" then return end
+    local qid = pin.questID
+    if type(qid) ~= "number" or qid <= 0 then return end
+    -- right-click on the map also means "zoom out": stay on this map
+    local map = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+    if map then C_Timer.After(0, function()
+        if WorldMapFrame:GetMapID() ~= map then pcall(WorldMapFrame.SetMapID, WorldMapFrame, map) end
+    end) end
+    local q = QuestInfoByID()[qid] or QuestStub(qid)
+    if q then OpenMenu(pin, q, { cursor = true, fromMap = true }) end
+end
+local function HookMapPins()
+    if not (WorldMapFrame and WorldMapFrame.EnumerateAllPins) then return end
+    for pin in WorldMapFrame:EnumerateAllPins() do
+        -- pins are reused, so the handler reads pin.questID when clicked, not now
+        if not pin.uglyRightClick and pin.HookScript and type(pin.questID) == "number" then
+            pin.uglyRightClick = true
+            pin:HookScript("OnMouseUp", function(self, btn) ns.Guard("Quests", PinRightClick, self, btn) end)
+        end
+    end
+end
+local pinHookSoon
+local function HookMapPinsSoon()
+    if pinHookSoon then return end
+    pinHookSoon = true
+    C_Timer.After(0.1, function() pinHookSoon = nil ns.Guard("Quests", HookMapPins) end)
+end
+
 local function Area(canvas)
     areaUsed = areaUsed + 1
     local a = areas[areaUsed]
@@ -549,10 +628,15 @@ local function Area(canvas)
             for _, o in ipairs(self.q.objs) do GameTooltip:AddLine((o[2] and "|cff55dd55" or "|cffdddddd") .. o[1] .. "|r") end
             if self.q.done then GameTooltip:AddLine("Turn it in here", 1, 0.8, 0.2) end
             GameTooltip:AddLine("Click: point the arrow here", 0.7, 0.7, 0.75)
+            GameTooltip:AddLine("Right-click: skip, mark important, abandon...", 0.7, 0.7, 0.75)
             GameTooltip:Show()
         end end)
         a:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        a:SetScript("OnClick", function(self) if self.q then PointAt(self.q) end end)
+        a:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        a:SetScript("OnClick", function(self, btn)
+            if not self.q then return end
+            if btn == "RightButton" then OpenMenu(self, self.q, { cursor = true, fromMap = true }) else PointAt(self.q) end
+        end)
         areas[areaUsed] = a
     end
     a:SetParent(canvas)
@@ -834,8 +918,10 @@ local hooked
 local function HookMap()
     if hooked or not WorldMapFrame then return end
     hooked = true
-    WorldMapFrame:HookScript("OnShow", function() C_Timer.After(0, ns.QuestAreasRefresh) end)
-    if WorldMapFrame.OnMapChanged then hooksecurefunc(WorldMapFrame, "OnMapChanged", function() C_Timer.After(0, ns.QuestAreasRefresh) end) end
+    WorldMapFrame:HookScript("OnShow", function() C_Timer.After(0, ns.QuestAreasRefresh) HookMapPinsSoon() end)
+    if WorldMapFrame.OnMapChanged then hooksecurefunc(WorldMapFrame, "OnMapChanged", function() C_Timer.After(0, ns.QuestAreasRefresh) HookMapPinsSoon() end) end
+    -- new quest markers get the right-click menu as the map makes them
+    if WorldMapFrame.AcquirePin then hooksecurefunc(WorldMapFrame, "AcquirePin", HookMapPinsSoon) end
     -- a toggle on the map itself
     areaToggle = CreateFrame("CheckButton", nil, WorldMapFrame, "UICheckButtonTemplate")
     areaToggle:SetSize(24, 24)

@@ -1,7 +1,8 @@
 -- UglyUI - Quest skipping
 -- Some quests aren't worth the walk. Mark them skipped and they drop out of your tracker, zone counts and the
 -- quest log's focus, and UglyUI won't auto-accept them again. The Skip list (bottom of your quests) shows what
--- you've skipped plus quests that look worth skipping, and can abandon every skipped quest in one go.
+-- you've skipped plus quests that look worth skipping (tick a box to skip, untick to bring back), and can abandon
+-- every skipped quest in one go. Quest log rows and zone headers get the same skip boxes (QuestLog.lua).
 -- Quests QuestChains.lua calls "skippable" (not a dungeon, raid, attunement, class or sleeping bag quest, and not on the
 -- way to one) are suggested too.
 --
@@ -60,6 +61,7 @@ end
 -- why a quest looks worth skipping, or nil
 function ns.QuestSkipHint(q, p)
     if not DB().skipHints or q.done or KEEP[q.title or ""] then return end
+    if ns.QuestMarked and ns.QuestMarked(q.id) then return end   -- you marked it important
     local header = q.zone and q.zone.name
     if header and CLASS_HEADERS[header] then return end
     -- important quests that never go stale: class, attunement and sleeping bag chains
@@ -95,6 +97,24 @@ function ns.QuestSkipToggle(q)
         S[q.id] = q.title or true
         ns.P(("skipped: %s - out of your tracker, counts and focus. Unskip it from the quest's details or the Skip list.")
             :format(q.title or "quest"))
+    end
+    if ns.QuestLogRefresh then ns.QuestLogRefresh() end
+    if ns.QuestSkipRefresh then C_Timer.After(0.3, ns.QuestSkipRefresh) end
+end
+
+-- skip (on = true) or unskip a whole list of quests at once, e.g. every quest under a zone header
+function ns.QuestSkipSet(list, on, label)
+    local S = DB().skip
+    local n = 0
+    for _, q in ipairs(list or {}) do
+        if q and q.id then
+            if on and not S[q.id] then S[q.id] = q.title or true n = n + 1
+            elseif not on and S[q.id] then S[q.id] = nil n = n + 1 end
+        end
+    end
+    if n > 0 then
+        ns.P(("%s %d quest%s%s."):format(on and "skipped" or "unskipped", n, n == 1 and "" or "s",
+            label and (" in " .. label) or ""))
     end
     if ns.QuestLogRefresh then ns.QuestLogRefresh() end
     if ns.QuestSkipRefresh then C_Timer.After(0.3, ns.QuestSkipRefresh) end
@@ -145,9 +165,22 @@ local function AbandonOne(qid)
     end
 end
 
+-- before abandoning, remember the quest and where you got it, so you can go back for it
+local function Remember(id)
+    local Q = DB()
+    Q.dropped = Q.dropped or {}
+    local level
+    for _, q in ipairs((ns.QuestZoneInfo and ns.QuestZoneInfo() or {}).skipped or {}) do if q.id == id then level = q.level end end
+    local g = Q.givers_db and Q.givers_db[id]
+    local title = type(Q.skip[id]) == "string" and Q.skip[id] or (g and g.t) or ("Quest " .. id)
+    Q.dropped[id] = { t = title, l = level, at = time(),
+                      g = g and { m = g.m, x = g.x, y = g.y, n = g.n } or nil }
+end
+
 local function AbandonSkipped()
     local list = {}
     for id in pairs(DB().skip) do list[#list + 1] = id end
+    for _, id in ipairs(list) do pcall(Remember, id) end
     local done = 0
     local function Next()
         local id = table.remove(list, 1)
@@ -164,11 +197,38 @@ local function AbandonSkipped()
 end
 
 StaticPopupDialogs["UGLYUI_ABANDON_SKIPPED"] = {
-    text = "Abandon your %d skipped quest(s)? You can pick them up again from the quest givers later.",
+    text = "Abandon your %d skipped quest(s)?\n\nThe Skip list keeps them under 'Abandoned' with who gave them to you, so you can go back for them.",
     button1 = YES or "Yes", button2 = NO or "No",
     OnAccept = function() AbandonSkipped() end,
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
+
+local function PointAt(g)
+    if not (g and g.m and g.x and C_Map and C_Map.SetUserWaypoint and UiMapPoint) then return end
+    pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(g.m, g.x, g.y))
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+    if ns.ArrowSetQuest then ns.ArrowSetQuest(nil) end
+    local info = C_Map.GetMapInfo and C_Map.GetMapInfo(g.m)
+    ns.P(("map pin dropped at %s%s."):format(g.n or "the quest giver", info and info.name and (" in " .. info.name) or ""))
+end
+
+-- open a quest in the quest log so you can read it before skipping or unskipping
+local selId
+local function ShowInLog(q)
+    if not (q and q.id) then return end
+    selId = q.id
+    if _G.QuestMapFrame_ShowQuestDetails then
+        if not (WorldMapFrame and WorldMapFrame:IsShown()) and ToggleQuestLog then ToggleQuestLog() end
+        pcall(QuestMapFrame_ShowQuestDetails, q.id)
+    else
+        local i = LogIndex(q.id)
+        if i and i > 0 then
+            if QuestLog_SetSelection then pcall(QuestLog_SetSelection, i)
+            elseif SelectQuestLogEntry then SelectQuestLogEntry(i) if QuestLog_Update then pcall(QuestLog_Update) end end
+        end
+    end
+    if ns.QuestSkipRefresh then C_Timer.After(0.1, ns.QuestSkipRefresh) end
+end
 
 ---------------------------------------------------------------------------
 -- The Skip list panel, opened from a button at the bottom of your quests
@@ -220,17 +280,54 @@ end
 local function Row(i)
     local r = SP.rows[i]
     if r then return r end
-    r = CreateFrame("Frame", nil, SP)
+    r = CreateFrame("Button", nil, SP)
     r:SetSize(312, 30)
+    r.sel = r:CreateTexture(nil, "BACKGROUND")
+    r.sel:SetPoint("TOPLEFT", -4, 1) r.sel:SetPoint("BOTTOMRIGHT", 2, -1)
+    r.sel:SetColorTexture(1, 0.82, 0, 0.14)
+    r.sel:Hide()
+    r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetAllPoints(r.sel)
+    r.hl:SetColorTexture(1, 1, 1, 0.06)
+    r:SetScript("OnClick", function(self) if self.q and not self.drop then ShowInLog(self.q) end end)
+    r:SetScript("OnEnter", function(self)
+        if not self.q then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine(self.q.title or "Quest")
+        if self.drop then
+            GameTooltip:AddLine(self.drop.g and ("Picked up from " .. (self.drop.g.n or "?") .. ". Point drops a map pin there.")
+                or "UglyUI didn't see where you picked this one up. Your quest helper's map shows it once it's available again.",
+                1, 1, 1, true)
+        else
+            GameTooltip:AddLine("Click to open it in your quest log and read it first.", 1, 1, 1, true)
+            GameTooltip:AddLine("Ticked = skipped: hidden from your tracker, still in your log. Nothing is abandoned unless you press Abandon.", 0.6, 0.6, 0.65, true)
+        end
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.pt = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+    r.pt:SetSize(50, 18) r.pt:SetPoint("RIGHT", 0, 0)
+    r.pt:SetText("Point")
+    r.pt:SetScript("OnClick", function(self) PointAt(self:GetParent().drop and self:GetParent().drop.g) end)
+    r.pt:Hide()
     r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.text:SetPoint("TOPLEFT", 0, -1) r.text:SetPoint("RIGHT", -64, 0)
     r.text:SetJustifyH("LEFT") r.text:SetWordWrap(false)
     r.why = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     r.why:SetPoint("TOPLEFT", r.text, "BOTTOMLEFT", 0, -2) r.why:SetPoint("RIGHT", -64, 0)
     r.why:SetJustifyH("LEFT") r.why:SetWordWrap(false)
-    r.btn = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
-    r.btn:SetSize(58, 18) r.btn:SetPoint("RIGHT", 0, 0)
-    r.btn:SetScript("OnClick", function(self) ns.QuestSkipToggle(self:GetParent().q) end)
+    -- checked = on the skip list. Ticking a suggestion skips it, unticking a skipped quest brings it back.
+    r.btn = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+    r.btn:SetSize(24, 24) r.btn:SetPoint("RIGHT", -26, 0)
+    r.btn.label = r.btn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.btn.label:SetPoint("LEFT", r.btn, "RIGHT", -2, 1)
+    r.btn.SetText = function(self, t) self.label:SetText(t) end
+    r.btn:SetScript("OnClick", function(self)
+        local q = self:GetParent().q
+        if not (q and q.id) then return end
+        local want = self:GetChecked() and true or false
+        if (DB().skip[q.id] ~= nil) ~= want then ns.QuestSkipToggle(q) end
+    end)
     SP.rows[i] = r
     return r
 end
@@ -251,11 +348,15 @@ function ns.QuestSkipRefresh()
         n = n + 1
         local row = Row(n)
         row.q = q
+        row.drop = nil
+        row.pt:Hide()
+        row.sel:SetShown(q.id ~= nil and q.id == selId)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 10, y)
         row.text:SetText(("%s%s%s|r"):format(color, q.level and q.level > 0 and ("[" .. q.level .. "] ") or "", q.title or "?"))
         row.why:SetText(why)
         row.btn:SetText(label)
+        row.btn:SetChecked(q.id and DB().skip[q.id] ~= nil or false)
         row:Show()
         y = y - 32
     end
@@ -263,14 +364,14 @@ function ns.QuestSkipRefresh()
     SP.text:SetPoint("TOPLEFT", 10, y) SP.text:SetPoint("RIGHT", -10, 0)
     local hints = I.hints or {}
     if #hints > 0 then
-        SP.text:SetText("|cffffd200Look worth skipping|r")
+        SP.text:SetText("|cffffd200Look worth skipping|r  |cff999999click one to read it first|r")
         y = y - 16
         local show = math.min(12, #hints)
-        for i = 1, show do Add(hints[i], hints[i].hint, "Skip", "|cffffffff") end
+        for i = 1, show do Add(hints[i], hints[i].hint, "skip", "|cffffffff") end
         if #hints > show then
             n = n + 1
             local more = Row(n)
-            more.q = nil
+            more.q = nil more.drop = nil more.pt:Hide() more.sel:Hide()
             more:ClearAllPoints() more:SetPoint("TOPLEFT", 10, y)
             more.text:SetText(("|cff999999+%d more - skip some and the rest move up|r"):format(#hints - show))
             more.why:SetText("") more.btn:Hide() more:Show()
@@ -285,13 +386,46 @@ function ns.QuestSkipRefresh()
     if #skipped > 0 then
         n = n + 1
         local hdr = Row(n)
-        hdr.q = nil
+        hdr.q = nil hdr.drop = nil hdr.pt:Hide() hdr.sel:Hide()
         hdr:ClearAllPoints() hdr:SetPoint("TOPLEFT", 10, y - 4)
         hdr.text:SetText("|cffffd200Skipped|r") hdr.why:SetText("") hdr.btn:Hide() hdr:Show()
         y = y - 22
-        for i = 1, math.min(8, #skipped) do Add(skipped[i], "skipped by you", "Unskip", "|cff999999") end
+        for i = 1, math.min(8, #skipped) do Add(skipped[i], "skipped by you - untick to bring it back", "skip", "|cff999999") end
     end
-    for i = 1, n do if SP.rows[i].q then SP.rows[i].btn:Show() end end
+    -- abandoned skipped quests, newest first, with where to pick them up again
+    local drops = {}
+    for id, d in pairs(DB().dropped or {}) do drops[#drops + 1] = { id = id, d = d } end
+    table.sort(drops, function(a, b) return (a.d.at or 0) > (b.d.at or 0) end)
+    if #drops > 0 then
+        n = n + 1
+        local hdr = Row(n)
+        hdr.q = nil hdr.drop = nil hdr.pt:Hide() hdr.sel:Hide()
+        hdr:ClearAllPoints() hdr:SetPoint("TOPLEFT", 10, y - 4)
+        hdr.text:SetText("|cffffd200Abandoned - pick up again|r") hdr.why:SetText("") hdr.btn:Hide() hdr:Show()
+        y = y - 22
+        for i = 1, math.min(6, #drops) do
+            local e = drops[i]
+            n = n + 1
+            local row = Row(n)
+            row.q = { id = e.id, title = e.d.t, level = e.d.l }
+            row.drop = e.d
+            row.sel:Hide()
+            row:ClearAllPoints() row:SetPoint("TOPLEFT", 10, y)
+            row.text:SetText(("|cffbbbbbb%s%s|r"):format(e.d.l and ("[" .. e.d.l .. "] ") or "", e.d.t or "?"))
+            local g = e.d.g
+            local where = g and g.n and ("from " .. g.n) or "giver not recorded"
+            if g and g.m and C_Map and C_Map.GetMapInfo then
+                local info = C_Map.GetMapInfo(g.m)
+                if info and info.name then where = where .. " - " .. info.name end
+            end
+            row.why:SetText(where)
+            row.btn:Hide()
+            row.pt:SetShown(g and g.m and true or false)
+            row:Show()
+            y = y - 32
+        end
+    end
+    for i = 1, n do if SP.rows[i].q and not SP.rows[i].drop then SP.rows[i].btn:Show() end end
     for i = n + 1, #SP.rows do SP.rows[i]:Hide() end
     SP.abandon:SetText(("Abandon skipped (%d)"):format(#skipped))
     SP.abandon:SetEnabled(#skipped > 0)
@@ -358,10 +492,20 @@ local function Button()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "QUEST_LOG_UPDATE", "QUEST_REMOVED", "ADDON_LOADED" }) do pcall(ev.RegisterEvent, ev, e) end
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "QUEST_LOG_UPDATE", "QUEST_REMOVED", "ADDON_LOADED", "QUEST_ACCEPTED" }) do pcall(ev.RegisterEvent, ev, e) end
 local soon
-ev:SetScript("OnEvent", function(_, e)
+ev:SetScript("OnEvent", function(_, e, a1, a2)
     if not ns.GetDB then return end
+    local Q = ns.GetDB().quests
+    if Q and Q.dropped then
+        if e == "QUEST_ACCEPTED" then
+            local id = a2 or a1
+            if id and Q.dropped[id] then Q.dropped[id] = nil end
+        elseif e == "PLAYER_ENTERING_WORLD" then
+            local old = time() - 30 * 86400
+            for id, d in pairs(Q.dropped) do if (d.at or 0) < old then Q.dropped[id] = nil end end
+        end
+    end
     if e == "PLAYER_ENTERING_WORLD" then C_Timer.After(5, function() ns.Try("Quest log", Prune) end) end
     if soon then return end
     soon = true

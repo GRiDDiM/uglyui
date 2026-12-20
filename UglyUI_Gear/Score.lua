@@ -607,22 +607,33 @@ local function AnnPanel()
 end
 
 ---------------------------------------------------------------------------
--- Ding! "[UglyUI] Ding! Level 22! GS 214, UglyScore 145. Ready for: Stockade, Shadowfang Keep; almost: Blackfathom Deeps"
+-- Ding! "[UglyUI] Ding! Level 22! GS 214, UglyScore 145. Ready for: Shadowfang Keep; almost: Blackfathom Deeps"
+-- Only the highest dungeon you're ready for and the next one up you're almost ready for.
 ---------------------------------------------------------------------------
 local function DingLine(level)
     local res = Evaluate("player")
     res.l = level
     local msg = ("[UglyUI] Ding! Level %d! GS %d, UglyScore %d"):format(level, res.gs or 0, res.ug or 0)
     if db.gear.dingReady then
-        local ready, almost = {}, {}
+        local best, nextUp
+        local almost = {}
         for _, d in ipairs(Around(level)) do
             local _, worst = ReadyLine(d, res)
-            if d[3] < level then worst = -1 end   -- outleveled: not worth announcing
-            local name = d[1]:gsub("^The ", "")
-            if worst == 2 then ready[#ready + 1] = name elseif worst == 1 then almost[#almost + 1] = name end
+            if d[3] >= level then   -- outleveled ones aren't worth announcing
+                if worst == 2 then
+                    if not best or d[2] > best[2] or (d[2] == best[2] and d[3] >= best[3]) then best = d end
+                elseif worst == 1 then
+                    almost[#almost + 1] = d
+                end
+            end
         end
-        if #ready > 0 then msg = msg .. ". Ready for: " .. table.concat(ready, ", ") end
-        if #almost > 0 then msg = msg .. (#ready > 0 and "; almost: " or ". Almost ready for: ") .. table.concat(almost, ", ") end
+        -- the next one up: the lowest "almost" that starts at or above your best "ready"
+        for _, d in ipairs(almost) do
+            if (not best or d[2] >= best[2]) and (not nextUp or d[2] < nextUp[2]) then nextUp = d end
+        end
+        local function Short(d) return (d[1]:gsub("^The ", "")) end
+        if best then msg = msg .. ". Ready for: " .. Short(best) end
+        if nextUp then msg = msg .. (best and "; almost: " or ". Almost ready for: ") .. Short(nextUp) end
     end
     if #msg > 250 then msg = msg:sub(1, 247) .. "..." end
     return msg

@@ -9,6 +9,14 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.16-beta", lines = {
+        "|cffffd200Right-click quests on the map|r - skip, |cffffd200mark as important|r, abandon, share or point the arrow. The tracker's menu has Skip and Mark as important too.",
+        "|cffffd200Waypoint arrow|r follows the quest you click on the map and the map pin you click to focus.",
+        "|cffffd200Treasurer|r - after a bag scan your items show a big |cff4dff59A|r (auction), |cffffd133V|r (vendor) or |cff59bfffT|r (try). At a vendor, a checklist of everything marked V with |cffffd200Sell all marked|r.",
+        "|cffffd200Resize corners|r on UglyUI's panels and Blizzard's windows - drag to resize, right-click for normal. Toggle in /ugly > General.",
+        "|cffffd200Uggo|r walks you through the hidden Cozy Sleeping Bag chain (pins every step), points at your map pin, and writes down what he can't answer - |cffffd200/uggo share|r to help train him.",
+        "Shamans: |cffffd200NO WOLF FORM|r reminder out of combat. Pets follow more smoothly. Skip boxes on quest log zone headers.",
+    } },
     { version = "1.5.15-beta", lines = {
         "|cffffd200Up to 3 pets follow you|r - /ugly > Pets > Followers, or |cffffd200/upets follow 3|r. Pets 2 and 3 are your battle team.",
         "|cffffd200Ugly Pets Pack 1.2|r - 3v3 team battles with swapping, 10 more pets (20 in all) and three bosses to beat in practice: Milktea, Mecha-Uggo and King Gloop.",

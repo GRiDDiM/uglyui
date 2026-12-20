@@ -460,3 +460,156 @@ function ns.MakeTab(parent, name, label, icon, w)
     tab:SetActive(false)
     return tab
 end
+
+---------------------------------------------------------------------------
+-- Resize grips: a drag corner (bottom-right) on UglyUI's windows and panels AND Blizzard's (character, spellbook,
+-- vendor, quest log, map...). Dragging it makes the whole panel bigger or smaller (scale, so nothing inside has to
+-- re-lay itself out); right-click it for normal size. Sizes are saved per panel in db.panelScale.
+-- Our own panels: a module's own scale setting still works - ours multiplies it.
+-- Blizzard's panels: nothing is written into Blizzard's frames (that can taint them); we keep our notes in a
+-- table of our own, only add a child button, and only change sizes out of combat.
+-- Turn the corners off: /ugly > General > "Resize grips on windows".
+---------------------------------------------------------------------------
+local GRIP_PANELS = {
+    "UglyUIConfig", "UglyUIBags", "UglyUIUggo", "UglyUIUggoLink", "UglyUIQuests", "UglyUITalents",
+    "UglyUITreasurer", "UglyUITreasurerVendor", "UglyUITreasurerMail", "UglyUIMailGold",
+    "UglyUICraftHelper", "UglyUICraftLeftovers", "UglyUIFishing", "UglyUIGames", "UglyUIGoalsFrame",
+    "UglyUIRotation", "UglyUIMeter", "UglyUILoserList", "UglyUILeetFrame", "UglyUIGroupRadar",
+    "UglyUIAdvertise", "UglyUIGearCheck", "UglyUIQuickAccess", "UglyUIChatCopy", "UglyUIWhatsNew", "UglyUIWelcome",
+}
+-- Blizzard windows (whichever this client has; the ones that load later are picked up when they appear)
+local BLIZZ_PANELS = {
+    "CharacterFrame", "SpellBookFrame", "PlayerSpellsFrame", "PlayerTalentFrame", "TalentFrame", "ClassTalentFrame",
+    "QuestLogFrame", "QuestFrame", "GossipFrame", "MerchantFrame", "ClassTrainerFrame", "TradeSkillFrame", "CraftFrame",
+    "ProfessionsFrame", "MailFrame", "OpenMailFrame", "BankFrame", "AuctionFrame", "AuctionHouseFrame",
+    "FriendsFrame", "GuildFrame", "CommunitiesFrame", "LFGParentFrame", "PVEFrame", "PVPFrame", "PVPParentFrame",
+    "HonorFrame", "BattlefieldFrame", "TradeFrame", "TaxiFrame", "FlightMapFrame", "LootFrame", "DressUpFrame",
+    "InspectFrame", "MacroFrame", "KeyBindingFrame", "SettingsPanel", "GameMenuFrame", "HelpFrame",
+    "CollectionsJournal", "AchievementFrame", "EncounterJournal", "PetStableFrame", "StableFrame", "ItemTextFrame",
+    "TabardFrame", "GuildRegistrarFrame", "PetitionFrame", "ItemSocketingFrame", "WorldMapFrame",
+    "ChannelFrame", "TimeManagerFrame", "CalendarFrame", "ReputationFrame", "TokenFrame",
+}
+-- Blizzard windows UglyUI already has a size setting for: the corner drives that setting instead
+local GRIP_PATH = { WorldMapFrame = "worldmap.scale" }
+local GRIP_MIN, GRIP_MAX = 0.5, 2
+local grips = {}   -- [name] = { f = frame, g = grip button, blizz = true/nil, base = module's own scale }
+
+local function GripDB() local d = ns.GetDB and ns.GetDB() if d then d.panelScale = d.panelScale or {} end return d end
+local function GetPath(d, path)
+    local t = d
+    for k in path:gmatch("[^%.]+") do if type(t) ~= "table" then return end t = t[k] end
+    return t
+end
+local function Factor(name)
+    local d = GripDB()
+    if not d then return 1 end
+    local v
+    if GRIP_PATH[name] then v = GetPath(d, GRIP_PATH[name]) else v = d.panelScale[name] end
+    return (type(v) == "number" and v >= GRIP_MIN and v <= GRIP_MAX) and v or 1
+end
+local function SetFactor(name, v)
+    local d = GripDB()
+    if not d then return end
+    if GRIP_PATH[name] then
+        if ns.SetPath then ns.SetPath(GRIP_PATH[name], v or 1) end
+    else
+        d.panelScale[name] = v
+    end
+end
+
+local function CanScale(f) return not (InCombatLockdown() and f:IsProtected()) end
+local function ApplyFactor(name)
+    local G = grips[name]
+    if not G or not CanScale(G.f) then return end
+    if G.blizz then
+        -- never touch a Blizzard window you haven't resized (other addons may size it)
+        if Factor(name) == 1 and not G.touched then return end
+        G.f:SetScale(Factor(name))
+    else G.raw(G.f, (G.base or 1) * Factor(name)) end
+end
+
+local function SetupGrip(name, blizz)
+    local f = _G[name]
+    if grips[name] or type(f) ~= "table" or type(f.SetScale) ~= "function" or not f.CreateTexture then return end
+    if blizz and InCombatLockdown() then return end   -- try again after the fight
+    local G = { f = f, blizz = blizz }
+    grips[name] = G
+    if not blizz then
+        -- the module keeps calling SetScale with its own setting: treat that as the base and add our factor on top
+        G.raw, G.base = f.SetScale, f:GetScale()
+        f.SetScale = function(self, sc)
+            G.base = sc
+            if CanScale(self) then G.raw(self, sc * Factor(name)) end
+        end
+    else
+        -- Blizzard can re-show a window with its old size: put ours back when it opens
+        f:HookScript("OnShow", function() ApplyFactor(name) end)
+    end
+    local g = CreateFrame("Button", nil, f)
+    G.g = g
+    g:SetSize(16, 16)
+    g:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
+    g:SetFrameStrata(f:GetFrameStrata())
+    g:SetFrameLevel(f:GetFrameLevel() + 30)
+    g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    g:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    g:RegisterForClicks("RightButtonUp")
+    local drag
+    g:SetScript("OnMouseDown", function(self, btn)
+        if btn ~= "LeftButton" then return end
+        if not CanScale(f) then ns.P("can't resize that window in combat.") return end
+        local x, y = GetCursorPosition()
+        drag = { x = x, y = y, f0 = Factor(name), w = math.max(80, f:GetWidth() * f:GetEffectiveScale()) }
+        self:SetScript("OnUpdate", function()
+            if not drag or not CanScale(f) then self:SetScript("OnUpdate", nil) return end
+            local cx, cy = GetCursorPosition()
+            -- right and down = bigger, left and up = smaller
+            local v = drag.f0 * (1 + ((cx - drag.x) + (drag.y - cy)) / (2 * drag.w))
+            v = math.floor(math.max(GRIP_MIN, math.min(GRIP_MAX, v)) * 100 + 0.5) / 100
+            if v ~= Factor(name) then G.touched = true SetFactor(name, v) ApplyFactor(name) end
+        end)
+    end)
+    g:SetScript("OnMouseUp", function(self) drag = nil self:SetScript("OnUpdate", nil) end)
+    g:SetScript("OnClick", function()
+        G.touched = true
+        SetFactor(name, nil)
+        ApplyFactor(name)
+    end)
+    g:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Resize")
+        GameTooltip:AddLine(("Drag to make this window bigger or smaller (now %d%%). Right-click: normal size."):format(Factor(name) * 100), 1, 1, 1, true)
+        GameTooltip:AddLine("Hide these corners: /ugly > General > Resize grips on windows", 0.7, 0.7, 0.75, true)
+        GameTooltip:Show()
+    end)
+    g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local d = GripDB()
+    g:SetShown(not d or d.resizeGrips ~= false)
+    ApplyFactor(name)   -- (Blizzard's windows stay as they are until you resize them)
+end
+
+-- show / hide the corners and re-apply sizes (settings change, profile switch, "Reset positions & size")
+function ns.ApplyPanelGrips()
+    local d = GripDB()
+    for name, G in pairs(grips) do
+        if G.g then G.g:SetShown(not d or d.resizeGrips ~= false) end
+        ApplyFactor(name)
+    end
+end
+
+-- many panels are made only when first opened (or by an addon that loads later): look for them now and then
+local gripScan = CreateFrame("Frame")
+gripScan.t = 0
+gripScan:SetScript("OnUpdate", function(self, dt)
+    self.t = self.t + dt
+    if self.t < 2 then return end
+    self.t = 0
+    local d = ns.GetDB and ns.GetDB()
+    if not d then return end
+    for _, name in ipairs(GRIP_PANELS) do if not grips[name] then pcall(SetupGrip, name, false) end end
+    for _, name in ipairs(BLIZZ_PANELS) do if not grips[name] then pcall(SetupGrip, name, true) end end
+    -- keep the corners in step with the setting even if it was changed somewhere we don't hear about
+    local want = d.resizeGrips ~= false
+    if self.want ~= want then self.want = want ns.ApplyPanelGrips() end
+end)

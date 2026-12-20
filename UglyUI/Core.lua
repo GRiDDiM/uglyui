@@ -163,6 +163,8 @@ local DEFAULTS = {
     flashOnPress = true,
     quietNotReady = true,  -- hide "Spell is not ready yet" style errors and their voice line
     quietResource = false, -- also hide "Not enough energy / rage / mana"
+    resizeGrips = true,    -- a drag corner on UglyUI's windows and panels (see Shared.lua)
+    panelScale  = {},      -- [frame name] = size you dragged it to (1 = normal)
     fadePad     = false,
     fadeMouse   = false,
     fadeAlpha   = 0.25,
@@ -1390,6 +1392,8 @@ function ns.ResetPositions()
     db.mousePoint = CopyTable(DEFAULTS.mousePoint)
     db.padScale, db.mouseScale = DEFAULTS.padScale, DEFAULTS.mouseScale
     db.padSpacing, db.mouseSpacing = 0, 0
+    db.panelScale = {}
+    if ns.ApplyPanelGrips then ns.ApplyPanelGrips() end
     for _, m in ipairs(ns.modules) do
         if m.resetPositions then Try(m.key, m.resetPositions) end
     end

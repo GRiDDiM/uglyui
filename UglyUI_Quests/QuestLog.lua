@@ -37,6 +37,8 @@ local M = {
         skipHints    = true,   -- point out quests that look worth skipping (gray, or for a dungeon you've outgrown)
         skipChains   = true,   -- ...and quests that don't lead to any dungeon quest or attunement ("skippable")
         skipTags     = true,   -- a "skip?" tag on those quests' rows in the quest log
+        skipBoxes    = true,   -- a skip checkbox on each zone header (the whole zone at once)
+        dropped      = {},     -- skipped quests you abandoned: [questID] = { t = title, l = level, at = time(), g = giver }
         logDungeons  = true,   -- purple bar + skull on dungeon / raid headers (quest log and tracker)
     },
 }
@@ -630,10 +632,40 @@ local function QuestRows()
 end
 
 local function RowTip(self)
-    local why = self.uuiSkipWhy
-    if not (why and GameTooltip:IsOwned(self)) then return end
-    GameTooltip:AddLine("Skip? " .. why, 1, 0.6, 0.25, true)
+    if not GameTooltip:IsOwned(self) then return end
+    if self.uuiSkipped then
+        GameTooltip:AddLine("On your Skip list (left out of the tracker). Unskip it in the Skip list or its details.", 0.7, 0.7, 0.7, true)
+    elseif self.uuiSkipWhy then
+        GameTooltip:AddLine("Skip? " .. self.uuiSkipWhy, 1, 0.6, 0.25, true)
+        GameTooltip:AddLine("Open the Skip list (map's top bar) to skip it. The checkmark on this row only tracks the quest.", 0.6, 0.6, 0.65, true)
+    else return end
     GameTooltip:Show()
+end
+
+-- every quest in the log by id (skipped ones too), so the skip boxes can find titles and zones
+local function AllById()
+    local I, out = Info(), {}
+    for _, q in ipairs(I.quests or {}) do out[q.id] = q end
+    for _, q in ipairs(I.skipped or {}) do out[q.id] = q end
+    return out
+end
+
+-- a small orange-tinted skip checkbox: checked = on the skip list. Kept apart from the game's own
+-- tracking checkmark, which only tracks / untracks and never touches the skip list.
+local function SkipBox(parent, tip)
+    local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    c:SetSize(18, 18)
+    c:SetFrameLevel(parent:GetFrameLevel() + 6)
+    local ck = c.GetCheckedTexture and c:GetCheckedTexture()
+    if ck then ck:SetVertexColor(1, 0.55, 0.2) end
+    c:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Skip list")
+        GameTooltip:AddLine(type(tip) == "function" and tip(self) or tip, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return c
 end
 
 local function DecorateRows()
@@ -645,17 +677,68 @@ local function DecorateRows()
     for _, r in ipairs(QuestRows()) do
         local f, qid = r[1], r[2]
         local why = byId[qid]
+        local skipped = Q.skipTags and Q.skip[qid] and true or false
         f.uuiSkipWhy = why
-        if why and not f.uuiSkipTag then
+        f.uuiSkipped = skipped
+        if f.uuiSkipBox then f.uuiSkipBox:Hide() end   -- old per-row box (two checkboxes per quest was confusing)
+        if (why or skipped) and not f.uuiSkipTag then
             local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             t:SetPoint("RIGHT", f, "RIGHT", -4, 0)
-            t:SetTextColor(1, 0.55, 0.2)
-            t:SetText("skip?")
             f.uuiSkipTag = t
             if f.HookScript then f:HookScript("OnEnter", function(self) ns.Try("Quest log", RowTip, self) end) end
         end
-        if f.uuiSkipTag then f.uuiSkipTag:SetShown(why and true or false) end
+        if f.uuiSkipTag then
+            if skipped then
+                f.uuiSkipTag:SetText("skipped") f.uuiSkipTag:SetTextColor(0.6, 0.6, 0.6)
+            elseif why then
+                f.uuiSkipTag:SetText("skip list?") f.uuiSkipTag:SetTextColor(1, 0.55, 0.2)
+            end
+            f.uuiSkipTag:SetShown(skipped or (why and true) or false)
+        end
     end
+end
+
+-- zone header boxes: checked when every quest under that header is skipped; clicking skips / unskips them all
+local function HeaderBoxClick(self)
+    local name = self.uuiZoneName
+    if not name then return end
+    local list = {}
+    for _, q in pairs(AllById()) do if q.zone and q.zone.name == name then list[#list + 1] = q end end
+    if ns.QuestSkipSet then ns.QuestSkipSet(list, self:GetChecked() and true or false, name) end
+end
+
+local function DecorateHeaderBox(f, name)
+    local Q = db.quests
+    local total, skipped = 0, 0
+    if Q.skipBoxes and name then
+        for _, q in pairs(AllById()) do
+            if q.zone and q.zone.name == name then
+                total = total + 1
+                if Q.skip[q.id] then skipped = skipped + 1 end
+            end
+        end
+    end
+    if total == 0 then
+        if f.uuiSkipBox then f.uuiSkipBox:Hide() end
+        return false
+    end
+    if not f.uuiSkipBox then
+        local c = SkipBox(f, function(self)
+            return (self:GetChecked() and "Every quest here is skipped. Untick to bring them all back."
+                or "Tick to skip every quest under this header.")
+                .. " Skipping only hides quests from your tracker - nothing is abandoned."
+        end)
+        local anchor = f.CollapseButton
+        if anchor then c:SetPoint("RIGHT", anchor, "LEFT", -2, 0) else c:SetPoint("RIGHT", f, "RIGHT", -4, 0) end
+        c:SetScript("OnClick", HeaderBoxClick)
+        f.uuiSkipBox = c
+    end
+    local c = f.uuiSkipBox
+    c.uuiZoneName = name
+    c:SetChecked(skipped == total)
+    c:SetAlpha((skipped > 0 and skipped < total) and 0.6 or 1)   -- some skipped: dimmed, unchecked
+    c:Show()
+    return true
 end
 
 local function Decorate()
@@ -664,13 +747,19 @@ local function Decorate()
     local I = Info()
     local on = Q.logCounts or Q.logReady or Q.logFocus or Q.logBread or Q.logDungeons
     for _, f in ipairs(HeaderFrames()) do
-        local name = on and HeaderName(f)
+        local hname = HeaderName(f)
+        local box = DecorateHeaderBox(f, hname and I.byName[hname] and hname)
+        local name = on and hname
         local z = name and I.byName[name]
         f.uuiZoneName = z and name or nil
         if not z then
             if f.uuiZone then f.uuiZone:Hide() end
         else
             local d = Deco(f)
+            -- counts sit left of the skip box when it's there
+            d.text:ClearAllPoints()
+            local anc = (box and f.uuiSkipBox) or f.CollapseButton
+            if anc then d.text:SetPoint("RIGHT", anc, "LEFT", -4, 0) else d.text:SetPoint("RIGHT", d, "RIGHT", -26, 0) end
             local parts = {}
             if Q.logBread then
                 if #z.crumbsIn > 0 then parts[#parts + 1] = z.new and (CRUMB .. " |cff55ccffnew|r") or CRUMB end

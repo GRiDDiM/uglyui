@@ -30,6 +30,9 @@ local M = {
         told      = {},         -- [dungeon or tip] = true: already said
         combatCalls = true,     -- in combat: what to press next, AoE, cooldowns, debuffs (Shaman, Rogue)
         newQuests = true,       -- explain each quest you pick up: what it wants, where, skippable or not
+        logMissed = true,       -- write down questions he can't answer (UggoTrainingDB, its own small file)
+        trainHint = true,       -- ask players to send that file to Ugly Shammy on CurseForge now and then
+        shareAskedAt = 0,       -- time() he last asked a linked player to send their files
     },
 }
 ns.RegisterModule(M)
@@ -613,6 +616,150 @@ local function YardsText(d)
     return ("~%d yd"):format(math.floor(d / 10 + 0.5) * 10)
 end
 
+-- your world-map pin: "45, 62 in Elwynn Forest"
+local function PinText()
+    local m, x, y = ns.ArrowPinSpot and ns.ArrowPinSpot()
+    if not m then return nil end
+    local info = C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+    return ("%d, %d in %s"):format(math.floor(x * 100 + 0.5), math.floor(y * 100 + 0.5), info and info.name or "that map")
+end
+local PIN_ACT = { "Point at my pin", function() if ns.ArrowPointPin then ns.ArrowPointPin() end end }
+
+---------------------------------------------------------------------------
+-- Cozy Sleeping Bag guide: the chain is hidden (no map markers), so Uggo pins each step for you.
+-- Spots from Ben's guide (Wowhead / Mobalytics, Dec 2026). Quest ids from QuestImportant (the chain's group).
+---------------------------------------------------------------------------
+local SB_IDS = { 79007, 79008, 79192, 79974, 79975, 79976, 79980, 80001 }
+local SB = {
+    { t = "...and that note you found", lvl = 14,
+      start = { A = { "Westfall", 37.4, 50.7, "Click the Burned-Out Remains at Alexston Farmstead to start it." },
+                H = { "The Barrens", 46.3, 73.9, "Click the Burned-Out Remains south of Camp Taurajo to start it." } },
+      fin   = { A = { "The Barrens", 46.3, 73.9, "Hand it in at the burned tower south of Camp Taurajo (yes, the Horde side), then take Stepping Stones." },
+                H = { "Westfall", 37.4, 50.7, "Hand it in at the wrecked cart at Alexston Farmstead (yes, the Alliance side), then take Stepping Stones." } } },
+    { t = "Stepping Stones", fin = { "Stonetalon Mountains", 40.6, 52.4, "Click the Pocket Litter at the abandoned camp." } },
+    { t = "Scramble", fin = { "Stonetalon Mountains", 39.6, 49.8, "Click the Mound of Dirt just north of the camp - it gives you Wet Job." } },
+    { t = "Wet Job", fin = { "Loch Modan", 49.4, 12.9, "Click the Carved Eagle Figurine on Stonewrought Dam - it gives you Eagle's Fist." } },
+    { t = "Eagle's Fist", fin = { "Hillsbrad Foothills", 87.3, 49.6, "On the Hillsbrad side of Thoradin's Wall, use the cart to climb up and click the hanging Messenger Bag." } },
+    { t = "This Must Be the Place", fin = { "Hillsbrad Foothills", 87.3, 49.6, "Click the Hastily Rolled-Up Satchel below the messenger bag - that's your Cozy Sleeping Bag!" } },
+}
+local SB_MAPGUESS = { ["Westfall"] = 1436, ["The Barrens"] = 1413, ["Stonetalon Mountains"] = 1442, ["Loch Modan"] = 1432, ["Hillsbrad Foothills"] = 1424 }
+local sbMap = {}
+local function SBNorm(t) return (tostring(t or ""):lower():gsub("[^%a]", "")) end
+local function SBMapID(name)
+    if sbMap[name] ~= nil then return sbMap[name] or nil end
+    local function is(id) local i = C_Map.GetMapInfo and C_Map.GetMapInfo(id) return i and i.name == name end
+    local id = SB_MAPGUESS[name]
+    if not (id and is(id)) then
+        id = nil
+        for m = 1, 3000 do
+            local i = C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+            if i and i.name == name and (not Enum or not Enum.UIMapType or i.mapType == Enum.UIMapType.Zone) then id = m break end
+        end
+    end
+    sbMap[name] = id or false
+    return id
+end
+local function SBStore()
+    db = db or ns.GetDB()
+    db.uggo.sbag = db.uggo.sbag or { done = {}, auto = true }
+    return db.uggo.sbag
+end
+-- what's done / in your log, by quest title
+local function SBState()
+    local st, done, inlog = SBStore(), {}, {}
+    for k in pairs(st.done) do done[k] = true end
+    local isDone = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted or IsQuestFlaggedCompleted
+    for _, id in ipairs(SB_IDS) do
+        local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+        if title and isDone and isDone(id) then done[SBNorm(title)] = true end
+    end
+    local I = ns.QuestZoneInfo and ns.QuestZoneInfo()
+    for _, q in ipairs(I and I.quests or {}) do inlog[SBNorm(q.title)] = q end
+    local have = (GetItemCount and GetItemCount("Cozy Sleeping Bag") or 0) > 0
+    return done, inlog, have
+end
+-- the step you're on: { idx, zone, x, y, what, title, started }
+function ns.SleepingBagStep()
+    local done, inlog, have = SBState()
+    if have or done[SBNorm(SB[#SB].t)] then return { finished = true } end
+    local fac = UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
+    -- a chain quest in your log wins (the latest one, if somehow more than one)
+    for i = #SB, 1, -1 do
+        local s = SB[i]
+        local q = inlog[SBNorm(s.t)]
+        if q then
+            local fin = s.fin[fac] or s.fin
+            return { idx = i, zone = fin[1], x = fin[2], y = fin[3], what = fin[4], title = s.t, started = true, ready = q.done }
+        end
+    end
+    -- otherwise: the step after the last one you've handed in
+    local last = 0
+    for i, s in ipairs(SB) do if done[SBNorm(s.t)] then last = i end end
+    for i, s in ipairs(SB) do
+        local key = SBNorm(s.t)
+        if i > last then
+            if i == 1 then
+                local st = s.start[fac]
+                return { idx = 1, zone = st[1], x = st[2], y = st[3], what = st[4], title = s.t, started = false }
+            end
+            -- not picked up yet: it's handed out where the step before it ended
+            local prev = SB[i - 1].fin[fac] or SB[i - 1].fin
+            return { idx = i, zone = prev[1], x = prev[2], y = prev[3], what = ("Pick up %s here (where %s ended)."):format(s.t, SB[i - 1].t),
+                     title = s.t, started = true }
+        end
+    end
+    return { finished = true }
+end
+-- drop a map pin on the step and point the arrow at it; returns the step or nil
+function ns.SleepingBagPin(quiet)
+    local s = ns.SleepingBagStep()
+    if not s or s.finished then return s end
+    local m = SBMapID(s.zone)
+    if m and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+        local ok = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(m, s.x / 100, s.y / 100))
+        if ok and ns.ArrowPointPin then ns.ArrowPointPin() end
+        s.pinned = ok
+    end
+    if not quiet then
+        ns.P(("Sleeping bag step %d/%d - %s: %s %s (%.1f, %.1f)%s"):format(s.idx, #SB, s.title, s.what, s.zone, s.x, s.y,
+            s.pinned and " - pinned on your map." or ""))
+    end
+    SBStore().last = s.idx .. "|" .. s.zone .. s.x .. s.y
+    return s
+end
+local function SBText(s)
+    if s.finished then return "You've got the Cozy Sleeping Bag! Nap with it out in the world for up to 3% bonus XP." end
+    return ("Sleeping bag, step %d of %d - %s: %s %s, %.1f %.1f."):format(s.idx, #SB, s.title, s.what, s.zone, s.x, s.y)
+end
+local SB_ACT = { "Pin it on my map", function()
+    local s = ns.SleepingBagPin(true)
+    if s and not s.finished then Say(SBText(s) .. (s.pinned and " Pinned - follow the arrow!" or "")) end
+end }
+-- new step (picked up or handed in): pin the next spot by itself
+do
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED" }) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", function(_, e, a1, a2)
+        local qid = (e == "QUEST_ACCEPTED" and type(a2) == "number" and a2) or a1
+        local isSB = false
+        for _, id in ipairs(SB_IDS) do if id == qid then isSB = true end end
+        local title = qid and C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(qid)
+        if title then for _, s in ipairs(SB) do if SBNorm(s.t) == SBNorm(title) then isSB = true end end end
+        if not isSB then return end
+        if e == "QUEST_TURNED_IN" and title then SBStore().done[SBNorm(title)] = true end
+        C_Timer.After(1, function()
+            local st = SBStore()
+            if st.auto == false then return end
+            local s = ns.SleepingBagStep()
+            if not s or s.finished then
+                if s and s.finished then ns.P("Beep! Cozy Sleeping Bag chain done - enjoy the bonus XP.") end
+                return
+            end
+            if st.last ~= (s.idx .. "|" .. s.zone .. s.x .. s.y) then ns.SleepingBagPin() end
+        end)
+    end)
+end
+
 local function PointAct(q, label)
     return { label or "Point the arrow", function() if ns.ArrowSetQuest then ns.ArrowSetQuest(q.id) end end }
 end
@@ -728,6 +875,18 @@ local function Picks(force)
     end)()
     if ctx ~= "dungeon" and not InCombatLockdown() and myHp and myHp < 0.5 then
         Add(700, "eat", "You're hurt - sit and eat before the next fight.")
+    end
+    -- the hidden Cozy Sleeping Bag chain
+    if UnitLevel("player") >= 14 then
+        local sb = ns.SleepingBagStep()
+        if sb and not sb.finished and (sb.started or UnitLevel("player") <= 40) then
+            Add(sb.started and 90 or 30, "sbag" .. sb.idx, SBText(sb), { SB_ACT })
+        end
+    end
+    -- your map pin, when the arrow isn't already heading there
+    local pin = PinText()
+    if pin and not (ns.ArrowOnPin and ns.ArrowOnPin()) then
+        Add(96, "pin", ("You dropped a pin at %s. Want the arrow to point there?"):format(pin), { PIN_ACT })
     end
 
     -- quests
@@ -1012,9 +1171,85 @@ local function LiveAnswer(low)
     end
 end
 
+-- Training log: questions he couldn't answer (and what players taught him) go in UggoTrainingDB, the
+-- Uggo addon's own SavedVariables file WTF\Account\<ACCOUNT>\SavedVariables\UglyUI_Uggo.lua. It holds no
+-- character names or other settings, so players can send just that file to Ugly Shammy on CurseForge.
+local MISSED_MAX, SHARE_EVERY = 300, 7 * 24 * 3600
+local function TDB()
+    UggoTrainingDB = type(UggoTrainingDB) == "table" and UggoTrainingDB or {}
+    local T = UggoTrainingDB
+    T.v = 1
+    T.missed = type(T.missed) == "table" and T.missed or {}
+    T.taught = type(T.taught) == "table" and T.taught or {}
+    return T
+end
+local function MissKey(q)
+    local words = {}
+    for w in (q or ""):lower():gmatch("[%w']+") do
+        w = Synonym(w)
+        if not STOP[w] and #w > 1 then words[#words + 1] = w end
+    end
+    return table.concat(words, " ")
+end
+local function Version()
+    local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local ok, v = pcall(f, "UglyUI_Uggo", "Version")
+    return ok and v or "?"
+end
+local function MissedCount() return #TDB().missed end
+local function LogMissed(q)
+    if not (db and db.uggo.logMissed ~= false) then return false end
+    q = tostring(q or ""):gsub("[\r\n|]+", " "):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 200)
+    local key = MissKey(q)
+    if key == "" then return false end
+    local list, now = TDB().missed, time()
+    for _, m in ipairs(list) do
+        if m.k == key then m.n, m.last = (m.n or 1) + 1, now return true end   -- asked again: count it
+    end
+    if #list >= MISSED_MAX then   -- full: drop the one asked least recently
+        local old = 1
+        for i, m in ipairs(list) do if (m.last or 0) < (list[old].last or 0) then old = i end end
+        table.remove(list, old)
+    end
+    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local info = mapID and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+    list[#list + 1] = {
+        q = q, k = key, n = 1, first = now, last = now,
+        zone = (info and info.name) or (GetRealZoneText and GetRealZoneText()) or "?",
+        lvl = UnitLevel("player"), class = CLASS, faction = UnitFactionGroup("player"),
+        ver = Version(), linked = ns.UggoLink and ns.UggoLink.HasProvider() or false,
+    }
+    return true
+end
+-- the player taught him something: keep a copy in the training file too
+local function LogTaught(q, a)
+    if not (db and db.uggo.logMissed ~= false) then return end
+    local T, key = TDB(), MissKey(q)
+    for i = #T.taught, 1, -1 do if T.taught[i].k == key then table.remove(T.taught, i) end end
+    T.taught[#T.taught + 1] = { q = q, a = a, k = key, t = time(), ver = Version() }
+    while #T.taught > 200 do table.remove(T.taught, 1) end
+end
+
 local function Answer(q)
     local low = (q or ""):lower()
     if low:find("what now") or low:find("what should i do") or low:find("what do i do") then return NextStep() end
+    if low:find("sleeping bag") or low:find("sleepingbag") or (low:find("cozy") and low:find("bag")) then
+        if low:find("next") or low:find("step") or low:find("where") or low:find("pin") or low:find("mark") or low:find("go")
+            or low:find("help") or low:find("guide") or low:find("start") or low:find("arrow") then
+            local sb = ns.SleepingBagPin(true)
+            if sb then return SBText(sb) .. (sb.pinned and " I pinned it on your map - follow the arrow!" or "") end
+        end
+    end
+    if (low:find("pin") or low:find("waypoint") or low:find("marker")) and (low:find("point") or low:find("arrow")
+        or low:find("where") or low:find("take me") or low:find("go to") or low:find("guide") or low:find("lead")) then
+        local pin = PinText()
+        if not pin then
+            return "You don't have a map pin. Ctrl-click a spot on the world map (or type |cffffd200/uway 45 62|r), then ask me again!"
+        end
+        if ns.ArrowPointPin and ns.ArrowPointPin() then
+            return ("Beep! The arrow points at your pin now: %s."):format(pin)
+        end
+    end
     local live = LiveAnswer(low)
     if live then return live end
     local words = {}
@@ -1046,11 +1281,25 @@ local function Answer(q)
         end
         return a, best.act and { best.act } or nil
     end
+    -- write it down for training (its own SavedVariables file, so sharing it shares nothing else)
+    local logged = LogMissed(q)
     -- Uggo Link (UggoLink.lua): a companion addon may pass questions he can't answer to an outside AI
     local okM, passedTo = false, nil
     if ns.UggoMissed then okM, passedTo = pcall(ns.UggoMissed, q) end
+    local hint = db and db.uggo.trainHint ~= false
     if okM and passedTo then
-        return ("I don't know that one, so I passed it to %s. The answer shows up in /uggo link after the next sync."):format(passedTo)
+        local msg = ("I don't know that one, so I passed it to %s. The answer shows up in /uggo link after the next sync."):format(passedTo)
+        -- linked players: a reminder about once a week (and never in the first few misses of a fresh install)
+        local G = db and db.uggo
+        if hint and logged and G and time() - (G.shareAskedAt or 0) > SHARE_EVERY and MissedCount() >= 5 then
+            G.shareAskedAt = time()
+            msg = msg .. " Psst: now and then, send your Uggo files to Ugly Shammy on CurseForge to help train me! |cffffd200/uggo share|r says which."
+        end
+        return msg
+    end
+    if hint and logged then
+        return "Hmm, I don't know that one yet. Try asking another way, or look in /ugly - there's a search box at the top. "
+            .. "I wrote it down: pass the log to Ugly Shammy on CurseForge to help train me! |cffffd200/uggo share|r says how.", { "config" }
     end
     return "Hmm, I don't know that one yet. Try asking another way, or look in /ugly - there's a search box at the top.", { "config" }
 end
@@ -1824,7 +2073,35 @@ function ns.UggoTeach(cmd, rest)
     list[#list + 1] = { q = q:sub(1, 120), a = a, k = TeachKey(q) }
     index = nil
     if ns.UggoTaught then pcall(ns.UggoTaught, q, a) end
+    LogTaught(q:sub(1, 120), a)
     Say(("Beep! Got it. When someone asks \"%s\" I'll say: %s"):format(q, a), nil, { open = true })
+end
+
+-- /uggo share: which files to send Ugly Shammy to help train Uggo.   /uggo missed [clear]: the log itself.
+function ns.UggoShare()
+    local T = TDB()
+    ns.P(("Uggo's training log: %d question%s he couldn't answer, %d thing%s you taught him."):format(
+        #T.missed, #T.missed == 1 and "" or "s", #T.taught, #T.taught == 1 and "" or "s"))
+    ns.P("Send it to |cffffd200Ugly Shammy on CurseForge|r (UglyUI page > Comments, or message uUIDev). First type /reload so WoW saves it, then grab:")
+    ns.P("  |cff7fe9ffWorld of Warcraft\\_forever_\\WTF\\Account\\<ACCOUNT>\\SavedVariables\\UglyUI_Uggo.lua|r")
+    ns.P("  (just questions, zone, level, class - no character names, nothing else from your settings)")
+    if ns.UggoLink and ns.UggoLink.HasProvider() then
+        ns.P("Got Uggo Link? Also send, if you're OK sharing them: your companion's SavedVariables file (the questions it passed on) "
+            .. "and its Inbox.lua (your AI's answers). Never send your sync's config - that's where API keys live.")
+    end
+    if db and db.uggo.logMissed == false then ns.P("|cffff8080The log is switched off|r - turn it on in /ugly > Uggo.") end
+end
+
+local function MissedCmd(rest)
+    local T = TDB()
+    if rest == "clear" then wipe(T.missed) ns.P("Uggo's unanswered-questions log is empty now.") return end
+    if #T.missed == 0 then ns.P("Uggo hasn't missed any questions yet.") return end
+    local from = math.max(1, #T.missed - 9)
+    for i = from, #T.missed do
+        local m = T.missed[i]
+        ns.P(("%d. \"%s\"%s"):format(i, m.q, (m.n or 1) > 1 and (" (asked %d times)"):format(m.n) or ""))
+    end
+    ns.P("/uggo share says where the file is. /uggo missed clear empties it.")
 end
 
 SLASH_UGLYUIUGGO1 = "/uggo"
@@ -1837,6 +2114,8 @@ SlashCmdList.UGLYUIUGGO = function(msg)
     local cmd, rest = msg:match("^(%a+)%s*(.*)$")
     cmd = cmd and cmd:lower()
     if cmd == "teach" or cmd == "forget" or cmd == "taught" then ns.UggoTeach(cmd, rest) return end
+    if cmd == "share" and rest == "" then ns.UggoShare() return end
+    if cmd == "missed" and (rest == "" or rest:lower() == "clear") then MissedCmd(rest:lower()) return end
     ns.UggoShow()
     if msg ~= "" then
         local a, acts = Answer(msg)

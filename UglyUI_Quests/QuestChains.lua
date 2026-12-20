@@ -169,6 +169,7 @@ end
 -- header (optional) is the quest log header the quest sits under; tag is the quest's tag (81 dungeon, 62 raid).
 function ns.QuestChain(qid, title, header, tag)
     if not qid then return end
+    if ns.QuestMarked and ns.QuestMarked(qid) then return "keep", "a quest you marked as important" end
     local baked = ns.QuestImportant and ns.QuestImportant(qid)
     if baked then return "keep", baked end
     if title and ATTUNE[title] then return "keep", "an attunement (" .. title .. ")" end

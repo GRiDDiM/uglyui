@@ -698,6 +698,32 @@ local function TrashBadge(b, bag, slot)
     b.uglyTrashHalo:Show()
 end
 
+-- Treasurer letters: the last auction scan's call on each item - A auction, V vendor, T try at the auction house
+local MARK_COLOR = { A = { 0.3, 1, 0.35 }, V = { 1, 0.82, 0.2 }, T = { 0.35, 0.75, 1 } }
+local MARK_TIP = { A = "auction it", V = "vendor it", T = "try it at the auction house (nobody's selling)" }
+local function MarkBadge(b, id)
+    local m = id and ns.TreasurerMark and ns.TreasurerMark(id)
+    b.uglyMark = m
+    if not m then if b.uglyMarkText then b.uglyMarkText:Hide() end return end
+    if not b.uglyMarkText then
+        b.uglyMarkText = b:CreateFontString(nil, "OVERLAY")
+        b.uglyMarkText:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 22, "THICKOUTLINE")
+        b.uglyMarkText:SetPoint("CENTER", b, "CENTER", 0, 1)
+        b.uglyMarkText:SetShadowColor(0, 0, 0, 1)
+        b.uglyMarkText:SetShadowOffset(1, -1)
+        b:HookScript("OnEnter", function(self)
+            if self.uglyMark and GameTooltip:IsOwned(self) then
+                GameTooltip:AddLine("|cff33ccffUglyUI Treasurer:|r " .. (MARK_TIP[self.uglyMark] or ""), 1, 1, 1, true)
+                GameTooltip:Show()
+            end
+        end)
+    end
+    local c = MARK_COLOR[m]
+    b.uglyMarkText:SetText(m)
+    b.uglyMarkText:SetTextColor(c[1], c[2], c[3], 0.95)
+    b.uglyMarkText:Show()
+end
+
 local function UpdateButton(b, bag, slot)
     local icon, count, locked, quality, link, id = ItemInfo(bag, slot)
     if SetItemButtonTexture then SetItemButtonTexture(b, icon) elseif b.icon then b.icon:SetTexture(icon) end
@@ -728,6 +754,7 @@ local function UpdateButton(b, bag, slot)
     pcall(QuestBadge, b, bag, slot, id)
     pcall(BankBadge, b, bag, slot, id, link)
     pcall(TrashBadge, b, bag, slot)
+    pcall(MarkBadge, b, id)
     if b.UpdateTooltip and GameTooltip:IsOwned(b) then pcall(b.UpdateTooltip, b) end
 end
 
