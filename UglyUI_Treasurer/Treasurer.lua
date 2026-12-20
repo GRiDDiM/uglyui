@@ -67,6 +67,8 @@ local M = {
         writPouchJ = 70,      -- Coin Pouch estimate per writ tier, in silver (pays up to 1g / 2g50s / 6g since the Dec 8 hotfix)
         writPouchE = 175,
         writPouchA = 420,
+        writQuest  = {},      -- ["Item Name"] = quest id of that writ (learned from the game; shared by your characters)
+        writDone   = {},      -- ["Name-Realm"] = { ["Item Name"] = true }: writs that character has turned in
     },
 }
 ns.RegisterModule(M)
@@ -2143,6 +2145,115 @@ local function BagByName()
     return out
 end
 
+-- Writs you've turned in. Since Dec 8 2026 each writ can be done once per character. The game knows which quests
+-- you've finished, so we learn each writ's quest id (from the quests you've completed, accept or turn in) and ask
+-- C_QuestLog.IsQuestFlaggedCompleted - that also catches writs you did before UglyUI started tracking them.
+local function CharKey() return (UnitName("player") or "?") .. "-" .. ((GetRealmName and GetRealmName()) or "") end
+local function DoneSet()
+    T().writDone = T().writDone or {}
+    local k = CharKey()
+    T().writDone[k] = T().writDone[k] or {}
+    return T().writDone[k]
+end
+local function QuestIds() T().writQuest = T().writQuest or {} return T().writQuest end
+local function FlaggedDone(qid)
+    if not qid then return false end
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, v = pcall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+        if ok then return v == true end
+    end
+    if IsQuestFlaggedCompleted then local ok, v = pcall(IsQuestFlaggedCompleted, qid) return ok and v == true end
+    return false
+end
+local function WritDone(name)
+    local set = DoneSet()
+    if set[name] then return true end
+    if FlaggedDone(QuestIds()[name]) then set[name] = true return true end
+    return false
+end
+-- "Craftsman's Writ: Elixir of Defense" (or "Craftsman's Writ - ...") -> "Elixir of Defense"
+local function WritItemFromTitle(title)
+    if type(title) ~= "string" then return end
+    return title:match("^Craftsman's Writ:%s*(.+)$") or title:match("^Craftsman's Writ %-%s*(.+)$")
+end
+local function Learn(qid, title)
+    local item = WritItemFromTitle(title)
+    if not (item and qid) then return end
+    QuestIds()[item] = qid
+    return item
+end
+local function TitleOf(qid)
+    local t = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(qid)
+    if (not t or t == "") and QuestUtils_GetQuestName then t = QuestUtils_GetQuestName(qid) end
+    return t ~= "" and t or nil
+end
+
+-- the first look: go through every quest this character has completed and pick out the writs (titles the game
+-- hasn't loaded yet are asked for, a few at a time). Once per session.
+local histScan = { started = false, queue = {}, i = 0, waiting = {} }
+local function CompletedIds()
+    local out = {}
+    if C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs then
+        local ok, ids = pcall(C_QuestLog.GetAllCompletedQuestIDs)
+        if ok and type(ids) == "table" then for _, id in ipairs(ids) do out[#out + 1] = id end return out end
+    end
+    if GetQuestsCompleted then
+        local ok, t = pcall(GetQuestsCompleted)
+        if ok and type(t) == "table" then for id, v in pairs(t) do if v then out[#out + 1] = id end end end
+    end
+    return out
+end
+local function HistoryCheck(qid)
+    local item = Learn(qid, TitleOf(qid))
+    if item then DoneSet()[item] = true return true end
+end
+local histTick = CreateFrame("Frame")
+histTick:Hide()
+histTick:SetScript("OnUpdate", function(self)
+    if not db then return end
+    local found = false
+    for _ = 1, 25 do
+        histScan.i = histScan.i + 1
+        local qid = histScan.queue[histScan.i]
+        if not qid then self:Hide() if P:IsShown() and P.mode == "writs" then RefreshPanel() end return end
+        if TitleOf(qid) then
+            if HistoryCheck(qid) then found = true end
+        elseif C_QuestLog and C_QuestLog.RequestLoadQuestByID then
+            histScan.waiting[qid] = true
+            pcall(C_QuestLog.RequestLoadQuestByID, qid)
+        end
+    end
+    if found and P:IsShown() and P.mode == "writs" then RefreshPanel() end
+end)
+local function StartHistory()
+    if histScan.started or not db then return end
+    histScan.started = true
+    -- known writ quests first: a quick yes/no each
+    for item, qid in pairs(QuestIds()) do if FlaggedDone(qid) then DoneSet()[item] = true end end
+    histScan.queue, histScan.i = CompletedIds(), 0
+    if #histScan.queue > 0 then histTick:Show() end
+end
+
+local questEv = CreateFrame("Frame")
+for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_DATA_LOAD_RESULT", "PLAYER_ENTERING_WORLD" }) do pcall(questEv.RegisterEvent, questEv, e) end
+questEv:SetScript("OnEvent", function(_, event, a1, a2)
+    if not db then return end
+    if event == "PLAYER_ENTERING_WORLD" then
+        C_Timer.After(15, function() ns.Guard("Treasurer", StartHistory) end)
+    elseif event == "QUEST_TURNED_IN" then
+        local item = Learn(a1, TitleOf(a1))
+        if item then DoneSet()[item] = true if P:IsShown() and P.mode == "writs" then RefreshPanel() end end
+    elseif event == "QUEST_ACCEPTED" then
+        local qid = a2 or a1   -- (questLogIndex, questID) on older clients, (questID) on newer
+        if type(qid) == "number" then Learn(qid, TitleOf(qid)) end
+    elseif event == "QUEST_DATA_LOAD_RESULT" then
+        if histScan.waiting[a1] then
+            histScan.waiting[a1] = nil
+            if a2 and HistoryCheck(a1) and P:IsShown() and P.mode == "writs" then RefreshPanel() end
+        end
+    end
+end)
+
 -- what one writ costs: the writ (free if it's in your bags) + the items it asks for (minus what you have)
 local function Cost(w, have)
     local wn = WRIT_PREFIX .. w[1]
@@ -2154,6 +2265,7 @@ local function Cost(w, have)
     local c = { w = w, writName = wn, wp = wp, ip = ip, haveWrit = haveWrit, need = need, have = have[w[1]] or 0,
                 wc = wc, ic = ic, rep = REP[w[3]] or 0, zone = w[6] ~= "" and w[6] or UNKNOWN }
     c.pouch = Pouch(w[3])
+    c.done = WritDone(w[1])
     if wc and ic then c.total = wc + ic c.per = c.total / math.max(1, c.rep) c.profit = c.pouch - c.total end
     return c
 end
@@ -2164,8 +2276,9 @@ local function ZoneSum(z, have)
     for _, w in ipairs(BYZONE[z]) do
         local c = Cost(w, have)
         s.n = s.n + 1
+        if c.done then s.done = (s.done or 0) + 1 end
         if c.wp or c.ip then s.scanned = true end
-        if c.total then
+        if c.total and not c.done then
             s.priced, s.sum, s.rep = s.priced + 1, s.sum + c.total, s.rep + c.rep
             if not s.cheapest or c.total < s.cheapest.total then s.cheapest = c end
         end
@@ -2207,6 +2320,7 @@ local function ItemList(have)
         return c.total
     end
     table.sort(out, function(a, b)
+        if a.done ~= b.done then return not a.done end   -- ones you've already turned in go to the bottom
         local va, vb = v(a), v(b)
         if (va ~= nil) ~= (vb ~= nil) then return va ~= nil end
         if va and vb and va ~= vb then return va < vb end
@@ -2352,11 +2466,12 @@ StartWrits = function()
         if force or not rec or Now() - (rec.t or 0) > FRESH then writ.queue[#writ.queue + 1] = name end
     end
     for _, z in ipairs(zones) do
-        for _, w in ipairs(BYZONE[z]) do add(WRIT_PREFIX .. w[1]) add(w[1]) end
+        -- writs this character already turned in can't be done again: don't spend searches on them
+        for _, w in ipairs(BYZONE[z]) do if not WritDone(w[1]) then add(WRIT_PREFIX .. w[1]) add(w[1]) end end
     end
     if #writ.queue == 0 then
         writ.view = "items"
-        Status("Every price for those zones is from the last hour. Shift-click Scan to look them all up again.")
+        Status("Every price for those zones is from the last hour (writs you've done are skipped). Shift-click Scan to look them all up again.")
         RefreshPanel()
         return
     end
@@ -2397,6 +2512,7 @@ local function WritTip(row, c)
     local w = c.w
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(WRIT_PREFIX .. w[1], 1, 0.82, 0)
+    if c.done then GameTooltip:AddLine("You've already turned this one in on this character - each writ only counts once. Sell it instead.", 1, 0.4, 0.4, true) end
     GameTooltip:AddLine(("%s %s - +%d reputation with your trade company"):format(TIER[w[3]] or "", w[4], c.rep), 1, 1, 1, true)
     if w[5] ~= "" then
         GameTooltip:AddDoubleLine("Turn in to", ("%s, %s"):format(w[5], w[6]), 0.7, 0.7, 0.7, 1, 1, 1)
@@ -2484,7 +2600,15 @@ WritRows = function()
         row.e, row.bargain, row.crate, row.outlier = nil, nil, nil, nil
         row.writ, row.wzone = items and x or nil, (not items) and x or nil
         row.name:SetWidth(nameW)
-        if x and items then
+        if x and items and x.done then
+            row.icon:SetTexture(ItemIcon(x))
+            row.icon:SetDesaturated(true)
+            row.name:SetText(("|cff777777%s%s %s|r"):format(x.w[1], x.w[2] > 1 and (" x" .. x.w[2]) or "", x.zone))
+            row.val:SetText("|cff777777already turned in|r")
+            row.call:SetText("|cff777777done|r")
+            row:Show()
+        elseif x and items then
+            row.icon:SetDesaturated(false)
             row.icon:SetTexture(ItemIcon(x))
             row.name:SetText(("%s%s |cff888888%s|r"):format(x.w[1], x.w[2] > 1 and (" x" .. x.w[2]) or "", x.zone))
             if x.total then
@@ -2499,8 +2623,10 @@ WritRows = function()
             end
             row:Show()
         elseif x then
+            row.icon:SetDesaturated(false)
             row.icon:SetTexture(x.picked and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\Buttons\\UI-CheckBox-Up")
-            row.name:SetText(("%s%s |cff888888(%d)|r"):format(x.picked and "|cffffffff" or "|cffaaaaaa", x.zone, x.n) .. "|r")
+            row.name:SetText(("%s%s |cff888888(%d%s)|r"):format(x.picked and "|cffffffff" or "|cffaaaaaa", x.zone, x.n,
+                (x.done or 0) > 0 and (", " .. x.done .. " done") or "") .. "|r")
             if x.priced > 0 then
                 row.val:SetText(("%s|cff888888 for %d of %d|r"):format(Money(x.sum), x.priced, x.n))
                 row.call:SetText(("%s%s|r|cff888888/100 rep|r"):format(x.best and "|cff33ff33" or "|cffffffff", Money(x.per * 100)))
@@ -2517,15 +2643,20 @@ WritRows = function()
     local scroll = more > 0 and ("  |cff888888(scroll for %d more)|r"):format(more) or ""
     if items then
         local sum, rep, priced, gain, good = 0, 0, 0, 0, 0
+        local doneN = 0
         for _, c in ipairs(list) do
-            if c.total then sum, rep, priced = sum + c.total, rep + c.rep, priced + 1 end
-            if c.profit and c.profit > 0 then gain, good = gain + c.profit, good + 1 end
+            if c.done then doneN = doneN + 1
+            else
+                if c.total then sum, rep, priced = sum + c.total, rep + c.rep, priced + 1 end
+                if c.profit and c.profit > 0 then gain, good = gain + c.profit, good + 1 end
+            end
         end
         local where = writ.only or (#zones == 1 and zones[1]) or (("%d zones"):format(#zones))
         P.total:SetText(#list == 0 and "Nothing scanned yet - pick zones (Zones button), then Scan."
             or (("%s: %d writs, %d priced - all of those for |cff33ff33%s|r, %d rep%s"):format(where, #list, priced, Money(sum), rep,
                 rep > 0 and (" (%s per 100)"):format(Money(sum / rep * 100)) or "")
-            .. (good > 0 and ("; %d make a profit, |cff33ff33+%s|r in all"):format(good, Money(gain)) or "") .. scroll))
+            .. (good > 0 and ("; %d make a profit, |cff33ff33+%s|r in all"):format(good, Money(gain)) or "")
+            .. (doneN > 0 and (" |cff888888(%d already done, at the bottom)|r"):format(doneN) or "") .. scroll))
         local key = SORT_IDX[T().writSort] and T().writSort or "profit"
         postBtn.t:SetText(("Sorted by %s - click to sort by %s"):format(SORT_LABEL[key],
             SORT_LABEL[SORTS[(SORT_IDX[key] or 1) % #SORTS + 1]]))
@@ -2707,7 +2838,7 @@ RefreshPanel = function()
     local r, g, b = ns.BorderRGB()
     P.edge:SetColorTexture(r, g, b, 0.95)
     for _, btn in ipairs({ scanBtn, durBtn, postBtn, bargBtn, P.crateBtn, P.outlBtn, P.writBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
-    for _, row in ipairs(rows) do row.writ, row.wzone = nil, nil end
+    for _, row in ipairs(rows) do row.writ, row.wzone = nil, nil if row.icon then row.icon:SetDesaturated(false) end end
     -- one row of buttons: full labels when docked in the AH window, short ones in the narrower side panel
     local wide = (P:GetWidth() or 0) >= 600
     local function Lbl(long, short) return wide and long or short end
