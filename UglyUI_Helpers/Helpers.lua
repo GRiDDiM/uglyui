@@ -364,6 +364,7 @@ local M = {
             racial = true, trinkets = true, potions = true,
             durability = true, durabilityAt = 20,
             groupBuff = true, reagents = true, reagentList = "", pet = true, food = false,
+            wolfIndoors = false,   -- Ghost Wolf reminder indoors too (on its own when you have a Ghost Wolf talent)
         },
         specs = specDefaults,
     },
@@ -1482,6 +1483,24 @@ local function InterruptNow()
     end
 end
 
+-- a talent that lets you use Ghost Wolf indoors: any Ghost Wolf talent with points in it counts
+-- (cached; cleared with the known-spells cache when spells or talents change)
+local wolfTalent
+local function WolfTalent()
+    if wolfTalent ~= nil then return wolfTalent or nil end
+    wolfTalent = false
+    if GetNumTalentTabs and GetTalentInfo then
+        for tab = 1, GetNumTalentTabs() or 0 do
+            for i = 1, (GetNumTalents and GetNumTalents(tab)) or 0 do
+                local ok, n, _, _, _, rank = pcall(GetTalentInfo, tab, i)
+                if ok and type(n) == "string" and n:find("Ghost Wolf", 1, true) and (tonumber(rank) or 0) > 0 then wolfTalent = n end
+            end
+        end
+    end
+    return wolfTalent or nil
+end
+local function WolfIndoorsOK() return G().wolfIndoors or WolfTalent() ~= nil end
+
 local function Reminders(buffs)
     local S = Spec()
     local fighting = UnitAffectingCombat("player")
@@ -1491,7 +1510,8 @@ local function Reminders(buffs)
             local now = (r.when == "always" and not Busy())
                 or (r.when == "combat" and fighting and not UnitIsDeadOrGhost("player"))
                 or (r.when == "target" and fighting and Attackable())
-                or (r.when == "ooc" and not fighting and not Busy() and not ns.Truthy(IsIndoors and IsIndoors())
+                or (r.when == "ooc" and not fighting and not Busy()
+                    and (not ns.Truthy(IsIndoors and IsIndoors()) or (key == "wolf" and WolfIndoorsOK()))
                     and not (UnitInVehicle and ns.Truthy(UnitInVehicle("player")))
                     and not HasAny(buffs, { "Drink", "Food", "Refreshment" }))
             -- a form counts even if the game doesn't list it as a buff
@@ -1512,6 +1532,9 @@ SlashCmdList.UGLYUIWOLF = function()
     local form = GetShapeshiftForm and (tonumber(GetShapeshiftForm()) or 0) or 0
     ns.P(("Ghost Wolf reminder - spec: %s, turned on for it: %s, you know Ghost Wolf: %s"):format(
         tostring(active), yn(S.remind and S.remind.wolf), yn(Knows("Ghost Wolf"))))
+    local wt = WolfTalent()
+    ns.P(("Ghost Wolf talent: %s, remind indoors: %s%s"):format(wt and ("|cff55ff55" .. wt .. "|r") or "|cffff5555none found|r",
+        yn(WolfIndoorsOK()), G().wolfIndoors and " (turned on in settings)" or ""))
     ns.P(("in combat: %s, dead/mounted/taxi: %s, indoors: %s, eating/drinking: %s, in wolf form now: %s"):format(
         yn(UnitAffectingCombat("player")), yn(Busy()), yn(ns.Truthy(IsIndoors and IsIndoors())),
         yn(HasAny(buffs, { "Drink", "Food", "Refreshment" })), yn(form > 0 or HasAny(buffs, r.any))))
@@ -1895,6 +1918,10 @@ function ns.HelperPage(tab)
                 r.when == "target" and " in a fight" or (r.when == "combat" and " in combat"
                 or (r.when == "ooc" and " out of combat (not indoors, mounted, eating or drinking)" or ""))))
         end
+        if IS_SHAMAN then
+            add("R", "check", "Wolf reminder indoors too", "helpers.general.wolfIndoors",
+                "Also remind you indoors. Turns itself on when you have a Ghost Wolf talent with points in it. |cffffd200/uwolf|r says why the reminder is or isn't showing.")
+        end
     end
     if IS_SHAMAN then
         add("R", "head", "Totems & imbues")
@@ -1935,7 +1962,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if not db then return end
     if event == "UNIT_PET" and arg1 ~= "player" then return end
     if InCombatLockdown() and event ~= "PLAYER_REGEN_ENABLED" then
-        if event ~= "BAG_UPDATE_DELAYED" then wipe(knownCache) end
+        if event ~= "BAG_UPDATE_DELAYED" then wipe(knownCache) wolfTalent = nil end
         needCds = true
         needKit = true
         return

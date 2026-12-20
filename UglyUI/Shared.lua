@@ -528,6 +528,50 @@ local function ApplyFactor(name)
     else G.raw(G.f, (G.base or 1) * Factor(name)) end
 end
 
+-- Blizzard windows: drag them by the title bar (top 28 px). Where you put one is saved and put back whenever the
+-- game opens or re-arranges its windows. Never in combat. The world map has its own mover (World map page).
+local NO_DRAG = { WorldMapFrame = true }
+local function DragOK() local d = GripDB() return d and d.dragBlizz ~= false end
+local function RestorePos(name)
+    local G = grips[name]
+    local d = GripDB()
+    local pos = d and d.panelPos and d.panelPos[name]
+    if not (G and G.blizz and pos and DragOK() and G.f:IsShown()) or G.moving or not CanScale(G.f) then return end
+    G.f:ClearAllPoints()
+    G.f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+end
+local function SetupDrag(name, G)
+    local f = G.f
+    if NO_DRAG[name] or not f.RegisterForDrag or not f.StartMoving then return end
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:HookScript("OnDragStart", function(self)
+        if not DragOK() or not CanScale(self) then return end
+        local top = self:GetTop()
+        local _, cy = GetCursorPosition()
+        cy = cy / self:GetEffectiveScale()
+        if not top or top - cy > 28 then return end   -- only the title bar
+        G.moving = true
+        self:StartMoving()
+    end)
+    f:HookScript("OnDragStop", function(self)
+        if not G.moving then return end
+        G.moving = false
+        self:StopMovingOrSizing()
+        if self.SetUserPlaced then pcall(self.SetUserPlaced, self, false) end   -- we keep the spot, not the game's layout cache
+        local p, _, rp, x, y = self:GetPoint(1)
+        local d = GripDB()
+        if d and p then d.panelPos = d.panelPos or {} d.panelPos[name] = { p, rp, x, y } end
+    end)
+    f:HookScript("OnShow", function() C_Timer.After(0, function() RestorePos(name) end) end)
+end
+-- the game re-arranges its side-by-side windows whenever one opens or closes: put the moved ones back after it
+if type(UpdateUIPanelPositions) == "function" then
+    hooksecurefunc("UpdateUIPanelPositions", function()
+        for name, G in pairs(grips) do if G.blizz then RestorePos(name) end end
+    end)
+end
+
 local function SetupGrip(name, blizz)
     local f = _G[name]
     if grips[name] or type(f) ~= "table" or type(f.SetScale) ~= "function" or not f.CreateTexture then return end
@@ -544,6 +588,7 @@ local function SetupGrip(name, blizz)
     else
         -- Blizzard can re-show a window with its old size: put ours back when it opens
         f:HookScript("OnShow", function() ApplyFactor(name) end)
+        pcall(SetupDrag, name, G)
     end
     local g = CreateFrame("Button", nil, f)
     G.g = g
@@ -595,6 +640,7 @@ function ns.ApplyPanelGrips()
     for name, G in pairs(grips) do
         if G.g then G.g:SetShown(not d or d.resizeGrips ~= false) end
         ApplyFactor(name)
+        RestorePos(name)
     end
 end
 

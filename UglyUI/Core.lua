@@ -165,6 +165,8 @@ local DEFAULTS = {
     quietResource = false, -- also hide "Not enough energy / rage / mana"
     resizeGrips = true,    -- a drag corner on UglyUI's windows and panels (see Shared.lua)
     panelScale  = {},      -- [frame name] = size you dragged it to (1 = normal)
+    dragBlizz   = true,    -- drag Blizzard's windows by their title bar (see Shared.lua)
+    panelPos    = {},      -- [frame name] = { point, relativePoint, x, y } where you dragged it
     fadePad     = false,
     fadeMouse   = false,
     fadeAlpha   = 0.25,
@@ -1393,6 +1395,7 @@ function ns.ResetPositions()
     db.padScale, db.mouseScale = DEFAULTS.padScale, DEFAULTS.mouseScale
     db.padSpacing, db.mouseSpacing = 0, 0
     db.panelScale = {}
+    db.panelPos = {}
     if ns.ApplyPanelGrips then ns.ApplyPanelGrips() end
     for _, m in ipairs(ns.modules) do
         if m.resetPositions then Try(m.key, m.resetPositions) end

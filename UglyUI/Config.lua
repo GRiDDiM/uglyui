@@ -595,6 +595,9 @@ PAGES[#PAGES + 1] = { "General", function(p)
     Checkbox(p, R, -188, "Resize grips on windows", "resizeGrips",
         "A drag corner at the bottom-right of UglyUI's panels (bags, Uggo, Treasurer, vendor list...) and Blizzard's windows (character, spellbook, vendor, quest log, map...). "
         .. "Drag it to make the panel bigger or smaller; right-click it for normal size. 'Reset positions & size' puts them all back.")
+    Checkbox(p, R, -210, "Drag Blizzard windows by title", "dragBlizz",
+        "Drag the character, spellbook, vendor, quest log and other Blizzard windows by their title bar. They stay where you put them. "
+        .. "Not in combat. 'Reset positions & size' puts them back.")
 
     Heading(p, R, -62, "Out-of-combat fade")
     Stepper(p, R, -80, "Faded opacity", "fadeAlpha", 0.05, 0, 1, "%.2f",
