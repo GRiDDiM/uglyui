@@ -1230,6 +1230,49 @@ local function LogTaught(q, a)
     while #T.taught > 200 do table.remove(T.taught, 1) end
 end
 
+-- "where is Deadmines?" / "blackmaw hold entrance" / "how do i get to brd": entrance zone, coordinates and levels
+-- from ns.DUNGEON_ENTRANCES (Shared.lua), with a button that pins it on the map for the arrow
+local DUN_INTENT = { "where", "entrance", "entry", "locat", "find", "get to", "get into", "go to", "coord", "way to", "way in",
+    "take me", "pin", "path to", "route", "how far", "door", "portal", "enter" }
+local DUN_OTHER = { "quest", "attun", "key", "loot", "drop", "boss", "level", "gear", "reset", "lockout", "rep" }
+local DUN_SHORT = { rfc = true, wc = true, sfk = true, bfd = true, rfk = true, rfd = true, sm = true, uld = true, zf = true,
+    brd = true, lbrs = true, ubrs = true, brm = true, dm = true, ony = true, strat = true, scholo = true, mara = true, gnomer = true }
+local function DungeonAsk(low)
+    local E = ns.DUNGEON_ENTRANCES
+    if not E then return end
+    local padded = " " .. low:gsub("[^%w']+", " ") .. " "
+    local hit
+    for _, e in ipairs(E) do
+        local name = e[1]:lower():gsub("^the ", "")
+        if low:find(name, 1, true) then hit = e break end
+        for w in (e[8] or ""):gmatch("%S+") do
+            if (#w >= 5 or DUN_SHORT[w]) and padded:find(" " .. w .. " ", 1, true) then hit = e break end
+        end
+        if hit then break end
+    end
+    if not hit then return end
+    local intent = false
+    for _, w in ipairs(DUN_INTENT) do if low:find(w, 1, true) then intent = true break end end
+    local nwords = select(2, low:gsub("%S+", ""))
+    if not intent then
+        if nwords > 3 then return end
+        for _, w in ipairs(DUN_OTHER) do if low:find(w, 1, true) then return end end
+    end
+    local e = hit
+    local lv = e[5] == e[6] and ("level " .. e[5]) or ("levels " .. e[5] .. "-" .. e[6])
+    local text = ("Beep! %s (%s%s): %s, about %.1f, %.1f. %s"):format(e[1], lv, e[7] == "raid" and " raid" or "", e[2], e[3], e[4], e[9] or "")
+    if e[1] == "Blackrock Mountain" then
+        for _, o in ipairs(E) do
+            if o[1] == e[1] and o ~= e then text = text .. (" Other way in: %s, about %.1f, %.1f."):format(o[2], o[3], o[4]) end
+        end
+    elseif e[1] == "Stratholme" then
+        text = text .. " Service gate: Eastern Plaguelands, about 47.9, 23.9."
+    end
+    return text, { { "Pin it on my map", function()
+        if ns.PinDungeon and ns.PinDungeon(e) then Say(("Pinned %s - follow the arrow!"):format(e[1])) end
+    end } }
+end
+
 local function Answer(q)
     local low = (q or ""):lower()
     if low:find("what now") or low:find("what should i do") or low:find("what do i do") then return NextStep() end
@@ -1250,6 +1293,8 @@ local function Answer(q)
             return ("Beep! The arrow points at your pin now: %s."):format(pin)
         end
     end
+    local dunText, dunActs = DungeonAsk(low)
+    if dunText then return dunText, dunActs end
     local live = LiveAnswer(low)
     if live then return live end
     local words = {}

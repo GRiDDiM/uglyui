@@ -23,6 +23,7 @@ local M = {
         zoneLevels  = true,    -- color the zones on continent maps by how they fit your level
         zoneLabels  = true,    -- "10-20" on each zone
         zoneAhead   = 4,       -- zones starting up to this many levels above you are "next" (orange)
+        dungeons    = true,    -- big spinning swirls at dungeon and raid entrances
     },
 }
 ns.RegisterModule(M)
@@ -81,6 +82,7 @@ local OPTS = {
     { "step", "Area size", "quests.areaSize", 1, 2, 20, needs = "quests" },
     { "head", "Zones by level" },
     { "check", "Color zones by level", "worldmap.zoneLevels" },
+    { "check", "Dungeon entrance swirls", "worldmap.dungeons" },
     { "check", "Level ranges on zones", "worldmap.zoneLabels" },
     { "step", "'Next' zones within", "worldmap.zoneAhead", 1, 1, 10 },
     { "head", "Map" },
@@ -215,7 +217,9 @@ local function ZoneBanner(info)
     zoneBanner:Show()
 end
 
+local DungeonSwirls
 local function ZoneLevels()
+    if DungeonSwirls then pcall(DungeonSwirls) end
     for _, t in ipairs(zoneTex) do t:Hide() end
     for _, t in ipairs(zoneText) do t:Hide() end
     zoneUsed = 0
@@ -272,6 +276,126 @@ local function ZoneLevels()
     end
 end
 M.ZoneLevels = ZoneLevels
+
+---------------------------------------------------------------------------
+-- Dungeon and raid entrances: a big spinning swirl on each (purple dungeon, orange raid, blue Blackrock Mountain),
+-- with the name and levels under it colored by how they fit your level. On zone maps and continent maps.
+-- Click one: a map pin there, and the waypoint arrow points at it. Data: ns.DUNGEON_ENTRANCES (Shared.lua).
+---------------------------------------------------------------------------
+local swirls, swirlUsed = {}, 0
+local SWIRL_COLOR = { dungeon = { 0.75, 0.45, 1 }, raid = { 1, 0.55, 0.15 }, hub = { 0.35, 0.75, 1 } }
+
+local function Swirl(canvas, i)
+    local b = swirls[i]
+    if b then b:SetParent(canvas) return b end
+    b = CreateFrame("Button", nil, canvas)
+    b.glow = b:CreateTexture(nil, "BACKGROUND")
+    b.glow:SetPoint("CENTER")
+    b.glow:SetTexture("Interface\\Cooldown\\ping4")
+    b.glow:SetBlendMode("ADD")
+    b.spin = b:CreateTexture(nil, "ARTWORK")
+    b.spin:SetAllPoints()
+    b.spin:SetTexture("Interface\\Cooldown\\star4")
+    b.spin:SetBlendMode("ADD")
+    b.icon = b:CreateTexture(nil, "OVERLAY")
+    b.icon:SetPoint("CENTER")
+    b.label = b:CreateFontString(nil, "OVERLAY")
+    b.label:SetPoint("TOP", b, "BOTTOM", 0, 2)
+    local ag = b.spin:CreateAnimationGroup()
+    local rot = ag:CreateAnimation("Rotation")
+    rot:SetDegrees(-360)
+    rot:SetDuration(5)
+    ag:SetLooping("REPEAT")
+    b.ag = ag
+    b:SetScript("OnEnter", function(self)
+        local e = self.e
+        if not e then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(e[1], 1, 0.82, 0)
+        GameTooltip:AddLine(e[5] == e[6] and ("Level %d %s"):format(e[5], e[7] == "raid" and "raid" or "")
+            or ("Levels %d-%d"):format(e[5], e[6]), 1, 1, 1)
+        GameTooltip:AddLine(("%s, about %.1f %.1f"):format(e[2], e[3], e[4]), 0.8, 0.8, 0.8)
+        if e[9] and e[9] ~= "" then GameTooltip:AddLine(e[9], 1, 1, 1, true) end
+        GameTooltip:AddLine("Click: map pin here - the waypoint arrow points at it.", 0.7, 0.7, 0.75, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnClick", function(self)
+        if self.e and ns.PinDungeon and ns.PinDungeon(self.e) then
+            ns.P(("pinned %s (%s %.1f, %.1f) - follow the arrow."):format(self.e[1], self.e[2], self.e[3], self.e[4]))
+        end
+    end)
+    swirls[i] = b
+    return b
+end
+
+local function PlaceSwirl(canvas, e, x, y, size)
+    swirlUsed = swirlUsed + 1
+    local b = Swirl(canvas, swirlUsed)
+    local W, H = canvas:GetWidth(), canvas:GetHeight()
+    local col = SWIRL_COLOR[e[7]] or SWIRL_COLOR.dungeon
+    b.e = e
+    b:SetSize(size, size)
+    b:SetFrameStrata(canvas:GetFrameStrata())
+    b:SetFrameLevel(canvas:GetFrameLevel() + 2500)
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", canvas, "TOPLEFT", x * W, -y * H)
+    b.glow:SetSize(size * 1.9, size * 1.9)
+    b.glow:SetVertexColor(col[1], col[2], col[3], 0.55)
+    b.spin:SetVertexColor(col[1], col[2], col[3], 1)
+    b.icon:SetSize(size * 0.62, size * 0.62)
+    local atlas = e[7] == "raid" and "Raid" or "Dungeon"
+    if not (b.icon.SetAtlas and pcall(b.icon.SetAtlas, b.icon, atlas)) or not b.icon:GetAtlas() then
+        b.icon:SetTexture("Interface\\Minimap\\Tracking\\Class")   -- fallback dot if the atlas isn't there
+    end
+    local lc = ZONE_COLORS[ZoneColor(e[5], e[6])]
+    b.label:SetFont(font, math.max(9, math.min(14, size * 0.42)), "OUTLINE")
+    local short = e[1]:gsub("^The ", "")
+    b.label:SetText(("%s |cffcccccc%s|r"):format(short, e[5] == e[6] and tostring(e[5]) or (e[5] .. "-" .. e[6])))
+    b.label:SetTextColor(lc[1], lc[2], lc[3])
+    b:Show()
+    b.ag:Play()
+end
+
+DungeonSwirls = function()
+    for _, b in ipairs(swirls) do b:Hide() b.ag:Stop() end
+    swirlUsed = 0
+    if not (db and db.worldmap.enabled and db.worldmap.dungeons ~= false and WM and WM:IsShown() and ns.DUNGEON_ENTRANCES) then return end
+    local canvas = WM.ScrollContainer and WM.ScrollContainer.Child
+    local mapID = WM.GetMapID and WM:GetMapID()
+    local info = mapID and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+    if not (canvas and info) then return end
+    local W = canvas:GetWidth()
+    local CONT = Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+    if info.mapType == CONT then
+        -- continent: move each zone's entrances onto this map
+        if not (C_Map.GetMapChildrenInfo and C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return end
+        local ok, kids = pcall(C_Map.GetMapChildrenInfo, mapID, nil, true)
+        if not (ok and type(kids) == "table") then return end
+        local byName = {}
+        for _, z in ipairs(kids) do byName[z.name] = byName[z.name] or z.mapID end
+        local size = math.max(16, math.min(28, W * 0.016))
+        for _, e in ipairs(ns.DUNGEON_ENTRANCES) do
+            local zid = byName[e[2]]
+            if zid then
+                local okW, cont, world = pcall(C_Map.GetWorldPosFromMapPos, zid, CreateVector2D(e[3] / 100, e[4] / 100))
+                if okW and world then
+                    local okM, _, pos = pcall(C_Map.GetMapPosFromWorldPos, cont, world, mapID)
+                    if okM and pos then
+                        local x, y = pos:GetXY()
+                        if x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then PlaceSwirl(canvas, e, x, y, size) end
+                    end
+                end
+            end
+        end
+    else
+        local size = math.max(24, math.min(44, W * 0.03))
+        for _, e in ipairs(ns.DUNGEON_ENTRANCES) do
+            if e[2] == info.name then PlaceSwirl(canvas, e, e[3] / 100, e[4] / 100, size) end
+        end
+    end
+end
+M.DungeonSwirls = DungeonSwirls
 
 local function Changed()
     if ns.SafeApply then ns.SafeApply() end

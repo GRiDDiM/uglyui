@@ -2554,6 +2554,9 @@ PAGES[#PAGES + 1] = { "World Map", function(p)
     Checkbox(p, L, -208, "Movable", "worldmap.movable", "Drag the map by its top edge. It remembers where you put it.")
     Checkbox(p, L, -232, "Close the map when a fight starts", "worldmap.closeCombat", "Gets the map out of the way the moment you enter combat.")
     Checkbox(p, L, -256, "No black backdrop", "worldmap.hideBlack", "Lose the black screen behind the full-size map.")
+    Checkbox(p, L, -280, "Dungeon entrance swirls", "worldmap.dungeons",
+        "Big spinning swirls at every dungeon and raid entrance (Forever's new ones too), with the name and levels colored by how they fit you. "
+        .. "On zone and continent maps. Click one to pin it - the waypoint arrow takes you there.")
     Checkbox(p, R, -150, "Color zones by level", "worldmap.zoneLevels",
         "On continent maps: green = your level, orange = next up, red = way too high, grey = below you.")
     Checkbox(p, R, -174, "Level ranges on zones", "worldmap.zoneLabels", "Writes each zone's level range on it, in the same color.")

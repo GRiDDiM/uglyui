@@ -659,3 +659,72 @@ gripScan:SetScript("OnUpdate", function(self, dt)
     local want = d.resizeGrips ~= false
     if self.want ~= want then self.want = want ns.ApplyPanelGrips() end
 end)
+
+---------------------------------------------------------------------------
+-- Dungeon and raid entrances (WoW Forever, Dec 2026): name, zone, x, y, levels, kind, words players use, a short note.
+-- Used by the world map's swirl markers (WorldMap.lua) and by Uggo ("where is Deadmines?").
+-- Coordinates are about where the door is, from community entrance lists (almostgaming.com/forever, Warcraft Tavern,
+-- Icy Veins) plus the few the Forever client marks itself; classic ones from the old entrance spots.
+---------------------------------------------------------------------------
+ns.DUNGEON_ENTRANCES = {
+    { "Ragefire Chasm", "Orgrimmar", 52.0, 49.0, 13, 18, "dungeon", "ragefire rfc", "In the Cleft of Shadow." },
+    { "Hall of Thanes", "Ironforge", 43.0, 53.5, 13, 18, "dungeon", "hall of thanes thanes", "Inside Ironforge, under the High Seat." },
+    { "Ruins of Lordaeron", "Tirisfal Glades", 65.0, 70.0, 15, 20, "dungeon", "ruins of lordaeron lordaeron ruins", "In the ruined city above the Undercity." },
+    { "The Deadmines", "Westfall", 42.5, 71.5, 16, 24, "dungeon", "deadmines dead mines vancleef van cleef", "Moonbrook: into the big house, down the stairs and follow the mine tunnel." },
+    { "Wailing Caverns", "The Barrens", 46.0, 36.3, 17, 25, "dungeon", "wailing caverns wc", "The cave mouth is in the cliff above the oasis - take the path up." },
+    { "Shadowfang Keep", "Silverpine Forest", 44.8, 67.8, 18, 28, "dungeon", "shadowfang sfk", "The castle above Pyrewood village." },
+    { "Blackfathom Deeps", "Ashenvale", 14.2, 13.9, 22, 30, "dungeon", "blackfathom bfd", "Zoram Strand coast, partly underwater by the temple ruins." },
+    { "The Stockade", "Stormwind City", 41.0, 57.0, 24, 30, "dungeon", "stockade stockades stocks", "Inside Stormwind, by the canal." },
+    { "Razorfen Kraul", "The Barrens", 42.5, 89.0, 24, 32, "dungeon", "razorfen kraul rfk kraul", "Big bramble entrance at the south-west edge of the Barrens." },
+    { "Excavation Site", "Wetlands", 47.9, 56.4, 24, 29, "dungeon", "excavation site excavation dig site", "Above Whelgar's Excavation Site." },
+    { "Gnomeregan", "Dun Morogh", 30.5, 36.5, 25, 34, "dungeon", "gnomeregan gnomer", "Go in the big gnome city door and follow the tunnel to the portal." },
+    { "Scarlet Monastery", "Tirisfal Glades", 83.0, 33.0, 26, 45, "dungeon", "scarlet monastery sm graveyard library armory cathedral", "Four wings: Graveyard, Library, Armory, Cathedral." },
+    { "City of Dalaran", "Alterac Mountains", 8.0, 61.2, 28, 33, "dungeon", "dalaran", "Needs its attunement questline (one key opens it for the group)." },
+    { "Razorfen Downs", "The Barrens", 50.0, 92.5, 34, 44, "dungeon", "razorfen downs rfd downs", "Southern edge of the Barrens, by the Great Lift." },
+    { "Uldaman", "Badlands", 43.5, 11.5, 35, 45, "dungeon", "uldaman uld", "Cave in the northern mountains of the Badlands." },
+    { "The Drowned City", "Stranglethorn Vale", 21.4, 27.9, 35, 40, "dungeon", "drowned city drowned", "Underwater at Sunken Hollow, west of Grom'gol - dive down." },
+    { "Krol'dok Stronghold", "Riverglades", 37.5, 37.4, 40, 45, "dungeon", "krol'dok kroldok krol dok", "The cave west of the fortress gates." },
+    { "Zul'Farrak", "Tanaris", 39.0, 20.5, 42, 50, "dungeon", "zul'farrak zulfarrak zul farrak zf", "Troll city in north-west Tanaris." },
+    { "Maraudon", "Desolace", 29.2, 62.5, 42, 52, "dungeon", "maraudon mara", "Down in the centaur valley in western Desolace." },
+    { "Sunken Temple", "Swamp of Sorrows", 69.6, 53.4, 45, 55, "dungeon", "sunken temple atal'hakkar atalhakkar temple of atal st", "In the Pool of Tears - swim down to the temple." },
+    { "Blackrock Mountain", "Searing Gorge", 35.0, 84.5, 48, 60, "hub", "blackrock depths brd blackrock spire lbrs ubrs blackrock mountain brm",
+      "Blackrock Depths (48-58) at the bottom, Lower and Upper Blackrock Spire (53-60) at the top." },
+    { "Blackrock Mountain", "Burning Steppes", 29.4, 38.3, 48, 60, "hub", "", "Blackrock Depths (48-58) at the bottom, Lower and Upper Blackrock Spire (53-60) at the top." },
+    { "Alcaz Prison", "Dustwallow Marsh", 75.3, 14.1, 48, 53, "dungeon", "alcaz prison alcaz", "In the keep's basement on Alcaz Island - swim over." },
+    { "Dire Maul", "Feralas", 59.0, 43.3, 54, 60, "dungeon", "dire maul dm east dm west dm north", "Ruined elf city in the middle of Feralas: East, West and North wings." },
+    { "Stratholme", "Eastern Plaguelands", 31.3, 15.7, 55, 60, "dungeon", "stratholme strat", "Main gate. The service gate (undead side) is further east." },
+    { "Stratholme service gate", "Eastern Plaguelands", 47.9, 23.9, 55, 60, "dungeon", "", "The undead side of Stratholme." },
+    { "Blackmaw Hold", "Azshara", 39.0, 33.1, 55, 60, "dungeon", "blackmaw hold blackmaw", "Furbolg hold in northern Azshara. Also a way into the Barrow Deeps raid." },
+    { "Scholomance", "Western Plaguelands", 69.8, 74.5, 57, 60, "dungeon", "scholomance scholo", "On Caer Darrow island - wade across. Needs the Skeleton Key." },
+    { "Shaper's Terrace", "Un'Goro Crater", 48.1, 6.1, 58, 60, "dungeon", "shaper's terrace shapers terrace shaper terrace", "Hill above Marshal's Refuge. Bring the power crystals from around Un'Goro." },
+    { "Onyxia's Lair", "Dustwallow Marsh", 52.6, 76.8, 60, 60, "raid", "onyxia ony onyxia's lair", "40-player raid in the Wyrmbog. Everyone needs the Drakefire Amulet." },
+    { "Barrow Deeps", "Mount Hyjal", 68.9, 62.5, 60, 60, "raid", "barrow deeps barrow", "10-player raid. Other ways in: Winterspring, and from inside Blackmaw Hold." },
+    { "Hyjal Summit", "Mount Hyjal", 89.0, 32.0, 60, 60, "raid", "hyjal summit", "20-player raid near the Summit of Eternity. No attunement." },
+}
+
+-- a zone's map id from its name (cached; looks through the game's maps once per name)
+local zoneIds = {}
+function ns.ZoneMapID(name)
+    if not name then return end
+    if zoneIds[name] ~= nil then return zoneIds[name] or nil end
+    local found
+    local ZONE = Enum and Enum.UIMapType and Enum.UIMapType.Zone
+    for m = 1, 3000 do
+        local i = C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+        if i and i.name == name and (not ZONE or i.mapType == ZONE or i.mapType == (Enum.UIMapType.City or -1)) then found = m break end
+    end
+    zoneIds[name] = found or false
+    return found
+end
+
+-- drop a map pin on an entrance and point the waypoint arrow at it; true when it worked
+function ns.PinDungeon(e)
+    local m = e and ns.ZoneMapID(e[2])
+    if not (m and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return false end
+    local ok = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(m, e[3] / 100, e[4] / 100))
+    if not ok then return false end
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+    if ns.ArrowSetQuest then pcall(ns.ArrowSetQuest, nil) end
+    if ns.ArrowPointPin then pcall(ns.ArrowPointPin) end
+    return true
+end
