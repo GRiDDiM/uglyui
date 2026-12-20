@@ -404,6 +404,7 @@ end
 local knownCache = {}
 local function Knows(name)
     if not name then return false end
+    if name == "Ghost Wolf" and IsPlayerSpell and IsPlayerSpell(2645) then return true end
     local k = knownCache[name]
     if k ~= nil then return k end
     local _, _, id = SpellInfo(name)
@@ -1498,6 +1499,25 @@ local function Reminders(buffs)
             if now and not inForm and not HasAny(buffs, r.any) then return r.text end
         end
     end
+end
+
+-- /uwolf: why the NO WOLF FORM reminder is (or isn't) showing right now
+SLASH_UGLYUIWOLF1 = "/uwolf"
+SlashCmdList.UGLYUIWOLF = function()
+    if not IS_SHAMAN then ns.P("the Ghost Wolf reminder is for Shamans.") return end
+    if not db then ns.P("Helpers haven't loaded yet.") return end
+    local S, r = Spec(), REMIND.wolf
+    local buffs = Scan("player", "HELPFUL")
+    local function yn(v) return v and "|cff55ff55yes|r" or "|cffff5555no|r" end
+    local form = GetShapeshiftForm and (tonumber(GetShapeshiftForm()) or 0) or 0
+    ns.P(("Ghost Wolf reminder - spec: %s, turned on for it: %s, you know Ghost Wolf: %s"):format(
+        tostring(active), yn(S.remind and S.remind.wolf), yn(Knows("Ghost Wolf"))))
+    ns.P(("in combat: %s, dead/mounted/taxi: %s, indoors: %s, eating/drinking: %s, in wolf form now: %s"):format(
+        yn(UnitAffectingCombat("player")), yn(Busy()), yn(ns.Truthy(IsIndoors and IsIndoors())),
+        yn(HasAny(buffs, { "Drink", "Food", "Refreshment" })), yn(form > 0 or HasAny(buffs, r.any))))
+    local x, y = warnFrame:GetCenter()
+    ns.P(("alert line: shown %s, text now \"%s\", at %s, %s (unlock the bars to move it)"):format(
+        yn(warnFrame:IsVisible()), warnFrame.big:GetText() or "", x and math.floor(x) or "?", y and math.floor(y) or "?"))
 end
 
 -- out-of-combat checks, worked out every couple of seconds
