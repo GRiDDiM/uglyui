@@ -1025,6 +1025,7 @@ local function Lighten(f, depth)
                 local fixed = LightCodes(txt)
                 if fixed ~= txt then rg:SetText(fixed) end
             end
+            if rg:IsShown() and (rg:GetAlpha() or 1) < 0.9 then rg:SetAlpha(1) end   -- text left faded out reads as "dark"
             local r, g, b = rg:GetTextColor()
             if r and (r + g + b) < 1.3 then
                 local big = select(2, rg:GetFont()) or 12
@@ -1052,9 +1053,24 @@ local function SkinNPC()
                     if not db.quests.skin then return end
                     ns.SkinWindow(f)
                     Lighten(f)
-                    C_Timer.After(0.05, function() Lighten(f) end)   -- gossip options fill in a frame later
-                    C_Timer.After(0.25, function() if f:IsShown() then Lighten(f) end end)
+                    -- gossip options and greeting text fill in (and get re-colored by the game) a little later:
+                    -- go over it a few more times during the first two seconds
+                    for _, t in ipairs({ 0.05, 0.25, 0.6, 1.2, 2 }) do
+                        C_Timer.After(t, function() if f:IsShown() and db.quests.skin then Lighten(f) end end)
+                    end
                 end)
+                -- rows the game's scroll lists hand out later (scrolling, new options) get lightened as they appear
+                local function HookScroll(sb)
+                    if type(sb) ~= "table" or skinHooked[sb] then return end
+                    skinHooked[sb] = true
+                    if ScrollUtil and ScrollUtil.AddAcquiredFrameCallback then
+                        pcall(ScrollUtil.AddAcquiredFrameCallback, sb, function(_, frame)
+                            if db.quests.skin and frame then C_Timer.After(0, function() Lighten(frame) end) end
+                        end, f, true)
+                    end
+                end
+                HookScroll(f.GreetingPanel and f.GreetingPanel.ScrollBox)
+                HookScroll(f.ScrollBox)
             end
         end
     end
@@ -1390,6 +1406,25 @@ SlashCmdList.UGLYUIQUESTS = function(msg)
         ns.P(("map quest %s: %s"):format(msg == "colors" and "level colors" or "level numbers", db.quests[k] and "on" or "off"))
         ns.QuestAreasRefresh()
         return
+    elseif msg == "text" then
+        -- what color and transparency the text in the open quest / gossip window really has
+        local f = (GossipFrame and GossipFrame:IsShown() and GossipFrame) or (QuestFrame and QuestFrame:IsShown() and QuestFrame)
+        if not f then ns.P("talk to an NPC first, then type /uq text.") return end
+        local n = 0
+        local function Walk(fr, d)
+            if n >= 8 or d > 9 or not (fr and fr.GetRegions) then return end
+            for _, rg in ipairs({ fr:GetRegions() }) do
+                if n < 8 and rg:GetObjectType() == "FontString" and rg:IsVisible() and (rg:GetText() or "") ~= "" then
+                    n = n + 1
+                    local r, g, b, a = rg:GetTextColor()
+                    ns.P(("%d. \"%s\" color %.2f %.2f %.2f a%.2f, alpha %.2f, shown %.2f, font %s"):format(n, (rg:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):sub(1, 30),
+                        r or 0, g or 0, b or 0, a or 0, rg:GetAlpha() or 0, rg:GetEffectiveAlpha() or 0, tostring(rg:GetFontObject() and rg:GetFontObject():GetName())))
+                end
+            end
+            for _, c in ipairs({ fr:GetChildren() }) do Walk(c, d + 1) end
+        end
+        Walk(f, 1)
+        ns.P(("window skin %s, window alpha %.2f"):format(db.quests.skin and "on" or "off", f:GetEffectiveAlpha() or 0))
     elseif msg == "probe" then
         local map = (WorldMapFrame and WorldMapFrame:IsShown() and WorldMapFrame:GetMapID())
             or (C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))
