@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.17-beta", lines = {
+        "|cffffd200Dungeon swirls on the world map|r - every dungeon and raid entrance (Forever's new ones too) with name and levels. Click one and the arrow takes you there. Uggo knows them all: ask \"where is Blackmaw Hold\".",
+        "|cffffd200Treasurer writ scanner|r - pick the zones you turn writs in at, it prices every writ and its item, shows the Coin Pouch and |cff33ff33profit|r, sorts by profit and greys out writs you've already turned in.",
+        "|cffffd200Drag Blizzard windows|r by their title bar - they stay where you put them.",
+        "Shamans: the |cffffd200NO WOLF FORM|r reminder works indoors with a Ghost Wolf talent; |cffffd200/uwolf|r says why it is or isn't showing.",
+        "Quest and gossip text is easier to read on UglyUI's dark windows. Uggo knows where every writ customer stands.",
+    } },
     { version = "1.5.16-beta", lines = {
         "|cffffd200Right-click quests on the map|r - skip, |cffffd200mark as important|r, abandon, share or point the arrow. The tracker's menu has Skip and Mark as important too.",
         "|cffffd200Waypoint arrow|r follows the quest you click on the map and the map pin you click to focus.",
