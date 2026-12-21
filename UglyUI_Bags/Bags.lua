@@ -24,6 +24,7 @@ local M = {
         trashAt   = 2,        -- ...at this many free slots or fewer
         trashMax  = 100,      -- ...worth this much or less (copper, whole stack); if nothing is, the cheapest grey item
         trashFood = true,     -- ...and food, drink and bandages you've outgrown (10+ levels below you, cheap)
+        altCompare = true,    -- Alt on a ring/trinket/one-hand: compare with one slot (tap Alt to switch); Alt-right-click equips there
         bankRules = {         -- which things count (it's a matter of taste, so each rule can be switched off)
             patterns  = true, -- recipes / patterns for your professions that your skill can't use yet
             otherProf = false,-- recipes for professions you don't have (often better sold)
@@ -362,6 +363,88 @@ local function BagFrame(bag)
     return f
 end
 
+---------------------------------------------------------------------------
+-- Alt compare: hover a ring, trinket or one-hand weapon and press Alt to compare it with just ONE of the two
+-- slots; press Alt again for the other. Alt-right-click puts it in the slot you were looking at (out of combat).
+---------------------------------------------------------------------------
+local PAIRS = { INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 }, INVTYPE_WEAPON = { 16, 17 } }
+local PAIR_NAME = { [11] = "Ring 1", [12] = "Ring 2", [13] = "Trinket 1", [14] = "Trinket 2", [16] = "Main hand", [17] = "Off hand" }
+local altPick = {}        -- [equip type] = 1 or 2: the slot you last looked at
+local altHover, altOn     -- the bag button under the mouse; true while Alt compare is showing
+local function PairFor(b)
+    if not (b and b.uglyBag and b.GetID) then return end
+    local link = CT and CT.GetContainerItemLink and CT.GetContainerItemLink(b.uglyBag, b:GetID())
+    if not link then return end
+    local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local ok, _, _, _, equipLoc = pcall(inst, link)
+    local pair = ok and PAIRS[equipLoc]
+    if pair then return pair, equipLoc, link end
+end
+local function HideCompare()
+    altOn = false
+    for _, t in ipairs({ _G.ShoppingTooltip1, _G.ShoppingTooltip2 }) do if t then t:Hide() end end
+end
+local function ShowCompare(b)
+    local pair, loc = PairFor(b)
+    if not (pair and GameTooltip:IsOwned(b)) then return end
+    local slot = pair[altPick[loc] or 1]
+    local st = _G.ShoppingTooltip1
+    if not st then return end
+    if _G.ShoppingTooltip2 then _G.ShoppingTooltip2:Hide() end
+    st:SetOwner(GameTooltip, "ANCHOR_NONE")
+    st:ClearAllPoints()
+    st:SetPoint("TOPLEFT", GameTooltip, "TOPRIGHT", 2, 0)
+    if GetInventoryItemLink("player", slot) then
+        st:SetInventoryItem("player", slot)
+    else
+        st:AddLine("Empty", 0.6, 0.6, 0.6)
+    end
+    st:AddLine(("|cff33ccffUglyUI:|r comparing with %s - tap Alt for %s. Alt-right-click puts it here."):format(
+        PAIR_NAME[slot], PAIR_NAME[pair[(altPick[loc] or 1) % 2 + 1]]), 1, 1, 1, true)
+    st:Show()
+    altOn = true
+end
+local altEv = CreateFrame("Frame")
+altEv:RegisterEvent("MODIFIER_STATE_CHANGED")
+altEv:SetScript("OnEvent", function(_, _, key, down)
+    if key ~= "LALT" and key ~= "RALT" then return end
+    local b = altHover
+    if not (b and b:IsVisible() and db and db.bags.altCompare ~= false) then return end
+    local _, loc = PairFor(b)
+    if not loc then return end
+    if down == 1 then
+        if altOn then altPick[loc] = (altPick[loc] or 1) % 2 + 1 end   -- each new press flips to the other slot
+        ShowCompare(b)
+    else
+        HideCompare()
+    end
+end)
+local function AltEquip(b)
+    local pair, loc = PairFor(b)
+    if not pair then return false end
+    if InCombatLockdown() then ns.P("can't swap gear in combat.") return true end
+    local slot = pair[altPick[loc] or 1]
+    ClearCursor()
+    if CT and CT.PickupContainerItem then CT.PickupContainerItem(b.uglyBag, b:GetID()) else PickupContainerItem(b.uglyBag, b:GetID()) end
+    PickupInventoryItem(slot)
+    if CursorHasItem() then ClearCursor() end
+    ns.P(("put it in %s."):format(PAIR_NAME[slot]))
+    return true
+end
+local function AltCompareSetup(b, bag)
+    b.uglyBag = bag
+    b:HookScript("OnEnter", function(self)
+        altHover = self
+        if IsAltKeyDown() and db and db.bags.altCompare ~= false then C_Timer.After(0, function() if altHover == self then ShowCompare(self) end end) end
+    end)
+    b:HookScript("OnLeave", function(self) if altHover == self then altHover = nil end HideCompare() end)
+    local orig = b:GetScript("OnClick")
+    b:SetScript("OnClick", function(self, btn, ...)
+        if btn == "RightButton" and IsAltKeyDown() and db and db.bags.altCompare ~= false and not CursorHasItem() and AltEquip(self) then return end
+        if orig then return orig(self, btn, ...) end
+    end)
+end
+
 local function ItemButton(bag, slot)
     local b = buttons[bag] and buttons[bag][slot]
     if b then return b end
@@ -384,6 +467,7 @@ local function ItemButton(bag, slot)
         local t = b[k]
         if type(t) == "table" and t.Show then hooksecurefunc(t, "Show", function(self) self:Hide() end) end
     end
+    pcall(AltCompareSetup, b, bag)
     buttons[bag][slot] = b
     return b
 end

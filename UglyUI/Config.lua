@@ -1689,6 +1689,9 @@ PAGES[#PAGES + 1] = { "Bags", function(p)
         "Grey items whose whole stack sells for this much or less get the coin. 100 copper = 1 silver.")
     Checkbox(p, L, -364, "Also outgrown food and bandages", "bags.trashFood",
         "Food, drink and bandages 10 or more levels below you (and worth under 10 silver a stack) get the coin too.")
+    Checkbox(p, L, -390, "Alt compares one slot", "bags.altCompare",
+        "Hover a ring, trinket or one-hand weapon and press Alt: it's compared with just one of your two slots - tap Alt again for the other. "
+        .. "Alt-right-click puts it in the slot you were looking at.")
     PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
     PushButton(p, R, -330, 206, "Bag upgrades...", function()
         if ns.ShowGoals then ns.ShowGoals("bags") else ns.P("bag upgrades come with the Goals module - turn it on in Modules, then restart WoW.") end
