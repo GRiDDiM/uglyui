@@ -1,7 +1,7 @@
 # Uggo Link: connect Uggo to your own AI
 
 Uggo works offline. WoW addons can't go on the internet, so Uggo never connects to anything by himself.
-**Uggo Link** is a small framework in `UglyUI_Uggo` that lets *your own* companion addon feed him
+**Uggo Link** is a small framework in Ugly Uggo AI (folder `UggoAI`) that lets *your own* companion addon feed him
 messages from something outside WoW (your AI, a Discord bot, a home server) and queue replies back.
 Without a companion it does nothing and shows nothing.
 
@@ -24,7 +24,7 @@ updates never touch it.
 ```
 ## Interface: 16001
 ## Title: My AI Uggo Link
-## OptionalDeps: UglyUI, UglyUI_Uggo
+## OptionalDeps: UglyUI, UggoAI
 ## SavedVariables: MyAIUggoLinkDB
 
 Inbox.lua
@@ -116,7 +116,7 @@ Send these to **Ugly Shammy on CurseForge** (UglyUI page, author uUIDev). Type `
 
 | File | Who | What's in it |
 |---|---|---|
-| `WTF\Account\<ACCOUNT>\SavedVariables\UglyUI_Uggo.lua` | Everyone | `UggoTrainingDB`: missed questions (times asked, zone, level, class, faction, UglyUI version, Link on/off) and taught answers |
+| `WTF\Account\<ACCOUNT>\SavedVariables\UggoAI.lua` | Everyone | `UggoTrainingDB`: missed questions (times asked, zone, level, class, faction, UglyUI version, Link on/off) and taught answers |
 | Your companion's `WTF\...\SavedVariables\<Companion>.lua` | Uggo Link users, optional | The questions it passed to your AI (`missed`) |
 | Your companion's `Interface\AddOns\<Companion>\Inbox.lua` | Uggo Link users, optional | Your AI's answers. May hold private chat, so look it over first |
 
@@ -165,7 +165,7 @@ They're also in game, with three more (Chatroom bridge, Make a knowledge pack, B
 > SavedVariables as `"id~target~text"` strings; and (2) a sync script for my OS that runs every 10 minutes,
 > reads that SavedVariables file, sends new lines to you (or my AI service), and rewrites `Inbox.lua` (UTF-8, no BOM) with
 > the newest messages plus an `acked` table of delivered ids. Keep my API key only in the script's config file.
-> Include install steps for the scheduler. The full spec is UGGO_LINK.md in the UglyUI_Uggo folder.
+> Include install steps for the scheduler. The full spec is UGGO_LINK.md in the UggoAI folder.
 
 **Be Uggo's outside brain**
 > You're the outside brain for Uggo, a small scrap-metal helper robot in a World of Warcraft addon. Messages reach you

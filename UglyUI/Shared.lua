@@ -76,8 +76,8 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\Trade_Fishing", desc = "With a fishing pole on: double right-click to cast, a louder splash, auto loot, a lure timer with one-click lure, and a catch log for every zone. /ufish" },
     { key = "pets",     addon = "UglyUI_Pets",          name = "Ugly Pets", cat = "look", data = "pets", default = true,
       icon = "Interface\\Icons\\Ability_Hunter_BeastCall", desc = "A little pet that tags along behind you: Uggo, a corgi, a chonky cat, a baby dragon and more. It fades out while you swim, indoors and in fights. Pick one in /ugly > Pets. /upets" },
-    { key = "uggo",     addon = "UglyUI_Uggo",          name = "Uggo (helper bot)", cat = "bars", data = "uggo", default = true,
-      icon = "Interface\\Icons\\INV_Gizmo_02", desc = "A little helper robot: click What now? for the one thing to do next, type a question in plain words, and get a one-line tip the first time you meet something new. /uggo" },
+    { key = "uggo",     addon = "UggoAI",               name = "Uggo (helper bot)", cat = "bars", data = "uggo", default = true, optional = "Ugly Uggo AI",
+      icon = "Interface\\Icons\\INV_Gizmo_02", desc = "A little helper robot: click What now? for the one thing to do next, type a question in plain words, and get a one-line tip the first time you meet something new. Separate download: Ugly Uggo AI on CurseForge. /uggo" },
 }
 -- categories for the Modules tab, in order
 ns.MODULE_CATS = {
@@ -128,8 +128,27 @@ function ns.ModuleOn(key)
     return db and db.modules and db.modules[key] and true or false
 end
 
+-- is a module's addon folder there at all? (optional ones like Uggo are their own download)
+local GetInfoFn = (C_AddOns and C_AddOns.GetAddOnInfo) or GetAddOnInfo
+function ns.AddonInstalled(name)
+    if not GetInfoFn then return true end
+    local ok, _, _, _, _, reason = pcall(GetInfoFn, name)
+    return ok and reason ~= "MISSING" and true or false
+end
+function ns.UggoInstalled() return ns.AddonInstalled("UggoAI") end
+
 local function TryLoad(m)
     if ns.ModuleLoaded(m.key) then return true end
+    if m.optional and not ns.AddonInstalled(m.addon) then
+        -- a separate download that isn't installed: say so once, not every login
+        local db = DB()
+        db.optionalNoted = type(db.optionalNoted) == "table" and db.optionalNoted or {}
+        if not db.optionalNoted[m.key] then
+            db.optionalNoted[m.key] = true
+            P(("%s is a separate addon now: get |cffffd200%s|r on CurseForge to have him back."):format(m.name, m.optional))
+        end
+        return false
+    end
     local ok, loaded, reason = pcall(LoadAddOnFn, m.addon)
     if ok and not loaded and reason == "DISABLED" and EnableFn then
         pcall(EnableFn, m.addon, UnitName("player"))

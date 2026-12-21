@@ -96,7 +96,7 @@ local function Build()
     end
     tinsert(UISpecialFrames, "UglyUIUggoLink")
     local face = frame:CreateTexture(nil, "ARTWORK"); face:SetSize(34, 34); face:SetPoint("TOPLEFT", 8, -6)
-    face:SetTexture("Interface\\AddOns\\UglyUI_Uggo\\media\\Uggo")
+    face:SetTexture("Interface\\AddOns\\UggoAI\\media\\Uggo")
     title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); title:SetPoint("TOPLEFT", face, "TOPRIGHT", 8, -2)
     status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
     local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", 2, 2)

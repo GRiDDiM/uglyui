@@ -846,7 +846,7 @@ PAGES[#PAGES + 1] = { "Fishing", function(p)
         .. "or use a better lure.")
 end }
 
--- Where Uggo's learned answers came from (UglyUI_Uggo\UggoLearned.lua fills ns.UGGO_LEARNED_INFO; it loads with Uggo)
+-- Where Uggo's learned answers came from (UggoAI\UggoLearned.lua fills ns.UGGO_LEARNED_INFO; it loads with Uggo)
 local function UggoCredits()
     local i = ns.UGGO_LEARNED_INFO
     if type(i) ~= "table" or not i.answers or i.answers == 0 then
@@ -858,14 +858,15 @@ local function UggoCredits()
         n(i.agents, "AI agent", "AI agents"), n(i.sources, "source", "sources"))
     if (i.ideasFrom or 0) > 0 then s = s .. (", with ideas from %s"):format(n(i.ideasFrom, "AI agent", "AI agents")) end
     s = s .. "."
-    if (i.extended or 0) > 0 then s = s .. (" The optional UggoAI addon adds %s more."):format(i.extended) end
+    if (i.extended or 0) > 0 then s = s .. (" Plus %s more in his extra list."):format(i.extended) end
     return s
 end
 
 PAGES[#PAGES + 1] = { "Uggo", function(p)
     local function NoteL(...) local t = Note(...) t:SetPoint("RIGHT", p, "LEFT", R - 14, 0) return t end
     Heading(p, L, -6, "Uggo, your helper bot")
-    Note(p, L, -24, "A little robot that tells you the one thing to do next, answers questions in plain words, and gives a "
+    Note(p, L, -24, (ns.UggoInstalled and not ns.UggoInstalled() and "|cffff8080Uggo is his own addon now: install Ugly Uggo AI from CurseForge "
+        .. "(it needs UglyUI), then /reload.|r " or "") .. "A little robot that tells you the one thing to do next, answers questions in plain words, and gives a "
         .. "one-line tip the first time you meet something new. In combat he only calls out what to press. |cffffd200/uggo|r shows him, "
         .. "|cffffd200/uggo how do I repair|r asks him something.")
     Choice(p, L, -90, 206, "How chatty", "uggo.chat", { "quiet", "normal", "chatty" },
@@ -2729,16 +2730,16 @@ local HELP = table.concat({
     Q("Something says 'blocked'") .. "WoW stopped an action that isn't allowed in combat or for addons. Changes made in combat are applied when combat ends.",
 }, "\n\n")
 
--- Uggo Link: connect Uggo to your own AI through a companion addon (framework in UglyUI_Uggo\UggoLink.lua)
+-- Uggo Link: connect Uggo to your own AI through a companion addon (framework in UggoAI\UggoLink.lua)
 local UGGO_LINK_PROMPTS = {
     { "Connect my AI", "A prompt for a coding AI (Claude, ChatGPT...) to build your companion addon and sync program.",
-      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo has an offline framework called "Uggo Link" (protocol v1). Please build me (1) a companion WoW addon folder named MyAI_UggoLink with a toc, an Inbox.lua and a Provider.lua that registers a provider in the global UGGO_LINK_PROVIDERS list with id, name, messages(), send(target, text), missed(question), taught(question, answer), status(), unread() and seen(), keeping replies, missed questions and taught answers in SavedVariables as plain string lists; and (2) a sync script for my operating system that runs every 10 minutes, reads that SavedVariables file, sends new lines to you (or my AI service), and rewrites Inbox.lua (UTF-8, no BOM) with the newest messages plus an acked table of delivered ids. Keep my API key only in the script's own config file. Include install steps for the scheduler. The full spec is UGGO_LINK.md in the UglyUI_Uggo addon folder - ask me to paste it if you can't read it.]==] },
+      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo has an offline framework called "Uggo Link" (protocol v1). Please build me (1) a companion WoW addon folder named MyAI_UggoLink with a toc, an Inbox.lua and a Provider.lua that registers a provider in the global UGGO_LINK_PROVIDERS list with id, name, messages(), send(target, text), missed(question), taught(question, answer), status(), unread() and seen(), keeping replies, missed questions and taught answers in SavedVariables as plain string lists; and (2) a sync script for my operating system that runs every 10 minutes, reads that SavedVariables file, sends new lines to you (or my AI service), and rewrites Inbox.lua (UTF-8, no BOM) with the newest messages plus an acked table of delivered ids. Keep my API key only in the script's own config file. Include install steps for the scheduler. The full spec is UGGO_LINK.md in the UggoAI addon folder - ask me to paste it if you can't read it.]==] },
     { "Be Uggo's brain", "A prompt to make your AI a good, honest Uggo brain.",
       [==[You're the outside brain for Uggo, a small scrap-metal helper robot in a World of Warcraft addon (UglyUI). Messages reach you only when the player reloads, so answer in one or two short sentences a player can act on right away. Say "I'm not sure" instead of guessing - game versions (Classic, Forever, Retail) differ. Questions marked "Uggo couldn't answer" come from the player; answer those first. When the player teaches Uggo an answer (/uggo teach), remember it and use it. Never ask for passwords or account details, and never suggest bots, automation or anything against Blizzard's rules.]==] },
     { "Chatroom bridge", "A prompt to put Uggo in a chatroom: Discord, a group chat, or a room of several AIs.",
-      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo can talk to the outside world through "Uggo Link" (see UGGO_LINK.md in the UglyUI_Uggo folder - ask me to paste it). Please build me a companion addon (folder MyRoom_UggoLink) and a sync script that connect Uggo to a chatroom: [describe it: a Discord channel, a Matrix room, a group of AI agents I run]. The provider's targets() should list the room plus each member for DMs, so the Uggo Link window gets a "To:" picker; messages() should tag each message with who sent it and whether it was a DM. Uggo is a member of the room: the questions he couldn't answer in game (missed) are posted to the room as his, and the answers come back to him. My own lines go out as me. The sync runs every few minutes, keeps any bot token only in its own config file, never lets anything from the room run code or press buttons in game, and drops messages that look like passwords or personal details.]==] },
+      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo can talk to the outside world through "Uggo Link" (see UGGO_LINK.md in the UggoAI folder - ask me to paste it). Please build me a companion addon (folder MyRoom_UggoLink) and a sync script that connect Uggo to a chatroom: [describe it: a Discord channel, a Matrix room, a group of AI agents I run]. The provider's targets() should list the room plus each member for DMs, so the Uggo Link window gets a "To:" picker; messages() should tag each message with who sent it and whether it was a DM. Uggo is a member of the room: the questions he couldn't answer in game (missed) are posted to the room as his, and the answers come back to him. My own lines go out as me. The sync runs every few minutes, keeps any bot token only in its own config file, never lets anything from the room run code or press buttons in game, and drops messages that look like passwords or personal details.]==] },
     { "Make a knowledge pack", "A prompt to build your own addon of extra answers for Uggo, to keep or share.",
-      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo answers questions from a keyword list, and other addons can add answers through the global UGGO_KB_PACKS list (see "Knowledge packs" in UGGO_LINK.md in the UglyUI_Uggo folder - ask me to paste it). Please build me a knowledge-pack addon: a folder named MyUggoPack (not starting with UglyUI_) with a toc (## Dependencies: UglyUI) and a Lua file that does table.insert(UGGO_KB_PACKS, { id = "mypack", entries = { { k = "keywords people use", a = "short answer" }, ... }, synonyms = { word = "keyword" } }). Topic: [what the pack is about]. Keep every answer to one or two short sentences, write the words players would actually type in k, check facts against reliable sources for my game version and say "usually" where versions differ, and never include links, names or personal details. If I paste the taught = { ... } list from my UglyUI SavedVariables (my /uggo teach answers), turn those into entries too.]==] },
+      [==[I play World of Warcraft with the UglyUI addon. Its helper bot Uggo answers questions from a keyword list, and other addons can add answers through the global UGGO_KB_PACKS list (see "Knowledge packs" in UGGO_LINK.md in the UggoAI folder - ask me to paste it). Please build me a knowledge-pack addon: a folder named MyUggoPack (not starting with UglyUI_) with a toc (## Dependencies: UglyUI) and a Lua file that does table.insert(UGGO_KB_PACKS, { id = "mypack", entries = { { k = "keywords people use", a = "short answer" }, ... }, synonyms = { word = "keyword" } }). Topic: [what the pack is about]. Keep every answer to one or two short sentences, write the words players would actually type in k, check facts against reliable sources for my game version and say "usually" where versions differ, and never include links, names or personal details. If I paste the taught = { ... } list from my UglyUI SavedVariables (my /uggo teach answers), turn those into entries too.]==] },
     { "Build my own module", "A prompt to extend UglyUI with your own module, or make your own fork of it.",
       [==[I play World of Warcraft with the UglyUI addon suite (a core UglyUI folder plus UglyUI_* module folders that load on demand). I want to [describe it: a new module, a change to how something works, my own fork]. Please help me build it the safe way: a new addon folder that does NOT start with UglyUI_ (so UglyUI updates never overwrite it), with ## Dependencies: UglyUI in its toc, using the UglyUI global for shared things like settings (UglyUI.GetDB()) and chat output (UglyUI.P). If a change can't be done from outside, show me exactly which UglyUI file and lines to edit, and remind me that updates will replace them. If I share it, it gets its own name and credits UglyUI. Read the files I paste before changing anything, keep it within Blizzard's addon rules (no gameplay automation), and give me install steps.]==] },
 }
@@ -2747,8 +2748,8 @@ local UGGO_LINK_HELP = table.concat({
     "|cff4fe8ffWHAT IT IS|r",
     "Uggo works offline - WoW addons can't go on the internet. Uggo Link lets a companion addon you install yourself hand him messages from something outside WoW (your AI, a Discord bot, a chatroom, a home server) and queue your replies back. With no companion installed it does nothing and shows nothing.",
     "|cff4fe8ffWHAT UGGO KNOWS|r",
-    Q("Built in") .. "A checked list of answers, plus answers he learned from real questions players asked him (they ship with UglyUI updates). Help > Uggo shows how many and where they came from.",
-    Q("UggoAI (optional)") .. "A separate addon with more answers. Install it next to UglyUI if you want a smarter Uggo; skip it and nothing changes. /uggoai shows its version.",
+    Q("Built in") .. "A checked list of answers, plus answers he learned from real questions players asked him (they come with Ugly Uggo AI updates). Help > Uggo shows how many and where they came from.",
+    Q("Ugly Uggo AI") .. "Uggo's own addon (folder UggoAI): install it next to UglyUI to have him. /uggoai shows its version.",
     Q("What you teach him") .. "Your own answers always win. See TRAIN HIM below.",
     Q("Your AI") .. "With a companion, questions he still can't answer go to your AI, and its replies show in /uggo link.",
     "|cff4fe8ffTRAIN HIM|r",
@@ -2760,16 +2761,16 @@ local UGGO_LINK_HELP = table.concat({
     "|cff4fe8ffHOW MAIL MOVES|r",
     "1. You type in the Uggo Link window (|cffffd200/uggo link|r). WoW saves it in your companion's SavedVariables on |cffffd200/reload|r or logout.\n2. A sync program on your PC (outside WoW) reads that file, talks to your AI, and writes the answers into the companion's Inbox.lua.\n3. Next /reload, Uggo says you've got mail. Questions Uggo can't answer get passed to your AI too, if your companion wants them.",
     "|cff4fe8ffTHE THREE PIECES|r",
-    Q("Uggo Link") .. "Built into UglyUI_Uggo (UggoLink.lua): the window, the mail nudge and the hand-off of unanswered questions and taught answers.",
+    Q("Uggo Link") .. "Built into Ugly Uggo AI (UggoLink.lua): the window, the mail nudge and the hand-off of unanswered questions and taught answers.",
     Q("Your companion addon") .. "Your own folder - NOT named UglyUI_..., so updates never touch it. It adds a provider to the global list UGGO_LINK_PROVIDERS: id, name, messages(), send(target, text), and optionally targets(), status(), missed(q), taught(q, a), unread(), seen(), sync().",
     Q("Your sync") .. "Any language, any schedule (every 10 minutes works well). Reads WTF\\Account\\<ACCOUNT>\\SavedVariables\\<YourAddon>.lua, sends new lines, writes Inbox.lua (UTF-8 without BOM, escape \\ and \", double every |).",
     "|cff4fe8ffMAKE YOUR OWN|r",
-    Q("Knowledge pack") .. "An addon that adds answers through UGGO_KB_PACKS - no sync needed. UggoAI is one.",
+    Q("Knowledge pack") .. "An addon that adds answers through UGGO_KB_PACKS - no sync needed.",
     Q("Your own module or fork") .. "Build it in a folder that doesn't start with UglyUI_, with UglyUI as a dependency, so updates never overwrite your work. If you share it, give it its own name and credit UglyUI. The Build my own module prompt walks your AI through it.",
     "|cff4fe8ffSTAY SAFE|r",
     "Never put API keys or passwords in addon files or SavedVariables - keep them in the sync's own config. Your AI should only talk: nothing coming back through the inbox may run code or press buttons (gameplay automation breaks Blizzard's rules). Uggo's own answers stay offline and checked; treat AI answers as suggestions.",
     "|cff4fe8ffFULL GUIDE|r",
-    "UGGO_LINK.md in Interface\\AddOns\\UglyUI_Uggo has the complete spec with a copy-ready companion addon and the knowledge pack format. The buttons above copy prompts to paste into your AI.",
+    "UGGO_LINK.md in Interface\\AddOns\\UggoAI has the complete spec with a copy-ready companion addon and the knowledge pack format. The buttons above copy prompts to paste into your AI.",
 }, "\n\n")
 local copyBox
 local function ShowCopyBox(text)
@@ -3222,7 +3223,11 @@ local function BuildConfig()
         local f, m = pg.missing, ns.MODULE_BY_KEY[mod]
         local name = m and m.name or def[1]
         local folder = m and m.addon or ("UglyUI_" .. def[1])
-        if ns.ModuleOn(mod) then
+        if m and m.optional and ns.AddonInstalled and not ns.AddonInstalled(m.addon) then
+            f.note:SetText(("|cffffd200%s is a separate addon.|r\n\nInstall |cffffd200%s|r from CurseForge (it needs UglyUI), "
+                .. "then restart WoW - new addon folders only show up after a full restart."):format(name, m.optional))
+            f.btn:Hide()
+        elseif ns.ModuleOn(mod) then
             f.note:SetText(("|cffffd200%s isn't running yet.|r\n\nIt's switched on, but WoW only finds new addon folders "
                 .. "after a full restart. Exit the game completely and start it again - a /reload isn't enough.\n\n"
                 .. "Still missing after that? Make sure |cffffd200%s|r is ticked in the AddOns list on the character screen."):format(name, folder))

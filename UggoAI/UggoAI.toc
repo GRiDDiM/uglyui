@@ -1,0 +1,20 @@
+## Interface: 16001
+## Title: Ugly |cffb36bffUggo|r AI
+## Notes: Uggo, UglyUI's little helper bot: what to do next, answers to WoW Forever questions in plain words, first-time tips and live combat calls. Needs UglyUI.
+## Author: Ugly Shammy
+## Version: 1.0.0-beta
+## Dependencies: UglyUI
+## OptionalDeps: UglyUI_Quests
+## LoadOnDemand: 1
+## SavedVariables: UggoTrainingDB
+## IconTexture: Interface\AddOns\UggoAI\media\Uggo
+## Category: UglyUI
+## Group: UglyUI
+
+UggoData.lua
+UggoLearned.lua
+UggoAIData.lua
+UggoAI.lua
+Uggo.lua
+UggoLink.lua
+UggoBuddy.lua

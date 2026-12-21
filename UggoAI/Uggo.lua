@@ -8,6 +8,7 @@
 -- No internet, no real AI: WoW addons can't go online. He never makes things up - when he doesn't know,
 -- he says so. In combat he only shows live calls (what to press, AoE, cooldowns, debuffs) - no chatter.
 -- /uggo [question]
+-- Since Dec 2026 Uggo is his own addon, Ugly Uggo AI (folder UggoAI). It needs UglyUI, which loads it like a module.
 
 local ns = UglyUI
 if not ns then return end
@@ -37,7 +38,7 @@ local M = {
 }
 ns.RegisterModule(M)
 
-local MEDIA = "Interface\\AddOns\\UglyUI_Uggo\\media\\"
+local MEDIA = "Interface\\AddOns\\UggoAI\\media\\"
 local FACE, BLINK, TALK = MEDIA .. "Uggo", MEDIA .. "UggoBlink", MEDIA .. "UggoTalk"
 local CLASS = select(2, UnitClass("player"))
 local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
@@ -1172,10 +1173,19 @@ local function LiveAnswer(low)
 end
 
 -- Training log: questions he couldn't answer (and what players taught him) go in UggoTrainingDB, the
--- Uggo addon's own SavedVariables file WTF\Account\<ACCOUNT>\SavedVariables\UglyUI_Uggo.lua. It holds no
+-- Uggo addon's own SavedVariables file WTF\Account\<ACCOUNT>\SavedVariables\UggoAI.lua. It holds no
 -- character names or other settings, so players can send just that file to Ugly Shammy on CurseForge.
 local MISSED_MAX, SHARE_EVERY = 300, 7 * 24 * 3600
+-- Uggo used to be the UglyUI_Uggo module, so older logs sit in SavedVariables\UglyUI_Uggo.lua. UglyUI still ships a
+-- tiny UglyUI_Uggo folder that only declares UggoTrainingDB: loading it once (when this addon has no log yet) brings
+-- the old log in, and from then on WoW saves it here too.
+local migrateTried
 local function TDB()
+    if type(UggoTrainingDB) ~= "table" and not migrateTried then
+        migrateTried = true
+        local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+        if load then pcall(load, "UglyUI_Uggo") end
+    end
     UggoTrainingDB = type(UggoTrainingDB) == "table" and UggoTrainingDB or {}
     local T = UggoTrainingDB
     T.v = 1
@@ -1193,7 +1203,7 @@ local function MissKey(q)
 end
 local function Version()
     local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-    local ok, v = pcall(f, "UglyUI_Uggo", "Version")
+    local ok, v = pcall(f, "UggoAI", "Version")
     return ok and v or "?"
 end
 local function MissedCount() return #TDB().missed end
@@ -2128,7 +2138,7 @@ function ns.UggoShare()
     ns.P(("Uggo's training log: %d question%s he couldn't answer, %d thing%s you taught him."):format(
         #T.missed, #T.missed == 1 and "" or "s", #T.taught, #T.taught == 1 and "" or "s"))
     ns.P("Send it to |cffffd200Ugly Shammy on CurseForge|r (UglyUI page > Comments, or message uUIDev). First type /reload so WoW saves it, then grab:")
-    ns.P("  |cff7fe9ffWorld of Warcraft\\_forever_\\WTF\\Account\\<ACCOUNT>\\SavedVariables\\UglyUI_Uggo.lua|r")
+    ns.P("  |cff7fe9ffWorld of Warcraft\\_forever_\\WTF\\Account\\<ACCOUNT>\\SavedVariables\\UggoAI.lua|r")
     ns.P("  (just questions, zone, level, class - no character names, nothing else from your settings)")
     if ns.UggoLink and ns.UggoLink.HasProvider() then
         ns.P("Got Uggo Link? Also send, if you're OK sharing them: your companion's SavedVariables file (the questions it passed on) "

@@ -1,18 +1,12 @@
 ## Interface: 16001
-## Title: UglyUI |cffb36bffUggo|r
-## Notes: Uggo, a little helper bot: what to do next, answers to questions and first-time tips. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Title: UglyUI |cffb36bffUggo|r (moved)
+## Notes: Uggo is his own addon now: Ugly Uggo AI. This folder only hands his old saved log over to it - leave it on.
 ## Author: Ugly Shammy
 ## Version: 1.5.17-beta
 ## Dependencies: UglyUI
-## OptionalDeps: UglyUI_Quests
 ## LoadOnDemand: 1
 ## SavedVariables: UggoTrainingDB
-## IconTexture: Interface\AddOns\UglyUI_Uggo\media\Uggo
 ## Category: UglyUI
 ## Group: UglyUI
 
-UggoData.lua
-UggoLearned.lua
-Uggo.lua
-UggoLink.lua
-UggoBuddy.lua
+Moved.lua

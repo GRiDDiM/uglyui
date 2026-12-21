@@ -1,0 +1,3 @@
+-- UglyUI - Uggo moved to his own addon, Ugly Uggo AI (folder UggoAI), in Dec 2026.
+-- This folder stays only so Ugly Uggo AI can pick up the log in the old SavedVariables\UglyUI_Uggo.lua once
+-- (questions he couldn't answer and what you taught him). It declares UggoTrainingDB and does nothing else.

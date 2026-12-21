@@ -334,7 +334,10 @@ QA_ITEMS = {
     { "Total Losers", "Spell_Shadow_CurseOfSargeras", function()
         if ns.LoserListToggle then ns.LoserListToggle() else Slash("UGLYUILOSER", "list", "Total Losers") end end, "/loser list" },
     { "My layer", "Spell_Arcane_PortalStormwind", function() Slash("UGLYUILAYER", "") end, "/ulayer" },
-    { "Uggo", "INV_Gizmo_02", function() if ns.UggoShow then ns.UggoShow() else Slash("UGLYUIUGGO", "", "Uggo") end end, "/uggo" },
+    { "Uggo", "INV_Gizmo_02", function()
+        if ns.UggoShow then ns.UggoShow()
+        elseif ns.UggoInstalled and not ns.UggoInstalled() then ns.P("Uggo is his own addon now: get |cffffd200Ugly Uggo AI|r on CurseForge.")
+        else Slash("UGLYUIUGGO", "", "Uggo") end end, "/uggo" },
     { "Macros", "INV_Misc_Book_11", function() Page("Macros") end, "/ugly > Macros" },
     { "Games", "Spell_Fire_Volcano", function() Slash("UGLYUIGAMES", "", "Games") end, "/ugames" },
 }
