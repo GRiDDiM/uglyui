@@ -371,6 +371,7 @@ local PAIRS = { INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 }, INVTY
 local PAIR_NAME = { [11] = "Ring 1", [12] = "Ring 2", [13] = "Trinket 1", [14] = "Trinket 2", [16] = "Main hand", [17] = "Off hand" }
 local altPick = {}        -- [equip type] = 1 or 2: the slot you last looked at
 local altHover, altOn     -- the bag button under the mouse; true while Alt compare is showing
+local altWant             -- Alt is held over a pair item: keep the comparison up
 local function PairFor(b)
     if not (b and b.uglyBag and b.GetID) then return end
     local link = CT and CT.GetContainerItemLink and CT.GetContainerItemLink(b.uglyBag, b:GetID())
@@ -414,11 +415,27 @@ altEv:SetScript("OnEvent", function(_, _, key, down)
     if not loc then return end
     if down == 1 then
         if altOn then altPick[loc] = (altPick[loc] or 1) % 2 + 1 end   -- each new press flips to the other slot
+        altWant = true
         ShowCompare(b)
     else
+        altWant = false
         HideCompare()
     end
 end)
+-- the game refreshes the item tooltip a few times a second (and clears comparison tooltips when it does):
+-- keep ours up while Alt is held
+altEv.t = 0
+altEv:SetScript("OnUpdate", function(self, dt)
+    self.t = self.t + dt
+    if self.t < 0.05 then return end
+    self.t = 0
+    if not altWant then return end
+    local b = altHover
+    if not (b and b:IsVisible() and IsAltKeyDown()) then altWant = false HideCompare() return end
+    local st1, st2 = _G.ShoppingTooltip1, _G.ShoppingTooltip2
+    if not (st1 and st1:IsShown() and st1:GetOwner() == GameTooltip) or (st2 and st2:IsShown()) then ShowCompare(b) end
+end)
+
 local function AltEquip(b)
     local pair, loc = PairFor(b)
     if not pair then return false end
@@ -435,9 +452,9 @@ local function AltCompareSetup(b, bag)
     b.uglyBag = bag
     b:HookScript("OnEnter", function(self)
         altHover = self
-        if IsAltKeyDown() and db and db.bags.altCompare ~= false then C_Timer.After(0, function() if altHover == self then ShowCompare(self) end end) end
+        if IsAltKeyDown() and db and db.bags.altCompare ~= false and PairFor(self) then altWant = true C_Timer.After(0, function() if altHover == self then ShowCompare(self) end end) end
     end)
-    b:HookScript("OnLeave", function(self) if altHover == self then altHover = nil end HideCompare() end)
+    b:HookScript("OnLeave", function(self) if altHover == self then altHover = nil end altWant = false HideCompare() end)
     local orig = b:GetScript("OnClick")
     b:SetScript("OnClick", function(self, btn, ...)
         if btn == "RightButton" and IsAltKeyDown() and db and db.bags.altCompare ~= false and not CursorHasItem() and AltEquip(self) then return end
