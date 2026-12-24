@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffUggo|r (moved)
 ## Notes: Uggo is his own addon now: Ugly Uggo AI. This folder only hands his old saved log over to it - leave it on.
 ## Author: Ugly Shammy
-## Version: 1.5.17-beta
+## Version: 1.5.18-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## SavedVariables: UggoTrainingDB

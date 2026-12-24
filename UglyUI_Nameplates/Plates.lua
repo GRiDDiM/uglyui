@@ -25,12 +25,28 @@ local M = {
         cursorSound = true,
         debuffs    = true,     -- your debuffs (DoTs, shocks) above each enemy's nameplate
         debuffSize = 20,
+        castBars   = true,     -- what each enemy is casting, under its health bar
+        rankMark   = true,     -- elites, rares and bosses: colored border, "+" by the level and an Elite / Rare tag
     },
 }
 ns.RegisterModule(M)
 
 local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 local QUEST_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
+
+-- elites, rares, rare elites and bosses: a colored tag, border and "+" so they stand out from normal mobs
+local RANKS = {
+    elite     = { "Elite", "+", 1, 0.78, 0.1 },
+    rare      = { "Rare", "R", 0.55, 0.8, 1 },
+    rareelite = { "Rare Elite", "R+", 0.85, 0.45, 1 },
+    worldboss = { "Boss", "", 1, 0.25, 0.1 },
+}
+local function UnitRank(unit)
+    if not UnitClassification then return end
+    local ok, c = pcall(UnitClassification, unit)
+    c = ok and ns.Known(c)
+    return type(c) == "string" and RANKS[c] or nil
+end
 
 ---------------------------------------------------------------------------
 -- Quest detection (reads the unit's tooltip for "3/10"-style objective lines)
@@ -101,6 +117,12 @@ local function Build(plate)
     o.text = o.hp:CreateFontString(nil, "OVERLAY")
     o.text:SetFont(font, 8, "OUTLINE")
     o.text:SetPoint("CENTER")
+    o.rank = o:CreateFontString(nil, "OVERLAY")
+    o.rank:SetFont(font, 9, "OUTLINE")
+    o.rank:SetPoint("LEFT", o.hp, "RIGHT", 4, 0)
+    o.rankGlow = o:CreateTexture(nil, "BACKGROUND", nil, -8)
+    o.rankGlow:SetTexture(ns.SOFT)
+    o.rankGlow:SetBlendMode("ADD")
     o.quest = o:CreateTexture(nil, "OVERLAY")
     o.quest:SetTexture(QUEST_ICON)
     o.quest:SetSize(18, 18)
@@ -110,6 +132,22 @@ local function Build(plate)
     o.sparkle:SetBlendMode("ADD")
     o.sparkle:SetPoint("CENTER", o.quest, "CENTER")
     o.sparkle:SetSize(34, 34)
+    -- cast bar (placed in Style, filled by UpdateCast)
+    local c = CreateFrame("StatusBar", nil, o)
+    c:SetStatusBarTexture(ns.MEDIA .. "EnergyFill.tga")
+    c:Hide()
+    c.edge = c:CreateTexture(nil, "BACKGROUND", nil, -2)
+    c.edge:SetPoint("TOPLEFT", -1, 1) c.edge:SetPoint("BOTTOMRIGHT", 1, -1)
+    c.edge:SetColorTexture(0, 0, 0, 0.9)
+    c.bg = c:CreateTexture(nil, "BACKGROUND", nil, -1) c.bg:SetAllPoints()
+    c.bg:SetColorTexture(0.03, 0.03, 0.05, 0.85)
+    c.icon = c:CreateTexture(nil, "OVERLAY")
+    c.icon:SetPoint("RIGHT", c, "LEFT", -2, 0)
+    c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    c.text = c:CreateFontString(nil, "OVERLAY")
+    c.text:SetFont(font, 8, "OUTLINE")
+    c.text:SetPoint("CENTER")
+    o.cast = c
     return o
 end
 
@@ -159,21 +197,95 @@ local function Style(o, unit)
     o.hp:SetStatusBarColor(Color(unit))
     if P.showName then pcall(o.name.SetText, o.name, UnitName(unit) or "") else o.name:SetText("") end
     local lvl = Known(UnitLevel(unit))
-    o.level:SetText(P.showLevel and ((type(lvl) == "number" and lvl > 0) and lvl or "??") or "")
+    local rank = P.rankMark ~= false and not Truthy(UnitIsPlayer(unit)) and UnitRank(unit) or nil
+    local lvlText = (type(lvl) == "number" and lvl > 0) and tostring(lvl) or "??"
+    if rank then lvlText = ("|cff%02x%02x%02x%s%s|r"):format(rank[3] * 255, rank[4] * 255, rank[5] * 255, lvlText, rank[2]) end
+    o.level:SetText(P.showLevel and lvlText or "")
+    o.rank:SetText(rank and rank[1] or "")
+    if rank then o.rank:SetTextColor(rank[3], rank[4], rank[5]) end
+    o.rankGlow:ClearAllPoints()
+    o.rankGlow:SetPoint("CENTER", o.hp, "CENTER")
+    o.rankGlow:SetSize(P.width * 1.35, P.height * 3.5)
+    o.rankGlow:SetVertexColor(rank and rank[3] or 0, rank and rank[4] or 0, rank and rank[5] or 0, rank and 0.45 or 0)
     local isTarget = IsTargetPlate(o)
     o.glow:ClearAllPoints()
     o.glow:SetPoint("CENTER", o.hp, "CENTER")
     o.glow:SetSize(P.width * 1.5, P.height * 5)
     o.glow:SetVertexColor(r, g, b, (P.targetGlow and isTarget) and 0.7 or 0)
-    if isTarget then o.edge:SetColorTexture(1, 1, 1, 1) else o.edge:SetColorTexture(r, g, b, db.borderAlpha) end
+    if isTarget then o.edge:SetColorTexture(1, 1, 1, 1)
+    elseif rank then o.edge:SetColorTexture(rank[3], rank[4], rank[5], 1)
+    else o.edge:SetColorTexture(r, g, b, db.borderAlpha) end
+    -- ranked mobs get a thicker border
+    local t = rank and 3 or 2
+    o.edge:ClearAllPoints()
+    o.edge:SetPoint("TOPLEFT", o.hp, "TOPLEFT", -t, t)
+    o.edge:SetPoint("BOTTOMRIGHT", o.hp, "BOTTOMRIGHT", t, -t)
     local q = false
     if P.questIcons and not IsInInstance() and not Truthy(UnitIsPlayer(unit)) and Truthy(UnitCanAttack("player", unit)) then
         q = UnitIsQuest(unit)
     end
     o.isQuest = q
+    o.quest:ClearAllPoints()
+    if rank then o.quest:SetPoint("LEFT", o.rank, "RIGHT", 3, 0) else o.quest:SetPoint("LEFT", o.hp, "RIGHT", 4, 0) end
     o.quest:SetShown(q)
     o.sparkle:SetShown(q and P.questGlow)
+    local h = math.max(7, math.floor(P.height * 0.9))
+    o.cast:ClearAllPoints()
+    o.cast:SetPoint("TOP", o.hp, "BOTTOM", 0, -4)
+    o.cast:SetSize(P.width, h)
+    o.cast.icon:SetSize(h + 4, h + 4)
     UpdateHealth(o, unit)
+end
+
+-- What the enemy is casting. Start / end times can come back secret in dungeons: then the game times the bar
+-- itself where it can (SetTimerDuration), or the bar just shows full with the spell name.
+local function StopCast(c) c:SetScript("OnUpdate", nil) c:Hide() end
+local function UpdateCast(o, unit)
+    local c = o.cast
+    if not db.plates.castBars then StopCast(c) return end
+    local channel = false
+    local name, text, tex, st, et, _, _, notInt = UnitCastingInfo(unit)
+    if rawequal(name, nil) and UnitChannelInfo then
+        name, text, tex, st, et, _, notInt = UnitChannelInfo(unit)
+        channel = not rawequal(name, nil)
+    end
+    if rawequal(name, nil) then if not c.interrupted then StopCast(c) end return end   -- let "Interrupted" finish
+    c.interrupted = nil
+    if not pcall(c.text.SetText, c.text, text or name) then c.text:SetText("") end
+    pcall(c.icon.SetTexture, c.icon, tex)
+    if Known(notInt) == true then c:SetStatusBarColor(0.6, 0.6, 0.65) else c:SetStatusBarColor(1, 0.72, 0.1) end
+    local s, e = Known(st), Known(et)
+    if type(s) == "number" and type(e) == "number" and e > s then
+        c:SetMinMaxValues(0, (e - s) / 1000)
+        c:SetScript("OnUpdate", function(self)
+            local now = GetTime() * 1000
+            if now >= e then StopCast(self) return end
+            self:SetValue((channel and (e - now) or (now - s)) / 1000)
+        end)
+    else
+        c:SetScript("OnUpdate", nil)
+        local fn = channel and UnitChannelDuration or UnitCastingDuration
+        local ok, dur = false, nil
+        if fn and c.SetTimerDuration then ok, dur = pcall(fn, unit) end
+        if not (ok and dur and pcall(c.SetTimerDuration, c, dur)) then
+            c:SetMinMaxValues(0, 1)
+            c:SetValue(1)
+        end
+    end
+    c:Show()
+end
+
+-- "Interrupted!" for a moment, then gone
+local function CastInterrupted(o)
+    local c = o.cast
+    if not c:IsShown() then return end
+    c:SetScript("OnUpdate", nil)
+    c:SetMinMaxValues(0, 1) c:SetValue(1)
+    c:SetStatusBarColor(0.9, 0.15, 0.1)
+    c.text:SetText("Interrupted")
+    local token = {}
+    c.interrupted = token
+    C_Timer.After(0.6, function() if c.interrupted == token then StopCast(c) end end)
 end
 
 -- Hide / show Blizzard's own plate under ours. Returns true when Blizzard's is really out of sight.
@@ -231,6 +343,7 @@ local function Added(unit)
     plates[unit] = o
     o:Show()
     local ok = ns.Guard("Nameplates", Style, o, unit)
+    if ok then ns.Guard("Nameplate cast", UpdateCast, o, unit) end
     -- only hide Blizzard's plate once ours is drawn, and only keep ours if Blizzard's really went away
     if not ok then o:Hide() ShowBlizzard(plate, true) return end
     if not ShowBlizzard(plate, false) then
@@ -509,6 +622,12 @@ ev:SetScript("OnEvent", function(_, event, unit)
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
         local o = plates[unit]
         if o then ns.Guard("Nameplate health", UpdateHealth, o, unit) end
+    elseif event == "UNIT_SPELLCAST_INTERRUPTED" then
+        local o = plates[unit]
+        if o then ns.Guard("Nameplate cast", CastInterrupted, o) end
+    elseif event:sub(1, 15) == "UNIT_SPELLCAST_" then
+        local o = plates[unit]
+        if o then ns.Guard("Nameplate cast", UpdateCast, o, unit) end
     elseif event == "PLAYER_TARGET_CHANGED" or event == "QUEST_LOG_UPDATE" or event == "UNIT_QUEST_LOG_CHANGED" then
         if event ~= "PLAYER_TARGET_CHANGED" then wipe(questCache) end
         for u, o in pairs(plates) do ns.Guard("Nameplates", Style, o, u) end
@@ -519,7 +638,10 @@ function M.apply()
     db = ns.GetDB()
     if not registered then
         for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_HEALTH", "UNIT_MAXHEALTH",
-                             "PLAYER_TARGET_CHANGED", "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "PLAYER_REGEN_ENABLED" }) do
+                             "PLAYER_TARGET_CHANGED", "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "PLAYER_REGEN_ENABLED",
+                             "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+                             "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
+                             "UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" }) do
             pcall(ev.RegisterEvent, ev, e)
         end
         registered = true

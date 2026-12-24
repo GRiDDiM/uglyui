@@ -24,6 +24,12 @@ local M = {
         zoneLabels  = true,    -- "10-20" on each zone
         zoneAhead   = 4,       -- zones starting up to this many levels above you are "next" (orange)
         dungeons    = true,    -- big spinning swirls at dungeon and raid entrances
+        zoneStrength = 1.4,    -- how strong the zone colors are (above 1 adds a second glow layer)
+        flightPaths = true,    -- flight masters on the map (green = you have it, grey = not learned)
+        fpNames     = true,    -- their names on zone maps
+        fpEnemy     = false,   -- the other faction's flight masters too
+        fpKnown     = {},      -- ["Name-Realm"] = { ["Sentinel Hill, Westfall"] = true } from flight master visits
+        fpSpots     = {},      -- [node name] = { m = mapID, x, y } where you met each flight master (backup when the game has no list)
     },
 }
 ns.RegisterModule(M)
@@ -83,6 +89,9 @@ local OPTS = {
     { "head", "Zones by level" },
     { "check", "Color zones by level", "worldmap.zoneLevels" },
     { "check", "Dungeon entrance swirls", "worldmap.dungeons" },
+    { "check", "Flight paths", "worldmap.flightPaths" },
+    { "check", "Flight path names", "worldmap.fpNames" },
+    { "step", "Zone color strength", "worldmap.zoneStrength", 0.1, 0.3, 2, "%.1f" },
     { "check", "Level ranges on zones", "worldmap.zoneLabels" },
     { "step", "'Next' zones within", "worldmap.zoneAhead", 1, 1, 10 },
     { "head", "Map" },
@@ -129,8 +138,8 @@ local ZONE_LEVELS = {
     ["Winterspring"] = { 53, 60 }, ["Deadwind Pass"] = { 55, 60 }, ["Moonglade"] = { 55, 60 }, ["Silithus"] = { 55, 60 },
 }
 
-local zoneTex, zoneText, zoneUsed = {}, {}, 0
-local ZONE_COLORS = { green = { 0.25, 1, 0.3 }, orange = { 1, 0.55, 0.1 }, red = { 1, 0.15, 0.1 }, grey = { 0.55, 0.55, 0.6 } }
+local zoneTex, zoneTex2, zoneText, zoneUsed = {}, {}, {}, 0
+local ZONE_COLORS = { green = { 0.15, 1, 0.2 }, orange = { 1, 0.5, 0 }, red = { 1, 0.08, 0.05 }, grey = { 0.55, 0.55, 0.6 } }
 
 local function ZoneRange(id, name)
     if C_Map.GetMapLevels then
@@ -143,7 +152,9 @@ end
 
 local function ZoneColor(lo, hi)
     local L = UnitLevel("player") or 1
-    if hi < L then return "grey" end
+    -- "below you" only once even the zone's top quests are grey for you (the same green range as quest colors)
+    local green = ns.QuestGreenRange and ns.QuestGreenRange(L) or 5
+    if hi < L - green then return "grey" end
     if lo <= L then return "green" end
     if lo <= L + (db.worldmap.zoneAhead or 4) then return "orange" end
     return "red"
@@ -217,10 +228,12 @@ local function ZoneBanner(info)
     zoneBanner:Show()
 end
 
-local DungeonSwirls
+local DungeonSwirls, FlightPaths
 local function ZoneLevels()
     if DungeonSwirls then pcall(DungeonSwirls) end
+    if FlightPaths then local ok, err = pcall(FlightPaths) if not ok and ns.LogError then ns.LogError("World map flight paths", err) end end
     for _, t in ipairs(zoneTex) do t:Hide() end
+    for _, t in ipairs(zoneTex2) do t:Hide() end
     for _, t in ipairs(zoneText) do t:Hide() end
     zoneUsed = 0
     if zoneBanner then zoneBanner:Hide() end
@@ -246,17 +259,24 @@ local function ZoneLevels()
                 -- the same zone shape Blizzard lights up when you hover a zone
                 local okH, file, _, px, py, tw, th, sx, sy = pcall(C_Map.GetMapHighlightInfoAtPosition, cont, x, y)
                 if okH and file and file ~= 0 and tw and tw > 0 then
-                    local t = zoneTex[i]
-                    if not t then t = canvas:CreateTexture(nil, "ARTWORK", nil, 1) zoneTex[i] = t end
-                    t:SetParent(canvas)
-                    t:SetTexture(file)
-                    t:SetTexCoord(0, px, 0, py)
-                    t:ClearAllPoints()
-                    t:SetPoint("TOPLEFT", canvas, "TOPLEFT", sx * W, -sy * H)
-                    t:SetSize(tw * W, th * H)
-                    t:SetBlendMode("ADD")
-                    t:SetVertexColor(col[1], col[2], col[3], 0.55)
-                    t:Show()
+                    -- the zone glow is added light, so it's stacked twice when the strength is over 1
+                    local str = db.worldmap.zoneStrength or 1.4
+                    for layer, list in ipairs({ zoneTex, zoneTex2 }) do
+                        local a = layer == 1 and math.min(1, str) or math.max(0, str - 1)
+                        local t = list[i]
+                        if a > 0.02 then
+                            if not t then t = canvas:CreateTexture(nil, "ARTWORK", nil, layer) list[i] = t end
+                            t:SetParent(canvas)
+                            t:SetTexture(file)
+                            t:SetTexCoord(0, px, 0, py)
+                            t:ClearAllPoints()
+                            t:SetPoint("TOPLEFT", canvas, "TOPLEFT", sx * W, -sy * H)
+                            t:SetSize(tw * W, th * H)
+                            t:SetBlendMode("ADD")
+                            t:SetVertexColor(col[1], col[2], col[3], a)
+                            t:Show()
+                        elseif t then t:Hide() end
+                    end
                 end
                 if db.worldmap.zoneLabels then
                     local fs = zoneText[i]
@@ -264,7 +284,9 @@ local function ZoneLevels()
                         fs = canvas:CreateFontString(nil, "OVERLAY")
                         zoneText[i] = fs
                     end
-                    fs:SetFont(font, math.max(8, math.min(16, W * 0.011)), "OUTLINE")
+                    fs:SetFont(font, math.max(10, math.min(20, W * 0.0145)), "THICKOUTLINE")
+                    fs:SetShadowColor(0, 0, 0, 1)
+                    fs:SetShadowOffset(1, -1)
                     fs:SetText((lo == hi and tostring(lo) or (lo .. "-" .. hi)) .. (ns.QuestZoneMapTag and ns.QuestZoneMapTag(z.name) or ""))
                     fs:SetTextColor(col[1], col[2], col[3])
                     fs:ClearAllPoints()
@@ -396,6 +418,203 @@ DungeonSwirls = function()
     end
 end
 M.DungeonSwirls = DungeonSwirls
+
+
+---------------------------------------------------------------------------
+-- Flight paths: every flight master on the map you're looking at (zone or continent). Green = you've learned it
+-- (seen at a flight master on this character), grey = not learned yet. Names on zone maps. Click: a pin there,
+-- the waypoint arrow points at it. Positions come from the game's flight point list; if this client has none,
+-- from where you stood each time you talked to a flight master.
+---------------------------------------------------------------------------
+local fpPins, fpUsed = {}, 0
+local FP_FACTION = { [0] = "Neutral", [1] = "Horde", [2] = "Alliance" }
+
+local function CharKey()
+    local n, r = UnitFullName and UnitFullName("player")
+    n = n or UnitName("player") or "?"
+    r = r or (GetRealmName and GetRealmName()) or ""
+    return n .. "-" .. r
+end
+
+local function KnownList()
+    local W = db.worldmap
+    if type(W.fpKnown) ~= "table" then W.fpKnown = {} end
+    local k = CharKey()
+    return W.fpKnown[k]
+end
+
+-- a point on one map, moved onto another (nil if it isn't on it)
+local function MapToMap(from, x, y, to)
+    if from == to then return x, y end
+    if not (C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return end
+    local okW, cont, world = pcall(C_Map.GetWorldPosFromMapPos, from, CreateVector2D(x, y))
+    if not (okW and world) then return end
+    local okM, _, pos = pcall(C_Map.GetMapPosFromWorldPos, cont, world, to)
+    if not (okM and pos) then return end
+    local px, py = pos:GetXY()
+    if px and px >= 0 and px <= 1 and py >= 0 and py <= 1 then return px, py end
+end
+
+local function FactionOf(n)
+    local f = n.faction
+    if type(f) == "number" then f = FP_FACTION[f] end
+    if type(f) ~= "string" or f == "" then
+        local a = type(n.atlasName) == "string" and n.atlasName or ""
+        f = a:find("Alliance") and "Alliance" or a:find("Horde") and "Horde" or "Neutral"
+    end
+    return f
+end
+
+local function NodesFor(mapID)
+    local out = {}
+    if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
+        local ok, list = pcall(C_TaxiMap.GetTaxiNodesForMap, mapID)
+        if ok and type(list) == "table" then
+            for _, n in ipairs(list) do
+                local x, y
+                if n.position and n.position.GetXY then x, y = n.position:GetXY() end
+                if n.name and x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+                    out[#out + 1] = { name = n.name, x = x, y = y, faction = FactionOf(n) }
+                end
+            end
+        end
+    end
+    if #out == 0 then   -- no list from the game: the flight masters you've met
+        for name, sp in pairs(db.worldmap.fpSpots or {}) do
+            if type(sp) == "table" and sp.m then
+                local x, y = MapToMap(sp.m, sp.x, sp.y, mapID)
+                if x then out[#out + 1] = { name = name, x = x, y = y, faction = sp.f or "Neutral" } end
+            end
+        end
+    end
+    return out
+end
+
+local function PinAt(mapID, x, y)
+    if not (C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return false end
+    if not pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(mapID, x, y)) then return false end
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+    if ns.ArrowSetQuest then pcall(ns.ArrowSetQuest, nil) end
+    if ns.ArrowPointPin then pcall(ns.ArrowPointPin) end
+    return true
+end
+
+local function FpPin(canvas, i)
+    local b = fpPins[i]
+    if b then b:SetParent(canvas) return b end
+    b = CreateFrame("Button", nil, canvas)
+    b.ring = b:CreateTexture(nil, "BACKGROUND")
+    b.ring:SetPoint("CENTER")
+    b.ring:SetTexture("Interface\\Cooldown\\ping4")
+    b.ring:SetBlendMode("ADD")
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.label = b:CreateFontString(nil, "OVERLAY")
+    b.label:SetPoint("TOP", b, "BOTTOM", 0, 1)
+    b:SetScript("OnEnter", function(self)
+        local n = self.n
+        if not n then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(n.name, 1, 0.82, 0)
+        if self.state == "known" then GameTooltip:AddLine("Flight path - you have this one", 0.3, 1, 0.3)
+        elseif self.state == "unknown" then GameTooltip:AddLine("Flight path - not learned yet: talk to its flight master", 0.75, 0.75, 0.75, true)
+        else GameTooltip:AddLine("Flight path (talk to any flight master once and UglyUI marks which ones you have)", 1, 1, 1, true) end
+        if n.faction ~= "Neutral" then GameTooltip:AddLine(n.faction, n.faction == "Horde" and 1 or 0.4, 0.4, n.faction == "Alliance" and 1 or 0.4) end
+        GameTooltip:AddLine("Click: map pin here - the waypoint arrow points at it.", 0.7, 0.7, 0.75, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnClick", function(self)
+        if self.n and self.mapID and PinAt(self.mapID, self.n.x, self.n.y) then
+            ns.P(("pinned the %s flight master - follow the arrow."):format(self.n.name))
+        end
+    end)
+    fpPins[i] = b
+    return b
+end
+
+local function SetIcon(tex, state)
+    -- the game's wing icon if this client has it; the taxi map dots otherwise
+    local atlas = "TaxiNode_Neutral"
+    if not (tex.SetAtlas and pcall(tex.SetAtlas, tex, atlas)) or not (tex.GetAtlas and tex:GetAtlas()) then
+        tex:SetTexture(state == "unknown" and "Interface\\TaxiFrame\\UI-Taxi-Icon-Gray" or "Interface\\TaxiFrame\\UI-Taxi-Icon-Green")
+        tex:SetTexCoord(0, 1, 0, 1)
+    end
+    tex:SetDesaturated(state == "unknown")
+    if state == "unknown" then tex:SetVertexColor(0.65, 0.65, 0.65) else tex:SetVertexColor(1, 1, 1) end
+end
+
+FlightPaths = function()
+    for _, b in ipairs(fpPins) do b:Hide() end
+    fpUsed = 0
+    if not (db and db.worldmap.enabled and db.worldmap.flightPaths and WM and WM:IsShown()) then return end
+    local canvas = WM.ScrollContainer and WM.ScrollContainer.Child
+    local mapID = WM.GetMapID and WM:GetMapID()
+    local info = mapID and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+    if not (canvas and info) then return end
+    local CONT = Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+    local ZONE = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if info.mapType ~= CONT and info.mapType ~= ZONE then return end
+    local W, H = canvas:GetWidth(), canvas:GetHeight()
+    local cont = info.mapType == CONT
+    local size = cont and math.max(14, math.min(22, W * 0.013)) or math.max(20, math.min(30, W * 0.02))
+    local mine = UnitFactionGroup and UnitFactionGroup("player")
+    local known = KnownList()
+    for _, n in ipairs(NodesFor(mapID)) do
+        if db.worldmap.fpEnemy or n.faction == "Neutral" or n.faction == mine then
+            fpUsed = fpUsed + 1
+            local b = FpPin(canvas, fpUsed)
+            b.n, b.mapID = n, mapID
+            b.state = not known and "?" or known[n.name] and "known" or "unknown"
+            b:SetSize(size, size)
+            b:SetFrameStrata(canvas:GetFrameStrata())
+            b:SetFrameLevel(canvas:GetFrameLevel() + 2450)
+            b:ClearAllPoints()
+            b:SetPoint("CENTER", canvas, "TOPLEFT", n.x * W, -n.y * H)
+            SetIcon(b.icon, b.state)
+            b.ring:SetSize(size * 1.8, size * 1.8)
+            if b.state == "known" then b.ring:SetVertexColor(0.3, 1, 0.35, 0.6)
+            elseif b.state == "unknown" then b.ring:SetVertexColor(0.5, 0.5, 0.5, 0.25)
+            else b.ring:SetVertexColor(1, 0.85, 0.3, 0.5) end
+            if db.worldmap.fpNames and not cont then
+                b.label:SetFont(font, math.max(9, math.min(13, size * 0.45)), "OUTLINE")
+                b.label:SetText((n.name:gsub(",.*$", "")))
+                if b.state == "unknown" then b.label:SetTextColor(0.7, 0.7, 0.7)
+                elseif b.state == "known" then b.label:SetTextColor(0.55, 1, 0.55)
+                else b.label:SetTextColor(1, 0.9, 0.55) end
+                b.label:Show()
+            else b.label:Hide() end
+            b:Show()
+        end
+    end
+end
+M.FlightPaths = FlightPaths
+
+-- at a flight master: note which flight paths this character has, and where this flight master stands
+local function TaxiOpened()
+    if not (NumTaxiNodes and TaxiNodeName) then return end
+    local W = db.worldmap
+    if type(W.fpKnown) ~= "table" then W.fpKnown = {} end
+    if type(W.fpSpots) ~= "table" then W.fpSpots = {} end
+    local k = CharKey()
+    local list = W.fpKnown[k] or {}
+    W.fpKnown[k] = list
+    local here
+    for i = 1, NumTaxiNodes() do
+        local name = TaxiNodeName(i)
+        local t = TaxiNodeGetType and TaxiNodeGetType(i)
+        if name and t ~= "NONE" then list[name] = true end
+        if t == "CURRENT" then here = name end
+    end
+    if here and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
+        local m = C_Map.GetBestMapForUnit("player")
+        local pos = m and C_Map.GetPlayerMapPosition(m, "player")
+        local x, y
+        if pos and pos.GetXY then x, y = pos:GetXY() end
+        if ns.IsSecret and (ns.IsSecret(x) or ns.IsSecret(y)) then x = nil end
+        if x and y then W.fpSpots[here] = { m = m, x = x, y = y, f = UnitFactionGroup and UnitFactionGroup("player") or "Neutral" } end
+    end
+end
 
 local function Changed()
     if ns.SafeApply then ns.SafeApply() end
@@ -645,8 +864,10 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_LEVEL_UP")
+ev:RegisterEvent("TAXIMAP_OPENED")
 ev:SetScript("OnEvent", function(_, e)
     if not db then return end
+    if e == "TAXIMAP_OPENED" then pcall(TaxiOpened) return end
     if e == "ADDON_LOADED" then if not built and WorldMapFrame then M.apply() end return end
     if e == "PLAYER_LEVEL_UP" then C_Timer.After(0.5, ZoneLevels) return end
     if e == "PLAYER_REGEN_DISABLED" and db.worldmap.enabled and db.worldmap.closeCombat and WM and WM:IsShown() then

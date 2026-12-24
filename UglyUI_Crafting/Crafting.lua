@@ -16,6 +16,10 @@
 --   * Recipes you haven't learned say where the pattern comes from (the game's own text, or a
 --     built-in list for Forever's new patterns, which the game doesn't describe).
 --
+--   * "Level to": type the skill you want (say 140) and it says exactly what to craft and what to buy to
+--     get there - vendor goods and auction house materials (prices from the Treasurer) - and the list
+--     comes back up at vendors and the auction house until you've bought it all.
+--
 -- Open it with the UglyUI crest next to each profession in your professions book, the
 -- "Ugly crafting" tab above the profession tabs on the right of the profession window, /ugly craft, or the Crafting settings tab.
 
@@ -140,6 +144,11 @@ local SOURCES = {
     ["Defender's Leather Hood"]     = { id = 252800, favor = 30, drop = "Blackfathom Deeps / Wailing Caverns" },
     ["Defender's Leather Tunic"]    = { id = 252807, favor = 30 },
     ["Defender's Leather Kilt"]     = { id = 252822, favor = 30, drop = "Stockade" },
+    -- Dec 21 2026: missing before, so the helper said "trainer". Rare boss drop (about 1%); also on the auction house.
+    ["Defender's Leather Helm"]     = { id = 252816, drop = "Stockade / Blackfathom Deeps / Razorfen Kraul / Gnomeregan / Scarlet Monastery Graveyard (rare boss drop)" },
+    -- same tier, not confirmed yet which dungeons (no pattern ID either, so no auction price)
+    ["Trapper's Leather Helm"]      = { drop = "a level 25-35 dungeon boss (not confirmed which)" },
+    ["Totemic Leather Helm"]        = { drop = "a level 25-35 dungeon boss (not confirmed which)" },
     -- Stormrider's
     ["Stormrider's Leather Belt"]   = { id = 252769, favor = 30 },
     ["Stormrider's Leather Gloves"] = { id = 252781, favor = 30, drop = "Deadmines / Shadowfang Keep" },
@@ -335,9 +344,10 @@ local function RecipeSource(id, name)
     end
     src = src or BuiltInSource(name)
     if not src and ns.CRAFT_SOURCES and not PatternID(name) then
-        -- no recipe item teaches it, so a trainer does
+        -- not in our lists: that used to say "trainer", but our data has gaps (it called the Defender's Leather Helm
+        -- pattern, a dungeon drop, a trainer recipe). Say what we actually know.
         local prof = OpenProfession and OpenProfession()
-        src = "trainer: any " .. (prof or "profession") .. " trainer"
+        src = "not in our list - check your " .. (prof or "profession") .. " trainer, or it may be a drop or vendor pattern"
     end
     local ah = AHInfo(name)
     if ah then src = src and (src .. "; " .. ah) or ah end
@@ -690,6 +700,96 @@ local function Plan(rank, cap)
     return ready, almost, steps, finalSkill, BuyIdea(all, ready[1]), makers, TrainIdea(unlearned, current), upgrades
 end
 
+
+---------------------------------------------------------------------------
+-- Level to a goal: plan the crafts from your skill now to the skill you picked, buying whatever's
+-- missing - from a vendor if one sells it, otherwise at the auction house (Treasurer prices).
+---------------------------------------------------------------------------
+-- what buying one costs: vendor price, or the auction price. nil = no price known (can't plan on buying it)
+local function BuyPrice(id)
+    local v = db.craft.vendor[id]
+    if v then return v, "vendor" end
+    if VENDOR_GOODS[id] then return SellPrice(id) * 4, "vendor" end
+    if ns.AHPrice then
+        local p, _, stale = ns.AHPrice(id)
+        if p and p > 0 then return p, stale and "ah-old" or "ah" end
+    end
+    return nil
+end
+
+-- recipes we have no numbers for: guess they go down one color every ~10 points from what the game shows now
+local function GuessBands(diff, s)
+    if diff == 0 then return { 0, s + 10, s + 20, s + 30 } end
+    if diff == 1 then return { 0, s - 5, s + 8, s + 18 } end
+    if diff == 2 then return { 0, s - 15, s - 3, s + 8 } end
+    return nil
+end
+
+local function GoalPlan(rank, goal, cap)
+    local all = Scan(rank)
+    local inv = {}
+    for _, r in ipairs(all) do for _, n in ipairs(r.need) do inv[n.id] = n.have end end
+    local bands = {}
+    for _, r in ipairs(all) do bands[r] = r.bands or GuessBands(r.diff, rank) end
+    local stop = math.min(goal, (cap and cap > 0) and cap or goal)
+    local s, crafts, runs, items, total, blocked, guessed = rank, 0, {}, {}, 0, {}, false
+    while crafts < 1000 and s < stop do
+        local best, bestScore, bestC
+        for _, r in ipairs(all) do
+            local b = bands[r]
+            local c, color
+            if b then c, color = ChanceAt(b, s), ColorAt(b, s) else c, color = 0, 3 end
+            if c > 0 and Allowed(r, color) then
+                local cost, ok = 0, true
+                for _, n in ipairs(r.need) do
+                    local have = math.max(0, inv[n.id] or 0)
+                    local use = math.min(have, n.qty)
+                    cost = cost + use * n.price
+                    if n.qty > use then
+                        local p = BuyPrice(n.id)
+                        if not p then ok = false blocked[n.id] = true break end
+                        cost = cost + (n.qty - use) * p
+                    end
+                end
+                if ok then
+                    local sc = Score(cost - r.back, c * r.ups)
+                    if not best or sc < bestScore - 0.5 or (math.abs(sc - bestScore) <= 0.5 and c > bestC) then
+                        best, bestScore, bestC = r, sc, c
+                    end
+                end
+            end
+        end
+        if not best then break end
+        if not best.bands then guessed = true end
+        for _, n in ipairs(best.need) do
+            local have = math.max(0, inv[n.id] or 0)
+            local use = math.min(have, n.qty)
+            inv[n.id] = have - use
+            local it = items[n.id]
+            if not it then
+                local p, src = BuyPrice(n.id)
+                it = { id = n.id, need = 0, price = p or n.price, src = src or "have" }
+                items[n.id] = it
+            end
+            it.need = it.need + n.qty
+            if n.qty > use then total = total + (n.qty - use) * (it.price or 0) end
+        end
+        if best.out then inv[best.out] = (inv[best.out] or 0) + best.outQty end
+        s = s + bestC * best.ups
+        crafts = crafts + 1
+        local last = runs[#runs]
+        if last and last.id == best.id then last.n = last.n + 1
+        else runs[#runs + 1] = { id = best.id, name = best.name, icon = best.icon, n = 1 } end
+    end
+    -- things you'll make along the way and use again aren't shopping
+    for _, run in ipairs(runs) do
+        for _, r in ipairs(all) do
+            if r.id == run.id and r.out and items[r.out] then items[r.out].made = true end
+        end
+    end
+    return { runs = runs, items = items, total = total, final = s, crafts = crafts, blocked = blocked, guessed = guessed }
+end
+
 ---------------------------------------------------------------------------
 -- Vendors: learn buy prices, buy reagents
 ---------------------------------------------------------------------------
@@ -960,6 +1060,40 @@ W.almostHead = W:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 
 local function Hex(c) return ("|cff%02x%02x%02x"):format(math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255)) end
 
+-- click a recipe you're short on: what's missing goes on the Treasurer's shopping list (/ushop), and the list opens.
+-- Once per recipe per session, so a second click doesn't double the amounts.
+local shopped = {}
+local function ShopMissing(x)
+    if not (x and x.missing and #x.missing > 0) then return end
+    if not ns.ShopAdd then ns.P("turn on Ugly Treasurer in /ugly to use the shopping list.") return end
+    if shopped[x.id] then
+        -- already added this session: just show the list
+    else
+        shopped[x.id] = true
+        local parts = {}
+        for _, mi in ipairs(x.missing) do
+            ns.ShopAdd(mi.id, mi.qty, "craft", true)
+            parts[#parts + 1] = mi.qty .. "x " .. ItemName(mi.id)
+        end
+        ns.P(("added to your shopping list for %s: %s."):format(x.name, table.concat(parts, ", "))
+            .. (x.learned == false and " Learn the recipe too!" or ""))
+    end
+    if ns.ShopToggle then ns.ShopToggle(true) end
+end
+local SHOP_TIP = "Click: show it at the top, with a button to put what's missing on your shopping list."
+
+-- in the pick area: "Add to shopping list" for a recipe you're short on, and "Back" to the helper's own pick
+pick.shop = SmallBtn(pick, 150, 20, "Add to shopping list", function(self)
+    if pick.r then ShopMissing(pick.r) end
+    self.t:SetText("On your shopping list")
+    self:SetAlpha(0.6)
+end, "Puts what you're missing for this recipe on the Treasurer's shopping list (/ushop). It pops up at vendors and the auction house.")
+pick.shop:SetPoint("BOTTOMRIGHT", -8, 8)
+pick.shop:Hide()
+pick.back = SmallBtn(pick, 60, 20, "Back", function() end, "Back to the helper's best pick.")
+pick.back:SetPoint("RIGHT", pick.shop, "LEFT", -6, 0)
+pick.back:Hide()
+
 local function ShowPick(r, chain)
     selected = r
     craftWhat = chain
@@ -970,6 +1104,7 @@ local function ShowPick(r, chain)
         pick.info:SetText("None of your recipes that still give points can be made from what's in your bags.")
         pick.uses:SetText("Check the list below for what you're missing.")
         pick.plan:SetText("")
+        if pick.shop then pick.shop:Hide() pick.back:Hide() end
         craft1:Disable() craftAll:Disable()
         craft1:SetAlpha(0.4) craftAll:SetAlpha(0.4)
         return
@@ -997,6 +1132,30 @@ local function ShowPick(r, chain)
         pick.uses:SetText(("|cff66ff66Make %dx %s first|r (from your %s) to make %d of these - the Craft buttons do that step.")
             :format(chain.n, chain.r.name, table.concat(from, " + "), chain.targets))
     end
+    -- a recipe you clicked that you can't make yet (missing a little, or a gear upgrade): show it, no crafting
+    local short = not chain and ((r.canMake or 0) <= 0 or r.learned == false)
+    if pick.shop then
+        local missingAny = r.missing and #r.missing > 0
+        pick.shop:SetShown(short and missingAny and true or false)
+        pick.back:SetShown(userPicked and short and true or false)
+        if short and missingAny then
+            local on = shopped[r.id]
+            pick.shop.t:SetText(on and "On your shopping list" or "Add to shopping list")
+            pick.shop:SetAlpha(on and 0.6 or 1)
+        end
+    end
+    if short then
+        local need = {}
+        for _, mi in ipairs(r.missing or {}) do need[#need + 1] = mi.qty .. "x " .. ItemName(mi.id) end
+        local txt = pick.uses:GetText() or ""
+        if #need > 0 then txt = txt .. "\n|cffff8888Missing: " .. table.concat(need, ", ") .. "|r" end
+        if r.learned == false then txt = txt .. "\n|cff66ccffLearn it first|r" .. (r.source and (" - " .. r.source) or "") end
+        pick.uses:SetText(txt)
+        craft1:Disable() craftAll:Disable()
+        craft1:SetAlpha(0.4) craftAll:SetAlpha(0.4)
+        craftAll.t:SetText("Craft all")
+        return
+    end
     craft1:Enable() craftAll:Enable()
     craft1:SetAlpha(1) craftAll:SetAlpha(1)
     craftAll.t:SetText(("Craft all (%d)"):format(AllCount()))
@@ -1019,12 +1178,15 @@ local function PlanText(runs, finalSkill, rank)
         math.floor((finalSkill or 0) + 0.5), gain)
 end
 
+local GoalRefresh   -- the "Level to" panel, below
 local function Refresh()
+    if GoalRefresh then ns.Guard("Crafting", GoalRefresh) end
     if not W:IsShown() or not db then return end
     local r, g, b = ns.BorderRGB()
     W.edge:SetColorTexture(r, g, b, 0.95)
     pick.bg:SetColorTexture(r * 0.15, g * 0.15, b * 0.15, 0.9)
-    for _, btn in ipairs({ close, craft1, craftAll }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+    for _, btn in ipairs({ close, craft1, craftAll, pick.shop, pick.back }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+    if W.goalBtn then W.goalBtn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
     W:SetScale(W.docked and 1 or (db.craft.scale or 1))
 
     local name, rank, maxRank = OpenProfession()
@@ -1044,7 +1206,8 @@ local function Refresh()
     local keep
     if userPicked and selected then
         for _, x in ipairs(ready) do if x.id == selected.id then keep = x end end
-        for _, x in ipairs(upgrades) do if x.id == selected.id and x.learned and x.canMake > 0 then keep = keep or x end end
+        for _, x in ipairs(upgrades) do if x.id == selected.id then keep = keep or x end end
+        for _, x in ipairs(almost) do if x.id == selected.id then keep = keep or x end end
     end
     if not keep then userPicked = false end
     local first = runs[1]
@@ -1065,6 +1228,7 @@ local function Refresh()
         ShowPick(ready[1])
     end
     pick.plan:SetText(PlanText(runs, finalSkill, rank))
+    if pick.back:IsShown() or pick.shop:IsShown() then pick.plan:SetText("") end   -- viewing a recipe you can't make yet
 
     -- vendor tip
     buyIdea = idea
@@ -1136,6 +1300,9 @@ local function Refresh()
             row.r, row.extra = x, ("Makes a +%d%% upgrade for %s. Hover for the recipe; the item: %s"):format(
                 math.floor(x.upPct + 0.5), (ns.GearSpec and ns.GearSpec()) or "you", x.outLink or "?")
             if x.learned and x.canMake > 0 then
+                row:SetScript("OnClick", function() userPicked = true ShowPick(x) end)
+            elseif x.missing and #x.missing > 0 then
+                row.extra = row.extra .. "\n" .. SHOP_TIP
                 row:SetScript("OnClick", function() userPicked = true ShowPick(x) end)
             else
                 row:SetScript("OnClick", nil)
@@ -1212,8 +1379,8 @@ local function Refresh()
         row.r, row.extra = x, ("Missing: %s\nCost per point once you have it: %s%s\nThe missing part is worth about %s.")
             :format(table.concat(need, ", "), Money(x.score),
                 cmp and (better and (" - |cff33ff33cheaper than your pick (%s/pt)|r"):format(Money(cmp))
-                    or (" - your pick is %s/pt"):format(Money(cmp))) or "", Money(fill))
-        row:SetScript("OnClick", nil)
+                    or (" - your pick is %s/pt"):format(Money(cmp))) or "", Money(fill)) .. "\n" .. SHOP_TIP
+        row:SetScript("OnClick", function() userPicked = true ShowPick(x) end)
         row:Show()
         anchor, y = row, -2
     end
@@ -1221,7 +1388,331 @@ local function Refresh()
     if not W.docked then W:SetHeight(math.max(280, 250 + (n + m) * 20 + (#almost > 0 and 20 or 0) + (W.buy:IsShown() and W.buy:GetHeight() + 6 or 0)
         + (W.train:IsShown() and (W.train:GetStringHeight() or 14) + 8 or 0) + (u > 0 and (20 + u * 21) or 0))) end
 end
+pick.back:SetScript("OnClick", function() userPicked = false selected = nil Refresh() end)
 ns.CraftRefresh = Refresh
+
+---------------------------------------------------------------------------
+-- "Level to" panel
+---------------------------------------------------------------------------
+local GP = CreateFrame("Frame", "UglyUICraftGoal", UIParent)
+GP:SetSize(300, 200)
+GP:SetFrameStrata("HIGH")
+GP:SetClampedToScreen(true)
+GP:SetMovable(true)
+GP:EnableMouse(true)
+GP:Hide()
+tinsert(UISpecialFrames, "UglyUICraftGoal")
+GP.edge = GP:CreateTexture(nil, "BACKGROUND", nil, -2)
+GP.edge:SetAllPoints()
+GP.bg = GP:CreateTexture(nil, "BACKGROUND", nil, -1)
+GP.bg:SetPoint("TOPLEFT", 2, -2)
+GP.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+GP.bg:SetColorTexture(0.03, 0.03, 0.05, 0.96)
+GP:RegisterForDrag("LeftButton")
+GP:SetScript("OnDragStart", function(self) self:StartMoving() end)
+GP:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() self.moved = true end)
+GP.title = GP:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+GP.title:SetPoint("TOPLEFT", 10, -10)
+GP.title:SetText("Level to")
+GP.minus = SmallBtn(GP, 18, 18, "-", nil, "One point lower")
+GP.minus:SetPoint("LEFT", GP.title, "RIGHT", 8, 0)
+GP.box = CreateFrame("EditBox", nil, GP, "InputBoxTemplate")
+GP.box:SetSize(38, 18)
+GP.box:SetPoint("LEFT", GP.minus, "RIGHT", 8, 0)
+GP.box:SetAutoFocus(false)
+GP.box:SetNumeric(true)
+GP.box:SetMaxLetters(3)
+GP.box:SetJustifyH("CENTER")
+GP.plus = SmallBtn(GP, 18, 18, "+", nil, "One point higher")
+GP.plus:SetPoint("LEFT", GP.box, "RIGHT", 4, 0)
+GP.close = SmallBtn(GP, 20, 20, "X", function() GP:Hide() GP.closedHere = true end, "Close")
+GP.close:SetPoint("TOPRIGHT", -6, -6)
+GP.sum = GP:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+GP.sum:SetPoint("TOPLEFT", 10, -36)
+GP.sum:SetPoint("RIGHT", -10, 0)
+GP.sum:SetJustifyH("LEFT")
+GP.buyHead = GP:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+GP.buyHead:SetText("Buy")
+GP.foot = GP:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+GP.foot:SetPoint("RIGHT", -10, 0)
+GP.foot:SetJustifyH("LEFT")
+GP.buyBtn = SmallBtn(GP, 280, 22, "Buy the vendor items here", nil, "Buys everything on the list this vendor sells.")
+GP.shopBtn = SmallBtn(GP, 280, 22, "Add to my shopping list", nil, "Puts everything still to buy on the Treasurer's shopping list (/ushop).")
+GP.rows = {}
+
+local function GoalFor(name, rank, maxRank)
+    db.craft.goals = type(db.craft.goals) == "table" and db.craft.goals or {}
+    local g = db.craft.goals[name]
+    if not g or not rank or g <= rank then g = (rank or 0) + 5 end
+    return g
+end
+local function SetGoal(v)
+    local plan = db.craft.goalPlan
+    local name = (OpenProfession()) or (plan and plan.prof)
+    if not name or not v then return end
+    db.craft.goals = type(db.craft.goals) == "table" and db.craft.goals or {}
+    db.craft.goals[name] = math.max(1, math.min(450, v))
+    GP.closedHere = false
+    ns.Guard("Crafting", GoalRefresh)
+end
+GP.box:SetScript("OnEnterPressed", function(self) self:ClearFocus() SetGoal(tonumber(self:GetText())) end)
+GP.box:SetScript("OnEditFocusLost", function(self) SetGoal(tonumber(self:GetText())) end)
+GP.box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+GP.minus:SetScript("OnClick", function() SetGoal((tonumber(GP.box:GetText()) or 0) - 1) end)
+GP.plus:SetScript("OnClick", function() SetGoal((tonumber(GP.box:GetText()) or 0) + 1) end)
+
+local function SearchAH(name, id)
+    if ns.TreasurerFindOnAH then ns.TreasurerFindOnAH(id, name) return end
+    local f = AuctionHouseFrame
+    local bar = f and f.SearchBar
+    if bar and bar.SetSearchText and bar.StartSearch then
+        if ns.TreasurerTabHide then pcall(ns.TreasurerTabHide) end
+        if f.SetDisplayMode and AuctionHouseFrameDisplayMode then pcall(f.SetDisplayMode, f, AuctionHouseFrameDisplayMode.Buy) end
+        pcall(bar.SetSearchText, bar, name)
+        pcall(bar.StartSearch, bar)
+    elseif BrowseName and BrowseName.SetText then
+        BrowseName:SetText(name)
+        if AuctionFrameBrowse_Search then pcall(AuctionFrameBrowse_Search) end
+    else
+        ns.P("search for " .. name .. " at the auction house.")
+    end
+end
+local function AHOpen()
+    return (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (AuctionFrame and AuctionFrame:IsShown()) or false
+end
+
+-- buy n of an item from the open vendor (it sells in batches or single items)
+local function BuyFromVendor(id, n)
+    local i = merchantHas[id]
+    if not i or not BuyMerchantItem or n <= 0 then return 0 end
+    local _, stack = MerchantInfo(i)
+    stack = tonumber(stack) or 1
+    if stack > 1 then
+        for _ = 1, math.ceil(n / stack) do pcall(BuyMerchantItem, i, 1) end
+    else
+        local maxStack = (GetMerchantItemMaxStack and GetMerchantItemMaxStack(i)) or 20
+        if not maxStack or maxStack < 1 then maxStack = 20 end
+        local left = n
+        while left > 0 do
+            local k = math.min(left, maxStack)
+            pcall(BuyMerchantItem, i, k)
+            left = left - k
+        end
+    end
+    return n * (db.craft.vendor[id] or 0)
+end
+
+-- what's still to buy on the saved plan (your bags change, so it's worked out fresh each time)
+local function StillToBuy(plan)
+    local out = {}
+    if not (plan and plan.items) then return out end
+    for id, it in pairs(plan.items) do
+        if not it.made then
+            local left = it.need - Have(id)
+            if left > 0 then out[#out + 1] = { id = id, qty = left, price = it.price, src = it.src } end
+        end
+    end
+    table.sort(out, function(a, b) return (a.price or 0) * a.qty > (b.price or 0) * b.qty end)
+    return out
+end
+
+local function GoalRow(i)
+    local row = GP.rows[i]
+    if row then return row end
+    row = CreateFrame("Button", nil, GP)
+    row:SetHeight(18)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(16, 16)
+    row.icon:SetPoint("LEFT", 0, 0)
+    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.text:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+    row.text:SetPoint("RIGHT", -64, 0)
+    row.text:SetJustifyH("LEFT")
+    row.text:SetWordWrap(false)
+    row.val = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.val:SetPoint("RIGHT", 0, 0)
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    row:SetScript("OnClick", function(self)
+        local e = self.e
+        if not e then return end
+        if MerchantOpen() and merchantHas[e.id] then
+            BuyFromVendor(e.id, e.qty)
+            C_Timer.After(0.6, function() ns.Guard("Crafting", GoalRefresh) end)
+        elseif AHOpen() then
+            SearchAH(ItemNameOrNil(e.id), e.id)
+        end
+    end)
+    row:SetScript("OnEnter", function(self)
+        local e = self.e
+        if not e then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        pcall(GameTooltip.SetItemByID, GameTooltip, e.id)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(("Still to buy: %d  (you have %d)"):format(e.qty, Have(e.id)), 0.6, 0.9, 1)
+        if MerchantOpen() and merchantHas[e.id] then GameTooltip:AddLine("Click: buy them from this vendor.", 0.7, 0.7, 0.7, true)
+        elseif AHOpen() then GameTooltip:AddLine("Click: find it in the Buy tab.", 0.7, 0.7, 0.7, true)
+        elseif e.src == "vendor" then GameTooltip:AddLine("Sold by vendors (trade supplies).", 0.7, 0.7, 0.7, true)
+        else GameTooltip:AddLine("Buy it at the auction house.", 0.7, 0.7, 0.7, true) end
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    GP.rows[i] = row
+    return row
+end
+
+GP.shopBtn:SetScript("OnClick", function()
+    if not ns.ShopAdd then return end
+    local n = 0
+    for _, e in ipairs(StillToBuy(db.craft.goalPlan)) do ns.ShopAdd(e.id, e.qty, "craft", true) n = n + 1 end
+    if n > 0 then ns.P(("added %d item%s to your shopping list (/ushop)."):format(n, n == 1 and "" or "s")) end
+    if ns.ShopToggle then ns.ShopToggle(true) end
+end)
+GP.buyBtn:SetScript("OnClick", function()
+    local spent = 0
+    for _, e in ipairs(StillToBuy(db.craft.goalPlan)) do
+        if merchantHas[e.id] then spent = spent + BuyFromVendor(e.id, e.qty) end
+    end
+    if spent > 0 then ns.P(("bought the vendor part of your list (%s)."):format(Money(spent))) end
+    C_Timer.After(0.6, function() ns.Guard("Crafting", GoalRefresh) end)
+end)
+
+local function PlaceGoal()
+    if GP.moved then return end
+    GP:ClearAllPoints()
+    local VP = _G.UglyUITreasurerVendor
+    local RP = VP
+    if W:IsShown() then
+        GP:SetPoint("TOPLEFT", W, "TOPRIGHT", 4, 0)
+    elseif MerchantOpen() then
+        local LP2 = _G.UglyUICraftLeftovers
+        if VP and VP:IsShown() then GP:SetPoint("TOPLEFT", VP, "BOTTOMLEFT", 0, -4)
+        elseif LP2 and LP2:IsShown() then GP:SetPoint("TOPLEFT", LP2, "BOTTOMLEFT", 0, -4)
+        else GP:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 4, 0) end
+    elseif AHOpen() then
+        local ah = (AuctionHouseFrame and AuctionHouseFrame:IsShown() and AuctionHouseFrame) or AuctionFrame
+        if RP and RP:IsShown() then GP:SetPoint("TOPLEFT", RP, "BOTTOMLEFT", 0, -4)
+        else GP:SetPoint("TOPLEFT", ah, "TOPRIGHT", 4, 0) end
+    else
+        GP:SetPoint("CENTER", UIParent, "CENTER", 200, 60)
+    end
+end
+
+GoalRefresh = function()
+    if not (db and GP:IsShown()) then return end
+    local br, bg, bb = ns.BorderRGB()
+    GP.edge:SetColorTexture(br, bg, bb, 0.95)
+    for _, btn in ipairs({ GP.close, GP.minus, GP.plus, GP.buyBtn, GP.shopBtn }) do btn.bg:SetColorTexture(br * 0.3, bg * 0.3, bb * 0.3, 1) end
+    -- with the profession open, plan fresh; otherwise show the saved plan
+    local name, rank, maxRank = OpenProfession()
+    local plan = db.craft.goalPlan
+    if name and rank and W:IsShown() then
+        local goal = GoalFor(name, rank, maxRank)
+        plan = GoalPlan(rank, goal, maxRank)
+        plan.prof, plan.goal, plan.rank, plan.cap, plan.t = name, goal, rank, maxRank, time()
+        db.craft.goalPlan = plan
+    end
+    if not plan or not plan.prof then
+        GP.box:SetText("")
+        GP.sum:SetText("Open a profession and type the skill you want to reach.")
+        for _, row in ipairs(GP.rows) do row:Hide() end
+        GP.buyHead:Hide() GP.buyBtn:Hide() GP.shopBtn:Hide() GP.foot:SetText("")
+        GP:SetHeight(80)
+        return
+    end
+    if not GP.box:HasFocus() then GP.box:SetText(tostring(plan.goal)) end
+    GP.title:SetText("Level " .. plan.prof .. " to")
+    local lines = {}
+    local live = name == plan.prof and W:IsShown()
+    lines[#lines + 1] = ("Skill %d -> |cffffd200%d|r%s"):format(plan.rank, plan.goal, live and "" or " |cff888888(saved plan - open the profession to update)|r")
+    if plan.cap and plan.cap > 0 and plan.goal > plan.cap then
+        lines[#lines + 1] = ("|cffff8888Your cap is %d - visit a trainer to go past it.|r"):format(plan.cap)
+    end
+    if #plan.runs > 0 then
+        local parts = {}
+        for _, run in ipairs(plan.runs) do parts[#parts + 1] = ("%dx %s"):format(run.n, run.name) end
+        lines[#lines + 1] = ("|cff66ccffCraft:|r %s  |cffaaaaaa(about %d crafts)|r"):format(table.concat(parts, ", then "), plan.crafts)
+    end
+    local target = (plan.cap and plan.cap > 0) and math.min(plan.goal, plan.cap) or plan.goal
+    if plan.final < target - 0.5 then
+        local why = next(plan.blocked or {}) and " - the rest needs materials with no known price (scan the auction house with the Treasurer)"
+            or " - nothing else you know gives points past that"
+        lines[#lines + 1] = ("|cffff8888This only gets you to about %d%s.|r"):format(math.floor(plan.final), why)
+    end
+    GP.sum:SetText(table.concat(lines, "\n"))
+    -- shopping list
+    local list = StillToBuy(plan)
+    local anchor, n, total, vendorHere = GP.sum, 0, 0, false
+    GP.buyHead:ClearAllPoints()
+    GP.buyHead:SetPoint("TOPLEFT", GP.sum, "BOTTOMLEFT", 0, -8)
+    GP.buyHead:SetShown(true)
+    if #list == 0 then
+        GP.buyHead:SetText(#plan.runs > 0 and "|cff33ff33You have everything - just craft.|r" or "")
+    else
+        GP.buyHead:SetText("Buy")
+        anchor = GP.buyHead
+        for i, e in ipairs(list) do
+            if i > 14 then break end
+            n = n + 1
+            local row = GoalRow(n)
+            row.e = e
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+            row:SetPoint("RIGHT", GP, "RIGHT", -10, 0)
+            row.icon:SetTexture(GetItemIcon and GetItemIcon(e.id) or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id)))
+            local where = e.src == "vendor" and "|cffaaaaaavendor|r" or (e.src == "ah-old" and "|cffaaaaaaAH (old price)|r" or "|cffaaaaaaAH|r")
+            if MerchantOpen() and merchantHas[e.id] then where = "|cff33ff33sold here|r" vendorHere = true end
+            row.text:SetText(("%dx %s  %s"):format(e.qty, ItemName(e.id), where))
+            row.val:SetText(e.price and Money(e.price * e.qty) or "?")
+            row:Show()
+            anchor = row
+            total = total + (e.price or 0) * e.qty
+        end
+    end
+    for i = n + 1, #GP.rows do GP.rows[i]:Hide() end
+    GP.buyBtn:ClearAllPoints()
+    GP.buyBtn:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -8)
+    GP.buyBtn:SetShown(vendorHere)
+    local canShop = ns.ShopAdd ~= nil and #list > 0
+    GP.shopBtn:ClearAllPoints()
+    GP.shopBtn:SetPoint("TOPLEFT", vendorHere and GP.buyBtn or anchor, "BOTTOMLEFT", 0, vendorHere and -4 or -8)
+    GP.shopBtn:SetShown(canShop)
+    local last = canShop and GP.shopBtn or (vendorHere and GP.buyBtn) or anchor
+    GP.foot:ClearAllPoints()
+    GP.foot:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -6)
+    GP.foot:SetPoint("RIGHT", GP, "RIGHT", -10, 0)
+    GP.foot:SetText(#list > 0 and (("About %s in all. Skill-ups are random, so grab a spare or two. %s"):format(Money(total),
+        AHOpen() and "Click an item to find it in the Buy tab." or "This list comes back up at vendors and the auction house."))
+        or (plan.guessed and "Some recipes' color changes are guesses until the helper has seen them - the plan firms up as you level." or ""))
+    local h = 46 + (GP.sum:GetStringHeight() or 14) + 20 + n * 20 + (vendorHere and 30 or 0) + (canShop and 28 or 0) + (GP.foot:GetStringHeight() or 12) + 10
+    GP:SetHeight(math.max(90, h))
+end
+
+function ns.ShowCraftGoal(on)
+    if on == nil then on = not GP:IsShown() end
+    if not on then GP:Hide() return end
+    GP.closedHere = false
+    PlaceGoal()
+    GP:Show()
+    ns.Guard("Crafting", GoalRefresh)
+end
+
+-- at a vendor or the auction house: bring the list back while there's still something on it
+local function GoalAtShop()
+    if not (db and db.craft.enabled and db.craft.goalPlan) or GP.closedHere then return end
+    if #StillToBuy(db.craft.goalPlan) == 0 then return end
+    PlaceGoal()
+    GP:Show()
+    ns.Guard("Crafting", GoalRefresh)
+end
+
+local goalBtn = SmallBtn(W, 64, 22, "Level to", function() ns.ShowCraftGoal() end,
+    "Pick the skill you want to reach: it lists exactly what to craft and what to buy (vendor and auction house) to get there.")
+goalBtn:SetPoint("RIGHT", close, "LEFT", -4, 0)
+W.goalBtn = goalBtn
+
 
 local function ProfFrame() return ProfessionsFrame or TradeSkillFrame end
 local function Tabbed() return db.craft.dock ~= "side" and ProfFrame() ~= nil end
@@ -1819,12 +2310,23 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if want then C_Timer.After(0.2, function() ns.ShowCraftHelper(true) end) end
     elseif event == "TRADE_SKILL_CLOSE" then
         W:Hide()
+        if GP:IsShown() and not GP.moved then GP:Hide() end
+    elseif event == "AUCTION_HOUSE_SHOW" then
+        GP.closedHere = false
+        C_Timer.After(1.0, function() ns.Guard("Crafting", GoalAtShop) end)
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        if GP:IsShown() and not W:IsShown() then GP:Hide() end
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
         ns.Guard("Crafting", ScanMerchant)
-        if event == "MERCHANT_SHOW" then C_Timer.After(0.1, function() ns.Guard("Crafting", UpdateLeftovers) end) end
+        if event == "MERCHANT_SHOW" then
+            C_Timer.After(0.1, function() ns.Guard("Crafting", UpdateLeftovers) end)
+            GP.closedHere = false
+            C_Timer.After(1.0, function() ns.Guard("Crafting", GoalAtShop) end)
+        end
         SoonRefresh()
     elseif event == "MERCHANT_CLOSED" then
         wipe(merchantHas)
+        if GP:IsShown() and not W:IsShown() then GP:Hide() end
         if not InCombatLockdown() then LP:Hide() end
         SoonRefresh()
     elseif (event == "EQUIP_BIND_CONFIRM" or event == "AUTOEQUIP_BIND_CONFIRM") and GetTime() - equipping < 3 then
@@ -1858,6 +2360,12 @@ SlashCmdList.UGLYUICRAFT = function(msg)
         if MerchantOpen() then ns.Guard("Crafting", UpdateLeftovers) end
         return
     end
+    if cmd and cmd:lower() == "goal" then
+        local v = tonumber(rest)
+        ns.ShowCraftGoal(true)
+        if v then SetGoal(v) end
+        return
+    end
     ns.ShowCraftHelper()
 end
 
@@ -1879,7 +2387,7 @@ function M.init()
                          "BAG_UPDATE_DELAYED", "SKILL_LINES_CHANGED", "BANKFRAME_OPENED",
                          "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED",
                          "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED", "EQUIP_BIND_CONFIRM", "AUTOEQUIP_BIND_CONFIRM",
-                         "GET_ITEM_INFO_RECEIVED" }) do
+                         "GET_ITEM_INFO_RECEIVED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
     pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")

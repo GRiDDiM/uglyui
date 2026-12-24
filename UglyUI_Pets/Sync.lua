@@ -48,19 +48,35 @@ local function Broadcast()
     elseif IsInGroup and IsInGroup() then Send(msg, "PARTY") end
 end
 
--- whisper hello to one player (someone you target or whose nameplate shows), at most every 10 minutes each
+-- whisper hello to one player (someone you target or whose nameplate shows), at most every 10 minutes each.
+-- A whisper to someone the game can't reach (another realm, phased, just logged off) makes it print
+-- "No player named X is currently playing" - in a city that was a stream of lines. So: nameplate hellos are
+-- skipped while resting (cities, inns), at most 6 a minute go out, and that system line is hidden for anyone we
+-- just whispered (and they're left alone for an hour).
 local queue, qTicker = {}, nil
-local function Greet(full)
+local sentTo = {}        -- [name as whispered, lower case] = time: for hiding the "not playing" line
+local plateBudget, budgetAt = 6, 0
+local function Greet(full, fromPlate)
     local who = Short(full)
     if not who or who == Me() then return end
     local now = GetTime()
     if greeted[who] and now - greeted[who] < 600 then return end
+    if fromPlate then
+        if IsResting and IsResting() then return end
+        if now - budgetAt > 60 then budgetAt, plateBudget = now, 6 end
+        if plateBudget <= 0 then return end
+        plateBudget = plateBudget - 1
+    end
     greeted[who] = now
     queue[#queue + 1] = full
     if not qTicker then
         qTicker = C_Timer.NewTicker(1.5, function()
             local t = table.remove(queue, 1)
-            if t then Send(Hello(), "WHISPER", t) end
+            if t then
+                sentTo[t:lower()] = GetTime()
+                sentTo[(Short(t) or t):lower()] = GetTime()
+                Send(Hello(), "WHISPER", t)
+            end
             if #queue == 0 and qTicker then qTicker:Cancel() qTicker = nil end
         end)
     end
@@ -181,13 +197,31 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
         local unit = a1
         if UnitIsPlayer(unit) and not UnitIsUnit(unit, "player") and UnitIsFriend("player", unit) then
             local full = N(GetUnitName(unit, true))
-            if full and not users[Short(full)] then Greet(full) end
+            if full and not users[Short(full)] then Greet(full, true) end
             Attach(unit)
         end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         Detach(a1)
     end
 end)
+
+-- hide "No player named X is currently playing" when X is someone we just sent a hidden hello to
+if ChatFrame_AddMessageEventFilter and type(ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" then
+    local pat = "^" .. ERR_CHAT_PLAYER_NOT_FOUND_S:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$"
+    ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, msg)
+        if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
+        local name = msg:match(pat)
+        if not name then return false end
+        name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("[%[%]]", "")
+        local key = name:lower()
+        local t = sentTo[key] or sentTo[(Short(name) or name):lower()]
+        if t and GetTime() - t < 30 then
+            greeted[Short(name) or name] = GetTime() + 3000   -- unreachable: leave them alone for about an hour
+            return true
+        end
+        return false
+    end)
+end
 
 -- say hi again when you switch pets or styles
 C_Timer.NewTicker(20, function() if Hello() ~= lastHello and GetTime() - lastSent > 15 then Broadcast() end end)

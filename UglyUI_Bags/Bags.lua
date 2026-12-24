@@ -3,7 +3,8 @@
 --   * your bag slots across the top - drag a new bag onto one to equip it, hover one to light up its slots
 --   * search box, sort button, free slots, your gold (hover: every character's gold + total)
 --   * a small "bags almost full" warning in the lower right when you're running out of room
--- Opens with your normal bag key. The bank is left to Blizzard's window for now.
+-- Opens with your normal bag key.
+-- The bank gets UglyUI's own window too, with tabs by item type (All, Gear, Consumables, Trade goods...).
 
 local ns = UglyUI
 if not ns then return end
@@ -24,6 +25,11 @@ local M = {
         trashAt   = 2,        -- ...at this many free slots or fewer
         trashMax  = 100,      -- ...worth this much or less (copper, whole stack); if nothing is, the cheapest grey item
         trashFood = true,     -- ...and food, drink and bandages you've outgrown (10+ levels below you, cheap)
+        boundVendor = true,   -- a gold V on soulbound gear that's a downgrade (it can't be auctioned: vendor it)
+        bankWindow = true,    -- UglyUI's bank window (with item-type tabs) instead of the game's
+        bankColumns = 14,
+        bankTab   = "all",    -- which bank tab is open
+        bankPoint = nil,
         bankRules = {         -- which things count (it's a matter of taste, so each rule can be switched off)
             patterns  = true, -- recipes / patterns for your professions that your skill can't use yet
             otherProf = false,-- recipes for professions you don't have (often better sold)
@@ -151,17 +157,24 @@ local ASSIGN = {
 }
 local function Flag(name, fallback) return (Enum and Enum.BagSlotFlags and Enum.BagSlotFlags[name]) or fallback end
 
--- can this item go in a bag of this family? (0 = normal bag, anything goes)
-local function Fits(item, family)
-    if (family or 0) == 0 then return true end
+-- can this item go in a bag of this family? (0 = normal bag, anything goes; -1 = the reagent bag)
+local REAGENT_BAG = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+local sorting
+local function Fits(item, family, bag)
     if not item then return true end
+    if sorting and sorting.bad and bag and sorting.bad[item.id .. ":" .. bag] then return false end   -- the game refused it there
+    if (family or 0) == 0 then return true end
     if item.classID == 1 then return false end   -- bags never go inside special bags
+    if family == -1 then
+        -- the reagent bag only takes crafting reagents
+        local isReagent = select(17, GII(item.id))
+        return isReagent and true or false
+    end
     local ok, f = pcall(GIF, item.id)
     f = ok and tonumber(f) or 0
     return bit.band(f, family) ~= 0
 end
 
-local sorting
 local function SortKey(id, count, quality)
     local name, _, q, ilvl, _, _, _, _, _, _, _, classID, subID = GII(id)
     q = quality or q or 1
@@ -181,6 +194,7 @@ local function SortSlots()
     for bag = FIRST_BAG, LAST_BAG do
         local _, family = FreeSlots(bag)
         if not db.bags.ignore[bag] then
+            if REAGENT_BAG and bag == REAGENT_BAG then family = -1 end
             for slot = 1, NumSlots(bag) do list[#list + 1] = { bag = bag, slot = slot, family = family or 0 } end
         end
     end
@@ -241,7 +255,7 @@ local function SortStep()
     end
     for _, p in ipairs(slots) do
         if p.family ~= 0 then
-            target[p] = take(function(it) return Fits(it, p.family) end) or false
+            target[p] = take(function(it) return Fits(it, p.family, p.bag) end) or false
         end
     end
     for _, p in ipairs(slots) do
@@ -264,7 +278,18 @@ local function SortStep()
         if want and not same(p.item, want) then
             for j = 1, #slots do
                 local q = slots[j]
-                if j ~= i and same(q.item, want) and not same(target[q], q.item) and Fits(p.item, q.family) then
+                if j ~= i and same(q.item, want) and not same(target[q], q.item) and Fits(p.item, q.family, q.bag) then
+                    -- the same move again means the game refused it last time: stop trying it
+                    local sig = want.id .. ">" .. p.bag .. ":" .. p.slot
+                    if sorting.last == sig then sorting.rep = (sorting.rep or 0) + 1 else sorting.last, sorting.rep = sig, 0 end
+                    if sorting.rep >= 2 then
+                        sorting.bad[want.id .. ":" .. p.bag] = true
+                        if p.item then sorting.bad[p.item.id .. ":" .. q.bag] = true end
+                        sorting.last, sorting.rep = nil, 0
+                        if ClearCursor then ClearCursor() end
+                        if ns.DebugNote then pcall(ns.DebugNote, ("bags: sort skipped item %d - the game wouldn't put it in bag %d"):format(want.id, p.bag)) end
+                        return true
+                    end
                     pickup(q.bag, q.slot)
                     pickup(p.bag, p.slot)
                     if CursorHasItem and CursorHasItem() then pickup(q.bag, q.slot) end   -- the swapped item goes back where q was
@@ -300,7 +325,7 @@ end)
 local function StartSort()
     if InCombatLockdown() then ns.P("can't sort in combat.") return end
     if sorting then sorting = nil sorter:Hide() return end
-    sorting = { steps = 0 }
+    sorting = { steps = 0, bad = {} }
     sorter.t, sorter.wait = 0, 0
     sorter:Show()
 end
@@ -348,15 +373,17 @@ gold.t:SetJustifyH("RIGHT")
 -- tooltips all work exactly like normal bags)
 ---------------------------------------------------------------------------
 local bagFrames, buttons = {}, {}   -- bagFrames[bag] = holder (ID = bag); buttons[bag][slot]
+local bankBag, BW = {}, nil         -- bankBag[bag] = true for bank containers; BW = the bank window (built further down)
 local order = {}                    -- all buttons in display order
 
 local function BagFrame(bag)
     local f = bagFrames[bag]
     if f then return f end
-    f = CreateFrame("Frame", "UglyUIBagsBag" .. (bag + 1), W)
-    f:SetID(bag)
-    f:SetAllPoints(W)
-    function f:GetBagID() return bag end   -- our own frame: the template asks its parent for the bag
+    local host = (bankBag[bag] and BW) or W
+    f = CreateFrame("Frame", "UglyUIBagsBag" .. (bag + 1), host)
+    f:SetID(bag)   -- the item template reads the bag from its parent's ID. Don't write a bag id or a GetBagID
+    f:SetAllPoints(host)   -- function of our own: values our code writes taint the click, and the game then refuses
+                        -- to use items from our bags in combat
     bagFrames[bag] = f
     buttons[bag] = {}
     return f
@@ -372,7 +399,17 @@ local function ItemButton(bag, slot)
         b = CreateFrame("Button", ("UglyUIBagsItem%d_%d"):format(bag + 1, slot), parent, "ContainerFrameItemButtonTemplate")
     end
     b:SetID(slot)
-    if b.SetBagID then pcall(b.SetBagID, b, bag) end
+    -- the game should find the bag from our parent frame's ID by itself. Only if it can't (a client that asks
+    -- differently) fall back to telling it, which works out of combat but makes item use in combat get refused.
+    local okB, got = pcall(b.GetBagID or function() return nil end, b)
+    if not okB or got ~= bag then
+        if b.SetBagID then pcall(b.SetBagID, b, bag) end
+        okB, got = pcall(b.GetBagID or function() return nil end, b)
+        if (not okB or got ~= bag) and not parent.GetBagID then
+            function parent:GetBagID() return bag end
+        end
+        if ns.DebugNote then pcall(ns.DebugNote, "bags: item buttons needed the bag id set by hand (item use may fail in combat)") end
+    end
     b:SetSize(SIZE, SIZE)
     -- plain dark slot instead of the template's bluish slot art
     local nt = b.GetNormalTexture and b:GetNormalTexture()
@@ -701,8 +738,89 @@ end
 -- Treasurer letters: the last auction scan's call on each item - A auction, V vendor, T try at the auction house
 local MARK_COLOR = { A = { 0.3, 1, 0.35 }, V = { 1, 0.82, 0.2 }, T = { 0.35, 0.75, 1 } }
 local MARK_TIP = { A = "auction it", V = "vendor it", T = "try it at the auction house (nobody's selling)" }
-local function MarkBadge(b, id)
+
+-- soulbound gear that's a downgrade can't go on the auction house, so the Treasurer never rates it: it gets
+-- the vendor V here. Never for gear in one of your equipment sets (off-spec or swap gear), nor for items that
+-- don't sell.
+local function InEquipmentSet(bag, slot)
+    local f = CT and CT.GetContainerItemEquipmentSetInfo or GetContainerItemEquipmentSetInfo
+    if f then
+        local ok, inSet = pcall(f, bag, slot)
+        if ok and inSet then return true end
+    end
+    for _, t in ipairs(TooltipLines(bag, slot)) do
+        if type(t) == "string" and t:find("^" .. (EQUIPMENT_SETS and EQUIPMENT_SETS:gsub("%%s", "") or "Equipment Sets:")) then return true end
+    end
+    return false
+end
+-- gear your class can never use: the game paints its type (Wand, Plate, Bow...) or "Classes:" line red.
+-- A red "Requires Level" is just "later", so it doesn't count. Cached per item until you level up.
+local cantUseCache = {}
+local function IsRed(r, g, b) return r and g and b and r > 0.9 and g < 0.3 and b < 0.3 end
+local CLASSES_PREFIX = ITEM_CLASSES_ALLOWED and ITEM_CLASSES_ALLOWED:match("^(.-)%%s") or "Classes: "
+local function CantUse(bag, slot, link)
+    local hit = cantUseCache[link]
+    if hit ~= nil then return hit end
+    local lines = {}   -- { left, lr, lg, lb, right, rr, rg, rb }
+    if C_TooltipInfo and C_TooltipInfo.GetBagItem then
+        local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+        if ok and type(data) == "table" and type(data.lines) == "table" then
+            for _, l in ipairs(data.lines) do
+                local lc, rc = l.leftColor, l.rightColor
+                lines[#lines + 1] = { l.leftText, lc and lc.r, lc and lc.g, lc and lc.b, l.rightText, rc and rc.r, rc and rc.g, rc and rc.b }
+            end
+        end
+    end
+    if #lines == 0 then
+        if not scanTip then
+            scanTip = CreateFrame("GameTooltip", "UglyUIBagsScanTip", nil, "GameTooltipTemplate")
+            scanTip:SetOwner(UIParent, "ANCHOR_NONE")
+        end
+        scanTip:ClearLines()
+        if not pcall(scanTip.SetBagItem, scanTip, bag, slot) then return false end
+        for i = 1, scanTip:NumLines() do
+            local L, R = _G["UglyUIBagsScanTipTextLeft" .. i], _G["UglyUIBagsScanTipTextRight" .. i]
+            local lr, lg, lb, rr, rg, rb
+            if L then lr, lg, lb = L:GetTextColor() end
+            if R and R:IsShown() then rr, rg, rb = R:GetTextColor() end
+            lines[#lines + 1] = { L and L:GetText(), lr, lg, lb, R and R:IsShown() and R:GetText() or nil, rr, rg, rb }
+        end
+    end
+    local result = false
+    for i = 2, math.min(#lines, 8) do   -- the type line sits near the top; "Classes:" a bit lower
+        local l = lines[i]
+        if type(l[5]) == "string" and l[5] ~= "" and IsRed(l[6], l[7], l[8]) then result = true break end   -- red type on the right: "Wand", "Plate"
+        if type(l[1]) == "string" and IsRed(l[2], l[3], l[4]) and l[1]:sub(1, #CLASSES_PREFIX) == CLASSES_PREFIX then result = true break end
+    end
+    if #lines > 0 then cantUseCache[link] = result end
+    return result
+end
+
+-- soulbound gear to vendor: a downgrade, or something your class can't use at all. Second value says which.
+local function BoundDowngrade(bag, slot, id, link)
+    if not (db and db.bags.boundVendor ~= false and id and link and bag and slot) or KEEP[id] then return false end
+    local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local ok, _, _, _, equipLoc, _, classID = pcall(inst, id)
+    if not ok or not (classID == 2 or classID == 4) or not equipLoc or equipLoc == "" or equipLoc == "INVTYPE_BAG" then return false end
+    local price = GII and select(11, GII(link))
+    if type(price) ~= "number" or price <= 0 then return false end
+    if not IsBound(bag, slot) or InEquipmentSet(bag, slot) then return false end
+    local okC, cant = pcall(CantUse, bag, slot, link)
+    if okC and cant then return true, "cantuse" end
+    local status = ns.GearCompare and ns.GearCompare(link)
+    if status ~= "downgrade" then return false end
+    return true, "downgrade"
+end
+
+ns.BagsBoundDowngrade = BoundDowngrade   -- the Treasurer's "Marked to vendor" list uses it too
+
+local function MarkBadge(b, id, bag, slot, link)
     local m = id and ns.TreasurerMark and ns.TreasurerMark(id)
+    b.uglyBoundV = nil
+    if not m then
+        local yes, why = BoundDowngrade(bag, slot, id, link)
+        if yes then m = "V" b.uglyBoundV = why or true end
+    end
     b.uglyMark = m
     if not m then if b.uglyMarkText then b.uglyMarkText:Hide() end return end
     if not b.uglyMarkText then
@@ -713,7 +831,13 @@ local function MarkBadge(b, id)
         b.uglyMarkText:SetShadowOffset(1, -1)
         b:HookScript("OnEnter", function(self)
             if self.uglyMark and GameTooltip:IsOwned(self) then
-                GameTooltip:AddLine("|cff33ccffUglyUI Treasurer:|r " .. (MARK_TIP[self.uglyMark] or ""), 1, 1, 1, true)
+                if self.uglyBoundV == "cantuse" then
+                    GameTooltip:AddLine("|cff33ccffUglyUI:|r vendor it - soulbound and your class can't use it, so it can't go on the auction house", 1, 1, 1, true)
+                elseif self.uglyBoundV then
+                    GameTooltip:AddLine("|cff33ccffUglyUI:|r vendor it - soulbound and a downgrade, so it can't go on the auction house", 1, 1, 1, true)
+                else
+                    GameTooltip:AddLine("|cff33ccffUglyUI Treasurer:|r " .. (MARK_TIP[self.uglyMark] or ""), 1, 1, 1, true)
+                end
                 GameTooltip:Show()
             end
         end)
@@ -754,7 +878,7 @@ local function UpdateButton(b, bag, slot)
     pcall(QuestBadge, b, bag, slot, id)
     pcall(BankBadge, b, bag, slot, id, link)
     pcall(TrashBadge, b, bag, slot)
-    pcall(MarkBadge, b, id)
+    pcall(MarkBadge, b, id, bag, slot, link)
     if b.UpdateTooltip and GameTooltip:IsOwned(b) then pcall(b.UpdateTooltip, b) end
 end
 
@@ -1042,6 +1166,7 @@ local Warn   -- below
 
 function ns.BagsRefresh()
     if not db then return end
+    if needLayout and not InCombatLockdown() then Layout() end
     if W:IsShown() then
         if needLayout then Layout() end
         local r, g, b = ns.BorderRGB()
@@ -1064,6 +1189,12 @@ function ns.BagsRefresh()
         W.free:SetText(("%d / %d free"):format(free, total))
         gold.t:SetText(Money(GetMoney()))
         if ns.GearArrows then ns.GearArrows() end
+    end
+    if BW and BW:IsShown() then
+        -- filtered tabs pack items, so moves need a new layout; All keeps every slot where it is
+        local relayout = BW.wantLayout and ((db.bags.bankTab or "all") ~= "all" or BW.needLayout or not BW.built)
+        BW.wantLayout = false
+        ns.BagsBankRefresh(relayout)
     end
     Warn()
 end
@@ -1108,8 +1239,20 @@ gold:SetScript("OnEnter", function(self)
 end)
 gold:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+local blizzFallback = false   -- the game's own bags are open because ours couldn't be built in combat
 function ns.ShowBags(on)
+    if blizzFallback then
+        -- ours weren't ready when the fight started: B keeps toggling the game's bags until it ends
+        if ToggleAllBags then ToggleAllBags() end
+        return
+    end
     if on == nil then on = not W:IsShown() end
+    if on and InCombatLockdown() and #order == 0 then
+        blizzFallback = true
+        if ns.DebugNote then pcall(ns.DebugNote, "bags: opened the game's bags in combat (UglyUI's weren't built yet)") end
+        if OpenAllBags then OpenAllBags() end
+        return
+    end
     if on then
         W:ClearAllPoints()
         local p = db.bags.point
@@ -1197,7 +1340,7 @@ local function HookBlizzardBags()
         if f and not hooked[f] then
             hooked[f] = true
             f:HookScript("OnShow", function(self)
-                if db and db.bags.enabled and OurBagFrame(self) then
+                if db and db.bags.enabled and not blizzFallback and OurBagFrame(self) then
                     self:Hide()
                     ns.ShowBags(true)
                 end
@@ -1207,8 +1350,8 @@ local function HookBlizzardBags()
     if hooked.fn then return end
     hooked.fn = true
     -- things that open or close all bags (vendor, mailbox, bank, Esc...) open / close ours too
-    local function open() if db and db.bags.enabled then ns.ShowBags(true) end end
-    local function closeAll() if db and db.bags.enabled then ns.ShowBags(false) end end
+    local function open() if db and db.bags.enabled and not blizzFallback then ns.ShowBags(true) end end
+    local function closeAll() if db and db.bags.enabled and not blizzFallback then ns.ShowBags(false) end end
     for name, fn in pairs({ OpenAllBags = open, CloseAllBags = closeAll, CloseBackpack = closeAll }) do
         if type(_G[name]) == "function" then hooksecurefunc(name, fn) end
     end
@@ -1233,17 +1376,289 @@ local function BindKeys()
     bound, lastKeys = true, sig
 end
 
+
+---------------------------------------------------------------------------
+-- Bank window: UglyUI's own, with tabs by item type. The game's bank stays open behind the scenes (its window
+-- is tucked away, not closed - closing it would end the bank visit). "Game's bank" swaps back to it, for buying
+-- slots or the warband bank.
+---------------------------------------------------------------------------
+local BANK_TABS = {
+    { "all", "All" }, { "gear", "Gear" }, { "consum", "Consumables" }, { "trade", "Trade goods" },
+    { "recipe", "Recipes" }, { "quest", "Quest" }, { "other", "Other" },
+}
+local bankOrder, bankNative = {}, false
+local tuck = CreateFrame("Frame")   -- hidden parent for the game's bank window while ours is up
+tuck:Hide()
+
+BW = CreateFrame("Frame", "UglyUIBank", UIParent)
+BW:SetFrameStrata("MEDIUM")
+BW:SetToplevel(true)
+BW:SetClampedToScreen(true)
+BW:SetMovable(true)
+BW:EnableMouse(true)
+BW:Hide()
+tinsert(UISpecialFrames, "UglyUIBank")
+BW.edge = BW:CreateTexture(nil, "BACKGROUND", nil, -2)
+BW.edge:SetAllPoints()
+BW.bg = BW:CreateTexture(nil, "BACKGROUND", nil, -1)
+BW.bg:SetPoint("TOPLEFT", 2, -2)
+BW.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+BW.bg:SetColorTexture(0.03, 0.03, 0.05, 0.95)
+BW.title = BW:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+BW.title:SetPoint("TOPLEFT", 10, -9)
+BW.title:SetText("Bank")
+BW:RegisterForDrag("LeftButton")
+BW:SetScript("OnDragStart", function(self) self:StartMoving() end)
+BW:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local p, _, rp, x, y = self:GetPoint()
+    db.bags.bankPoint = { p, rp, x, y }
+end)
+BW.close = SmallBtn(BW, 20, 20, "X", function() BW:Hide() end, "Close the bank (Esc)")
+BW.close:SetPoint("TOPRIGHT", -6, -6)
+BW.native = SmallBtn(BW, 86, 20, "Game's bank", nil,
+    "Switch to the game's own bank window for this visit - for buying bank slots or tabs, or the warband bank.")
+BW.native:SetPoint("RIGHT", BW.close, "LEFT", -4, 0)
+BW.sort = SmallBtn(BW, 40, 20, "Sort", function()
+    local f = (CT and CT.SortBankBags) or SortBankBags
+    if f then pcall(f) else ns.P("this game version can't sort the bank.") end
+end, "Let the game tidy up your bank.")
+BW.sort:SetPoint("RIGHT", BW.native, "LEFT", -4, 0)
+BW.search = CreateFrame("EditBox", "UglyUIBankSearch", BW, "InputBoxTemplate")
+BW.search:SetSize(110, 18)
+BW.search:SetAutoFocus(false)
+BW.search:SetPoint("RIGHT", BW.sort, "LEFT", -10, 0)
+BW.search:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
+BW.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+BW.search.hint = BW.search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+BW.search.hint:SetPoint("LEFT", 2, 0)
+BW.search.hint:SetText("Search")
+BW.free = BW:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+BW.free:SetPoint("BOTTOMLEFT", 10, 8)
+BW.tabs = {}
+
+local function BankBags()
+    local list = {}
+    local E = Enum and Enum.BagIndex
+    if E and E.CharacterBankTab_1 then
+        for i = 1, 6 do
+            local b = E["CharacterBankTab_" .. i]
+            if b and NumSlots(b) > 0 then list[#list + 1] = b end
+        end
+    else
+        list[1] = BANK_CONTAINER or -1
+        local first = LAST_BAG + 1
+        for b = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do
+            if NumSlots(b) > 0 then list[#list + 1] = b end
+        end
+        local rb = REAGENTBANK_CONTAINER
+        if rb and NumSlots(rb) > 0 and (not IsReagentBankUnlocked or IsReagentBankUnlocked()) then list[#list + 1] = rb end
+    end
+    for _, b in ipairs(list) do bankBag[b] = true end
+    return list
+end
+
+local GII_I = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+local CAT_BY_CLASS = { [2] = "gear", [4] = "gear", [0] = "consum", [7] = "trade", [5] = "trade", [3] = "trade",
+                       [9] = "recipe", [12] = "quest" }
+local function Category(id)
+    if not id or not GII_I then return "other" end
+    local _, _, _, _, _, classID = GII_I(id)
+    return CAT_BY_CLASS[classID or -1] or "other"
+end
+
+local function BankTab(i, key, label)
+    local t = BW.tabs[i]
+    if not t then
+        t = SmallBtn(BW, 60, 18, label, function()
+            if InCombatLockdown() then ns.P("the bank tabs can't switch during combat.") return end
+            db.bags.bankTab = key
+            ns.BagsBankRefresh(true)
+        end)
+        t.key = key
+        t.line = t:CreateTexture(nil, "OVERLAY")
+        t.line:SetHeight(2)
+        t.line:SetPoint("BOTTOMLEFT")
+        t.line:SetPoint("BOTTOMRIGHT")
+        BW.tabs[i] = t
+    end
+    return t
+end
+
+local function BankUpdateButton(b, bag, slot)
+    local icon, count, locked, quality, link, id = ItemInfo(bag, slot)
+    if SetItemButtonTexture then SetItemButtonTexture(b, icon) elseif b.icon then b.icon:SetTexture(icon) end
+    if SetItemButtonCount then SetItemButtonCount(b, count or 0) end
+    if SetItemButtonDesaturated then SetItemButtonDesaturated(b, locked) end
+    if b.SetItemButtonQuality then pcall(b.SetItemButtonQuality, b, quality, link)
+    elseif SetItemButtonQuality then pcall(SetItemButtonQuality, b, quality, link) end
+    local cd = b.Cooldown
+    if type(cd) ~= "table" then local n = b:GetName() cd = n and _G[n .. "Cooldown"] end
+    if type(cd) == "table" then cd:Hide() end
+    local q = BW.search:GetText()
+    if q and q ~= "" then
+        local name = link and (link:match("%[(.-)%]") or "") or ""
+        b:SetAlpha(name:lower():find(q:lower(), 1, true) and 1 or 0.2)
+    else
+        b:SetAlpha(1)
+    end
+    pcall(Quiet, b, bag, slot)
+    pcall(QuestBadge, b, bag, slot, id)
+    if b.uglyBank then b.uglyBank:Hide() b.uglyBankHalo:Hide() end   -- "bank this" makes no sense in the bank
+    pcall(MarkBadge, b, id, bag, slot, link)
+    if b.UpdateTooltip and GameTooltip:IsOwned(b) then pcall(b.UpdateTooltip, b) end
+end
+
+-- relayout = place the buttons again (tab switch, or items moved in a filtered tab); needs to be out of combat
+function ns.BagsBankRefresh(relayout)
+    if not (BW:IsShown() and db) then return end
+    local bags = BankBags()
+    local tabKey = db.bags.bankTab or "all"
+    -- count per tab
+    local counts, free, total = {}, 0, 0
+    for _, bag in ipairs(bags) do
+        for slot = 1, NumSlots(bag) do
+            total = total + 1
+            local _, _, _, _, _, id = ItemInfo(bag, slot)
+            if id then
+                local c = Category(id)
+                counts[c] = (counts[c] or 0) + 1
+                counts.all = (counts.all or 0) + 1
+            else
+                free = free + 1
+            end
+        end
+    end
+    -- tabs (hide empty ones, except All and the open one)
+    local r, g, bl = ns.BorderRGB()
+    local x = 10
+    for i, t in ipairs(BANK_TABS) do
+        local tb = BankTab(i, t[1], t[2])
+        local n = counts[t[1]] or 0
+        local show = t[1] == "all" or n > 0 or t[1] == tabKey
+        tb:SetShown(show)
+        if show then
+            tb.t:SetText(t[1] == "all" and t[2] or (t[2] .. " " .. n))
+            tb:SetWidth(math.max(34, tb.t:GetStringWidth() + 14))
+            tb:ClearAllPoints()
+            tb:SetPoint("TOPLEFT", BW, "TOPLEFT", x, -32)
+            x = x + tb:GetWidth() + 4
+            local on = t[1] == tabKey
+            tb.bg:SetColorTexture(r * (on and 0.5 or 0.25), g * (on and 0.5 or 0.25), bl * (on and 0.5 or 0.25), 1)
+            tb.line:SetColorTexture(r, g, bl, 1)
+            tb.line:SetShown(on)
+            tb.t:SetTextColor(on and 1 or 0.8, on and 0.85 or 0.8, on and 0.3 or 0.8)
+        end
+    end
+    BW.edge:SetColorTexture(r, g, bl, 0.95)
+    for _, btn in ipairs({ BW.close, BW.native, BW.sort }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, bl * 0.3, 1) end
+    BW:SetScale(db.bags.scale or 1)
+    -- place buttons (All: every slot in order; other tabs: just those items, packed)
+    if relayout or not BW.built then
+        if InCombatLockdown() then BW.needLayout = true
+        else
+            BW.built, BW.needLayout = true, false
+            wipe(bankOrder)
+            local cols = math.max(6, math.min(24, db.bags.bankColumns or 14))
+            local top, i = 56, 0
+            for _, bag in ipairs(bags) do
+                local n = NumSlots(bag)
+                for slot = 1, n do
+                    local b = ItemButton(bag, slot)
+                    local _, _, _, _, _, id = ItemInfo(bag, slot)
+                    if tabKey == "all" or (id and Category(id) == tabKey) then
+                        local col, row = i % cols, math.floor(i / cols)
+                        b:ClearAllPoints()
+                        b:SetPoint("TOPLEFT", BW, "TOPLEFT", 10 + col * (SIZE + GAP), -top - row * (SIZE + GAP))
+                        b:Show()
+                        bankOrder[#bankOrder + 1] = { b, bag, slot }
+                        i = i + 1
+                    else
+                        b:Hide()
+                    end
+                end
+                for slot = n + 1, #(buttons[bag] or {}) do buttons[bag][slot]:Hide() end
+            end
+            local rows = math.max(1, math.ceil(i / cols))
+            BW:SetSize(math.max(470, 20 + cols * (SIZE + GAP) - GAP), top + rows * (SIZE + GAP) - GAP + 30)
+            if i == 0 then BW.free:SetText("Nothing here.") end
+        end
+    end
+    for _, e in ipairs(bankOrder) do BankUpdateButton(e[1], e[2], e[3]) end
+    BW.free:SetText(("%d / %d free"):format(free, total))
+end
+
+local function TuckNative(on)
+    local bf = _G.BankFrame
+    if not bf then return end
+    if on then bf:SetParent(tuck) else bf:SetParent(UIParent) end
+end
+
+local function CloseBankVisit()
+    if C_Bank and C_Bank.CloseBankFrame then pcall(C_Bank.CloseBankFrame)
+    elseif CloseBankFrame then pcall(CloseBankFrame) end
+    if C_PlayerInteractionManager and C_PlayerInteractionManager.ClearInteraction and Enum and Enum.PlayerInteractionType then
+        pcall(C_PlayerInteractionManager.ClearInteraction, Enum.PlayerInteractionType.Banker)
+    end
+    if _G.BankFrame and HideUIPanel then pcall(HideUIPanel, _G.BankFrame) end
+end
+
+BW.native:SetScript("OnClick", function()
+    bankNative = true
+    BW.closingForNative = true
+    BW:Hide()
+    BW.closingForNative = nil
+    TuckNative(false)
+    if _G.BankFrame and not _G.BankFrame:IsShown() and ShowUIPanel then pcall(ShowUIPanel, _G.BankFrame) end
+end)
+BW:SetScript("OnHide", function(self)
+    self.search:ClearFocus()
+    if self.closingForNative then return end
+    if bankOpen then CloseBankVisit() end
+end)
+BW.search:SetScript("OnTextChanged", function(self)
+    self.hint:SetShown(self:GetText() == "" and not self:HasFocus())
+    ns.BagsBankRefresh()
+end)
+BW.search:SetScript("OnEditFocusGained", function(self) self.hint:Hide() end)
+BW.search:SetScript("OnEditFocusLost", function(self) self.hint:SetShown(self:GetText() == "") end)
+
+local function BankOpened()
+    if not (db and db.bags.enabled and db.bags.bankWindow) or bankNative then return end
+    TuckNative(true)
+    BW:ClearAllPoints()
+    local p = db.bags.bankPoint
+    if p then BW:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else BW:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 40, -110) end
+    BW.built = false
+    BW:Show()
+    ns.BagsBankRefresh(true)
+    if ns.ShowBags then ns.ShowBags(true) end
+end
+local function BankClosed()
+    bankNative = false
+    if BW:IsShown() then BW.closingForNative = true BW:Hide() BW.closingForNative = nil end
+    if db and db.bags.enabled and db.bags.bankWindow then TuckNative(true) else TuckNative(false) end
+end
+ns.BagsBankOpened, ns.BagsBankClosed = BankOpened, BankClosed
+
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-ev:SetScript("OnEvent", function(_, event)
+ev:SetScript("OnEvent", function(_, event, arg1)
     if not (db and db.bags.enabled) then return end
-    if event == "BANKFRAME_OPENED" then
-        bankOpen = true
-    elseif event == "BANKFRAME_CLOSED" then
-        bankOpen = false
+    local banker = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Banker
+    if event == "BANKFRAME_OPENED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and banker and arg1 == banker) then
+        if not bankOpen then bankOpen = true ns.Guard("Bags", BankOpened) end
+    elseif event == "BANKFRAME_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and banker and arg1 == banker) then
+        if bankOpen then bankOpen = false ns.Guard("Bags", BankClosed) end
     end
+    if BW:IsShown() and (event == "BAG_UPDATE_DELAYED" or event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERREAGENTBANKSLOTS_CHANGED"
+        or event == "BANK_TABS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED") then
+        BW.wantLayout = true
+    end
+    if event == "PLAYER_REGEN_ENABLED" and BW.needLayout then BW.wantLayout = true end
+    if event == "PLAYER_LEVEL_UP" or event == "SKILL_LINES_CHANGED" then wipe(cantUseCache) end
     if event == "PLAYER_MONEY" or event == "PLAYER_LEVEL_UP" or event == "PLAYER_ENTERING_WORLD" then
         SaveGold()
         if event == "PLAYER_ENTERING_WORLD" then HookBlizzardBags() BindKeys() needLayout = true end
@@ -1251,8 +1666,15 @@ ev:SetScript("OnEvent", function(_, event)
         BindKeys()
     elseif event == "BAG_UPDATE" or event == "PLAYERBAGSLOTS_CHANGED" or event == "BAG_CONTAINER_UPDATE" then
         needLayout = true
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        -- the last moment before combat locks things down: build the window now if it's due
+        if needLayout then Layout() end
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if needLayout and W:IsShown() then Layout() end
+        if needLayout then Layout() end
+        if blizzFallback then
+            blizzFallback = false
+            if CloseAllBags then CloseAllBags() end   -- swap the game's bags back for ours
+        end
         if not bound then BindKeys() end
     end
     Soon()
@@ -1265,12 +1687,16 @@ function M.init()
     db.bags.assign = type(db.bags.assign) == "table" and db.bags.assign or {}
     for _, e in ipairs({ "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN", "PLAYERBAGSLOTS_CHANGED",
                          "BAG_CONTAINER_UPDATE", "PLAYER_MONEY", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD",
-                         "PLAYER_REGEN_ENABLED", "INVENTORY_SEARCH_UPDATE", "GET_ITEM_INFO_RECEIVED", "UPDATE_BINDINGS",
-                         "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "BANKFRAME_OPENED", "BANKFRAME_CLOSED" }) do
+                         "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "INVENTORY_SEARCH_UPDATE", "GET_ITEM_INFO_RECEIVED", "UPDATE_BINDINGS",
+                         "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+                         "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+                         "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED", "PLAYERREAGENTBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",
+                         "SKILL_LINES_CHANGED" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
     HookBlizzardBags()
     SaveGold()
+    if db.bags.enabled and db.bags.bankWindow then TuckNative(true) end
     SLASH_UGLYUIBAGS1 = "/ubags"
     SlashCmdList.UGLYUIBAGS = function() ns.ShowBags() end
 end
@@ -1280,6 +1706,15 @@ function M.apply()
     needLayout = true
     bound = false
     BindKeys()
+    if not db.bags.enabled or not db.bags.bankWindow then
+        if BW:IsShown() then BW.closingForNative = true BW:Hide() BW.closingForNative = nil end
+        TuckNative(false)
+        if bankOpen and _G.BankFrame and not _G.BankFrame:IsShown() and ShowUIPanel then pcall(ShowUIPanel, _G.BankFrame) end
+    elseif not bankNative then
+        TuckNative(true)
+        if bankOpen and not BW:IsShown() then BankOpened() end
+        if BW:IsShown() then BW.built = false end
+    end
     if not db.bags.enabled then W:Hide() warn:Hide() return end
     Soon()
 end

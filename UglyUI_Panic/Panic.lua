@@ -36,6 +36,10 @@ local M = {
         banner     = false,
         hoverOpen  = false,
         key        = "",
+        ccShout    = true,        -- say in party chat when you get feared, put to sleep or banished
+        ccStun     = true,        -- ...and stuns, charms and polymorphs too
+        autoFill   = true,        -- top the bar up by itself when you get something new and useful (out of combat)
+        removed    = {},          -- ["Name-Realm"] = { [kind] = true }: things you took off, so auto-fill leaves them off
     },
 }
 ns.RegisterModule(M)
@@ -131,6 +135,7 @@ bridge:SetAttribute("_onleave", [[
 -- With hover-open on, mousing over already opened the bar, so a plain toggle would close it again.
 -- Instead a click "pins" it open (it stays when you move away); the next click unpins and closes it.
 panic:SetAttribute("_onclick", [[
+    if button == "RightButton" then return end   -- right-click fills the bar (handled outside, out of combat)
     local bar = self:GetFrameRef("bar")
     if self:GetAttribute("hoveropen") then
         if self:GetAttribute("pinned") and bar:IsShown() then
@@ -169,9 +174,16 @@ panic:HookScript("OnEnter", function(self)
         GameTooltip:AddLine("Click to open or close your emergency bar. Works in combat.", 1, 1, 1, true)
     end
     GameTooltip:AddLine("Drag anything onto its buttons. Hold Alt to drag one off.", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Right-click: fill empty slots with your emergency stuff.", 0.7, 0.7, 0.7, true)
     GameTooltip:Show()
 end)
 panic:HookScript("OnLeave", function() GameTooltip:Hide() end)
+panic:HookScript("OnClick", function(_, button)
+    if button ~= "RightButton" then return end
+    if InCombatLockdown() then ns.P("can't fill the PANIC bar in combat.") return end
+    if ns.PanicFill then ns.Guard("PANIC bar", ns.PanicFill) end
+    if not bar:IsShown() then bar:Show() end
+end)
 bar:HookScript("OnShow", function() if ns.UpdateAll then ns.UpdateAll() end if ns.Sfx then ns.Sfx("click", "clicks") end end)
 
 ns.CreateMover(panic, "PANIC", function(p) db.panic.point = p end)
@@ -309,7 +321,11 @@ ev:SetScript("OnEvent", function(_, event, unit)
         ns.Guard("PANIC bar", CheckHealth)
     elseif event == "ACTIONBAR_SLOT_CHANGED" then
         if bar.hint:IsShown() and not InCombatLockdown() then ns.Guard("PANIC bar", Layout) end
+        ns.Guard("PANIC bar", function() if ns.PanicSlotChanged then ns.PanicSlotChanged(unit) end end)
+    elseif event == "BAG_UPDATE_DELAYED" or event == "SPELLS_CHANGED" or event == "LEARNED_SPELL_IN_TAB" then
+        if ns.PanicQueueAuto then ns.PanicQueueAuto() end
     end
+    if event == "PLAYER_REGEN_ENABLED" and ns.PanicQueueAuto then ns.PanicQueueAuto() end
 end)
 
 ---------------------------------------------------------------------------
@@ -405,9 +421,28 @@ local function BestItems()
     return found
 end
 
-function ns.PanicFill(isRetry)
+local filling = false     -- our own placing: slot changes now aren't you taking things off
+local function Who() return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "?") end
+-- what kind of thing a name is, so "Minor Healing Potion" and a later "Lesser Healing Potion" count as the same
+local function Kind(name)
+    if not name then return nil end
+    for _, pat in ipairs(ITEM_PATTERNS) do if name:find(pat, 1, true) then return pat end end
+    return name
+end
+local function Removed()
+    db.panic.removed = type(db.panic.removed) == "table" and db.panic.removed or {}
+    local w = Who()
+    db.panic.removed[w] = db.panic.removed[w] or {}
+    return db.panic.removed[w]
+end
+-- seed: the first auto run after this feature arrived only notes what's missing, as if you'd taken it off,
+-- so things you removed before don't come back; from then on only new things get added
+function ns.PanicFill(isRetry, auto, seed)
     if not db then return end
-    if InCombatLockdown() then ns.P("can't fill the PANIC bar in combat.") return end
+    if InCombatLockdown() then if not auto then ns.P("can't fill the PANIC bar in combat.") end return end
+    local off = Removed()
+    if not auto then wipe(off) end   -- you asked for it: bring back things you took off too
+    local function Skip(name) return auto and off[Kind(name) or ""] end
     itemsLoading = false
     if GetCursorInfo() then ClearCursor() end
     local start = StartSlot()
@@ -445,27 +480,34 @@ function ns.PanicFill(isRetry)
     local function HaveItem(pattern) return onBar:find(pattern:lower(), 1, true) ~= nil end
 
     local placed, skipped = 0, 0
-    local function Place(pick)
+    local added = {}
+    local function Place(pick, label)
+        if seed then if label then off[Kind(label) or label] = true end return false end
         if #free == 0 then return false end
+        if label and Skip(label) then return false end
+        filling = true
         pick()
         if GetCursorInfo() then
             PlaceAction(table.remove(free, 1))
             placed = placed + 1
+            if label then added[#added + 1] = label end
             ClearCursor()
+            filling = false
             return true
         end
+        filling = false
         return false
     end
     local items = BestItems()
     if itemsLoading and not isRetry and C_Timer then
         -- some items weren't loaded yet; a second later the game has them, so nothing gets doubled up
-        C_Timer.After(1, function() ns.Guard("PANIC bar", ns.PanicFill, true) end)
+        C_Timer.After(1, function() ns.Guard("PANIC bar", ns.PanicFill, true, auto, seed) end)
         return
     end
     -- 1. hearthstone first
     if items[1] and PickupItemFn then
         if HaveItem("Hearthstone") then skipped = skipped + 1
-        elseif Place(function() pcall(PickupItemFn, items[1].id or items[1].name) end) then
+        elseif Place(function() pcall(PickupItemFn, items[1].id or items[1].name) end, items[1].name) then
             onBar = onBar .. "\nhearthstone"
         end
     end
@@ -481,9 +523,13 @@ function ns.PanicFill(isRetry)
         if have then
             skipped = skipped + 1
         else
-            local idx = EnsureMacro(m)
-            if idx and PickupMacro and Place(function() PickupMacro(idx) end) then
-                onBar = onBar .. "\n" .. key .. "\n" .. m.body:lower()
+            if seed then
+                off[Kind(m.name)] = true
+            else
+                local idx = (not Skip(m.name)) and EnsureMacro(m) or nil
+                if idx and PickupMacro and Place(function() PickupMacro(idx) end, m.name) then
+                    onBar = onBar .. "\n" .. key .. "\n" .. m.body:lower()
+                end
             end
         end
     end
@@ -491,7 +537,7 @@ function ns.PanicFill(isRetry)
     for _, sp in ipairs(RACIALS) do
         if KnowsSpell(sp) and PickupSpellFn then
             if spellNames[sp:lower()] then skipped = skipped + 1
-            elseif Place(function() pcall(PickupSpellFn, sp) end) then spellNames[sp:lower()] = true end
+            elseif Place(function() pcall(PickupSpellFn, sp) end, sp) then spellNames[sp:lower()] = true end
         end
     end
     -- 4. potions, bandages and other useful items from your bags
@@ -500,7 +546,7 @@ function ns.PanicFill(isRetry)
         if it and PickupItemFn then
             if HaveItem(pattern) then
                 skipped = skipped + 1
-            elseif Place(function() pcall(PickupItemFn, it.id or it.name) end) then
+            elseif Place(function() pcall(PickupItemFn, it.id or it.name) end, it.name) then
                 onBar = onBar .. "\n" .. it.name:lower()
             end
         end
@@ -510,24 +556,156 @@ function ns.PanicFill(isRetry)
         if KnowsSpell(sp) and PickupSpellFn then
             if spellNames[sp:lower()] then
                 skipped = skipped + 1
-            elseif Place(function() pcall(PickupSpellFn, sp) end) then
+            elseif Place(function() pcall(PickupSpellFn, sp) end, sp) then
                 spellNames[sp:lower()] = true
             end
         end
     end
     ClearCursor()
-    ns.P(("PANIC bar: added %d thing%s%s%s."):format(placed, placed == 1 and "" or "s",
-        skipped > 0 and (", skipped %d already on it"):format(skipped) or "",
-        #free == 0 and " (bar is full)" or ""))
-    ns.SafeApply()
+    if auto then
+        if placed > 0 then ns.P("PANIC bar: added " .. table.concat(added, ", ") .. ".") end
+    else
+        ns.P(("PANIC bar: added %d thing%s%s%s."):format(placed, placed == 1 and "" or "s",
+            skipped > 0 and (", skipped %d already on it"):format(skipped) or "",
+            #free == 0 and " (bar is full)" or ""))
+    end
+    if ns.PanicSnapshot then ns.PanicSnapshot() end
+    if placed > 0 or not auto then ns.SafeApply() end
 end
+
+-- remember what's in each slot, so taking something off (Alt-drag) tells auto-fill to leave it off
+local snap = {}
+local function Describe(slot)
+    if not HasAction(slot) then return nil end
+    local ok, kind, id = pcall(GetActionInfo, slot)
+    if not ok then return nil end
+    if kind == "item" then return (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GII and GII(id)) end
+    if kind == "spell" then return ns.SpellInfo and ns.SpellInfo(id) end
+    if kind == "macro" then return GetMacroInfo and GetMacroInfo(id) end
+end
+function ns.PanicSnapshot()
+    if not db then return end
+    local start = StartSlot()
+    wipe(snap)
+    for i = 1, MAX_BUTTONS do snap[start + i - 1] = Describe(start + i - 1) or false end
+end
+local function SlotChanged(slot)
+    if filling or not db or not slot then return end
+    local start = StartSlot()
+    if slot < start or slot >= start + MAX_BUTTONS then return end
+    local before, now = snap[slot], Describe(slot)
+    if before and not now then Removed()[Kind(before)] = true end
+    if now then Removed()[Kind(now)] = nil end   -- you put it back yourself
+    snap[slot] = now or false
+end
+
+-- auto-fill: a little after your bags or spells change, out of combat, at most every 15 seconds
+local autoAt, autoPending = 0, false
+local function AutoFill()
+    autoPending = false
+    if not (db and db.panic.enabled and db.panic.autoFill ~= false) or InCombatLockdown() then return end
+    if GetCursorInfo() then return end   -- you're holding something: don't drop it on the bar
+    if GetTime() - autoAt < 15 then
+        autoPending = true
+        C_Timer.After(15 - (GetTime() - autoAt) + 0.5, function() ns.Guard("PANIC bar", AutoFill) end)
+        return
+    end
+    autoAt = GetTime()
+    db.panic.autoSeeded = type(db.panic.autoSeeded) == "table" and db.panic.autoSeeded or {}
+    local w = Who()
+    if not db.panic.autoSeeded[w] then
+        db.panic.autoSeeded[w] = true
+        ns.PanicFill(false, true, true)
+        return
+    end
+    ns.PanicFill(false, true)
+end
+local function QueueAuto()
+    if autoPending then return end
+    autoPending = true
+    C_Timer.After(2, function() ns.Guard("PANIC bar", AutoFill) end)
+end
+ns.PanicQueueAuto = QueueAuto
+ns.PanicSlotChanged = SlotChanged
+
+---------------------------------------------------------------------------
+-- Call out crowd control in group chat: "Feared! (Psychic Scream, 8 sec)"
+-- Reads the game's own loss-of-control list (the same thing that draws the big icon in the middle of the
+-- screen). Some of it can come back secret in dungeons; then the line just says what it can.
+---------------------------------------------------------------------------
+local CC_WORDS = {   -- what the game's text says -> what we shout
+    { "fear", "Feared" }, { "horrif", "Feared" }, { "sleep", "Asleep" }, { "asleep", "Asleep" }, { "banish", "Banished" },
+    { "silence", "Silenced" },
+}
+local CC_EXTRA = { { "stun", "Stunned" }, { "charm", "Charmed" }, { "mind control", "Mind controlled" },
+                   { "polymorph", "Polymorphed" }, { "incapac", "Incapacitated" }, { "disorient", "Disoriented" } }
+local CC_TYPES = { FEAR = "Feared", FEAR_MECHANIC = "Feared", CHARM = "Charmed", POSSESS = "Mind controlled",
+                   STUN = "Stunned", STUN_MECHANIC = "Stunned", CONFUSE = "Disoriented",
+                   SILENCE = "Silenced", PACIFYSILENCE = "Silenced" }
+local CC_TYPES_BASIC = { FEAR = true, FEAR_MECHANIC = true, SILENCE = true, PACIFYSILENCE = true }
+
+-- always party chat, even in a raid (there it reaches just your own raid group, not all 40)
+local function GroupChannel()
+    if not (IsInGroup and IsInGroup()) then return end
+    if LE_PARTY_CATEGORY_HOME and IsInGroup(LE_PARTY_CATEGORY_HOME) == false and LE_PARTY_CATEGORY_INSTANCE
+        and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        return "INSTANCE_CHAT"   -- a group-finder group has no party channel of its own
+    end
+    return "PARTY"
+end
+
+local function CCWord(d)
+    local P = db.panic
+    local text = Known(d.displayText)
+    if type(text) == "string" then
+        local low = text:lower()
+        for _, w in ipairs(CC_WORDS) do if low:find(w[1], 1, true) then return w[2] end end
+        if P.ccStun then for _, w in ipairs(CC_EXTRA) do if low:find(w[1], 1, true) then return w[2] end end end
+    end
+    local t = Known(d.locType)
+    if type(t) == "string" and CC_TYPES[t] and (P.ccStun or CC_TYPES_BASIC[t]) then return CC_TYPES[t] end
+end
+
+local ccSaid = {}   -- [word] = time: one line per kind of CC every few seconds
+local function CCShout()
+    if not (db and db.panic.ccShout) then return end
+    local LC = C_LossOfControl
+    if not (LC and LC.GetActiveLossOfControlDataCount and LC.GetActiveLossOfControlData) then return end
+    local chan = GroupChannel()
+    if not chan then return end
+    local n = Known(LC.GetActiveLossOfControlDataCount()) or 0
+    for i = 1, n do
+        local ok, d = pcall(LC.GetActiveLossOfControlData, i)
+        if ok and type(d) == "table" then
+            local word = CCWord(d)
+            if word and GetTime() - (ccSaid[word] or 0) > 4 then
+                ccSaid[word] = GetTime()
+                local bits = {}
+                local id = Known(d.spellID)
+                local spell = id and C_Spell and C_Spell.GetSpellName and Known(C_Spell.GetSpellName(id))
+                if not spell and id and GetSpellInfo then spell = Known((GetSpellInfo(id))) end
+                if type(spell) == "string" then bits[#bits + 1] = spell end
+                local dur = Known(d.duration) or Known(d.timeRemaining)
+                if type(dur) == "number" and dur > 0 then bits[#bits + 1] = ("%d sec"):format(math.floor(dur + 0.5)) end
+                local msg = word .. "!" .. (#bits > 0 and (" (" .. table.concat(bits, ", ") .. ")") or "")
+                if not pcall(SendChatMessage, msg, chan) and ns.DebugNote then
+                    pcall(ns.DebugNote, "PANIC: couldn't say '" .. msg .. "' in " .. chan)
+                end
+            end
+        end
+    end
+end
+
+local cc = CreateFrame("Frame")
+for _, e in ipairs({ "LOSS_OF_CONTROL_ADDED", "PLAYER_CONTROL_LOST" }) do pcall(cc.RegisterEvent, cc, e) end
+cc:SetScript("OnEvent", function() ns.Guard("PANIC crowd control", CCShout) end)
 
 ---------------------------------------------------------------------------
 -- Module hooks
 ---------------------------------------------------------------------------
 function M.init()
     db = ns.GetDB()
-    for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "ACTIONBAR_SLOT_CHANGED" }) do
+    for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "ACTIONBAR_SLOT_CHANGED", "BAG_UPDATE_DELAYED", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
     ns.RegUnit(ev, "UNIT_HEALTH", "player")
@@ -550,10 +728,13 @@ function M.init()
             if empty then ns.Guard("PANIC bar", ns.PanicFill) end
         end)
     end
+    C_Timer.After(5, function() ns.Guard("PANIC bar", ns.PanicSnapshot) end)
 end
 
 function M.apply()
     db = ns.GetDB()
+    -- once: stun callouts became the default
+    if not db.panic.ccStunV then db.panic.ccStun = true db.panic.ccStunV = 1 end
     local on = db.panic.enabled
     panic:SetShown(on and true or false)
     if not on then

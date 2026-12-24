@@ -2,6 +2,20 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.18-beta (2026-12-23)
+- **New: Spotlight.** A reticle over your target (five styles) that locks on when you switch, an arrow at the screen edge when your target is off screen, and a ring, outline, arrow or spotlight on your own character so you can find yourself in a busy fight. Your tank and healer get a ring and arrow too (needs friendly nameplates on; not inside dungeons and raids). /ugly > Spotlight or `/uspot`.
+- **New: graphics presets.** Potato, Balanced, Superb, or Auto, which watches your frame rate and steps the graphics down or up to hold your target. Your own settings are saved first; `/ugfx off` puts them back.
+- **New: shopping list** (`/ushop`). Type items in, Alt-click an item, or send what a recipe is missing. It pops up at vendors and the auction house, a click buys or finds the item, and things tick off as they land in your bags.
+- **New: recent buys.** Your last 20 vendor and auction house purchases in a tab at vendors and the auction house. Click one to buy it again or find it in the Buy tab.
+- **Crafting: "Level to".** Type the skill you want and it tells you what to craft and what to buy to get there, vendor goods and auction house materials included. The list comes back at shops until you have it all. Recipes with an unknown source no longer claim a trainer teaches them.
+- **Bags: UglyUI bank window** with tabs by item type (All, Gear, Consumables, Trade goods and more). "Game's bank" switches back for that visit. Soulbound gear that's a downgrade, or that your class can't use, gets a gold **V** (vendor it). Sorting copes with the reagent bag.
+- **Nameplates and unit frames:** enemy cast bars under nameplates (gold = you can interrupt it, gray = you can't), and elites, rares and bosses stand out with a colored border and tag.
+- **World map: flight paths.** Flight masters on zone and continent maps, green when you have them and grey when you don't. Click one to pin it. There's also a slider for how strong the zone colors are.
+- **PANIC bar:** tops itself up when you get something new and useful, and things you take off stay off. It can call out fear, sleep, stuns, silences and polymorphs in party chat (on by default, change it on /ugly > PANIC Bar).
+- **Quest log:** zone names are colored by how hard their quests are for you, and quests show an **Ask Uggo** button when Uggo has notes on them (needs Ugly Uggo AI). Green quests no longer show as grey, and quest text is less likely to turn dark again.
+- **Damage Meter:** whole numbers for damage per second, and party members' numbers no longer drop out during a fight.
+- **Pets:** no more streams of "No player named..." lines in cities.
+
 ## 1.5.17-beta (2026-12-20)
 - **Dungeon entrance swirls on the world map.** Every dungeon and raid entrance gets a big spinning swirl (purple dungeon, orange raid, blue Blackrock Mountain) with its name and levels, colored by how they fit your level. Classic dungeons plus Forever's new ones (Hall of Thanes, Ruins of Lordaeron, Excavation Site, City of Dalaran, The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold, Shaper's Terrace) and the raids (Onyxia's Lair, Barrow Deeps, Hyjal Summit). Shown on zone and continent maps; hover for tips, click to drop a map pin the waypoint arrow follows. /ugly > World Map "Dungeon entrance swirls" (also on the map's gear button).
 - **Uggo knows every entrance.** Ask "where is Deadmines", "blackmaw hold entrance" or just "mara" for the zone, coordinates, levels and a tip, with a Pin it on my map button. He also knows where every Craftsman's Writ customer stands, zone by zone.

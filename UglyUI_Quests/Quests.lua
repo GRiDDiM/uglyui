@@ -113,13 +113,39 @@ local function SelectQuest(qid, i)
     elseif SelectQuestLogEntry then SelectQuestLogEntry(i) end
 end
 
-local function LevelColor(level)
-    if GetQuestDifficultyColor and level then
-        local c = GetQuestDifficultyColor(level)
-        if c then return c.r, c.g, c.b end
-    end
-    return 1, 0.82, 0
+-- How far below your level a quest stays green (still worth experience) before it turns grey.
+-- Classic's rule: 5 levels up to level 5, then 5 + level/10 (8 at 30), 1 + level/5 from 40, 9 at 60. WoW Forever's
+-- own color function greys quests out at only ~5 below, so green quests showed grey on the map; the game's range
+-- only wins when it's wider than classic's.
+local function GreenRange(L)
+    L = L or UnitLevel("player") or 1
+    local r
+    if L <= 5 then r = 5 elseif L <= 39 then r = 5 + math.floor(L / 10) elseif L <= 59 then r = 1 + math.floor(L / 5) else r = 9 end
+    local api = (GetQuestGreenRange and select(2, pcall(GetQuestGreenRange)))
+        or (UnitQuestTrivialLevelRange and select(2, pcall(UnitQuestTrivialLevelRange, "player")))
+    if type(api) == "number" and api > r then r = api end
+    return r
 end
+ns.QuestGreenRange = GreenRange
+-- grey only when the quest is below your green range
+local function IsTrivialLevel(level)
+    local L = UnitLevel("player") or 1
+    return level and level > 0 and level < L - GreenRange(L) or false
+end
+ns.QuestIsTrivialLevel = IsTrivialLevel
+local QCOL = {
+    red = { 1, 0.1, 0.1 }, orange = { 1, 0.5, 0.25 }, yellow = { 1, 1, 0 }, green = { 0.25, 0.75, 0.25 }, grey = { 0.5, 0.5, 0.5 },
+}
+local function LevelColor(level)
+    if not level or level <= 0 then return 1, 0.82, 0 end
+    local L = UnitLevel("player") or 1
+    local d = level - L
+    local c
+    if d >= 5 then c = QCOL.red elseif d >= 3 then c = QCOL.orange elseif d >= -2 then c = QCOL.yellow
+    elseif not IsTrivialLevel(level) then c = QCOL.green else c = QCOL.grey end
+    return c[1], c[2], c[3]
+end
+ns.QuestLevelColor = LevelColor
 
 -- level number in its difficulty color
 local function LevelText(level)
@@ -863,7 +889,7 @@ function M.DrawGivers(canvas, map, byId)
             local r, gg, b = 1, 0.82, 0
             if g.l then r, gg, b = LevelColor(g.l) end
             pin.glow:SetVertexColor(r, gg, b, 0.45)
-            local trivial = g.l and g.l < (UnitLevel("player") or 1) - 5
+            local trivial = g.l and IsTrivialLevel(g.l)
             pin.icon:SetVertexColor(trivial and 0.6 or 1, trivial and 0.6 or 1, trivial and 0.6 or 1)
             if db.quests.areaLevels and g.l and g.l > 0 then
                 pin.lvl:SetFont(font, fsz, "OUTLINE")
@@ -1041,6 +1067,22 @@ local function Lighten(f, depth)
 end
 
 local skinHooked = {}
+-- the game re-colors quest text at odd moments (reward panel, page changes, text fading in), so while a quest or
+-- gossip window is open, go over it a few times a second; it only touches text that turned dark again
+local lightTick = CreateFrame("Frame")
+lightTick:Hide()
+local lightAcc = 0
+lightTick:SetScript("OnUpdate", function(self, dt)
+    lightAcc = lightAcc + dt
+    if lightAcc < 0.25 then return end
+    lightAcc = 0
+    if not (db and db.quests.skin) then self:Hide() return end
+    local any
+    for _, f in ipairs({ _G.QuestFrame, _G.GossipFrame }) do
+        if type(f) == "table" and f.IsShown and f:IsShown() then any = true pcall(Lighten, f) end
+    end
+    if not any then self:Hide() end
+end)
 local function SkinNPC()
     if not (db and db.quests.skin) then return end
     for _, f in ipairs({ _G.QuestFrame, _G.GossipFrame }) do
@@ -1053,6 +1095,8 @@ local function SkinNPC()
                     if not db.quests.skin then return end
                     ns.SkinWindow(f)
                     Lighten(f)
+                    lightAcc = 0
+                    lightTick:Show()
                     -- gossip options and greeting text fill in (and get re-colored by the game) a little later:
                     -- go over it a few more times during the first two seconds
                     for _, t in ipairs({ 0.05, 0.25, 0.6, 1.2, 2 }) do
@@ -1080,7 +1124,7 @@ local function SkinNPC()
         for _, fn in ipairs({ "QuestInfo_Display", "QuestFrameProgressItems_Update", "QuestFrameGreetingPanel_OnShow" }) do
             if type(_G[fn]) == "function" then
                 hooksecurefunc(fn, function()
-                    if db.quests.skin and QuestFrame then Lighten(QuestFrame) end
+                    if db.quests.skin and QuestFrame then Lighten(QuestFrame) lightTick:Show() end
                 end)
             end
         end

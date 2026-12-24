@@ -61,6 +61,13 @@ local M = {
         bagMarks  = true,     -- show those letters on your bag items
         vendorList = true,    -- at a vendor: list of items marked vendor, with checkboxes and "Sell all marked"
         vendorKeep = {},      -- [itemID] = true: unchecked in that list (stays unchecked)
+        recentList = true,    -- "Recent buys" tab on that panel: your last 20 purchases, click to buy again
+        recentAH   = true,    -- ...also beside the auction house when you've bought something there
+        recent     = {},      -- ["Name-Realm"] = { { id, name, link, src = "vendor"/"ah", arg, qty, unit, ext, vendor, zone, t }, ... }
+        shopping   = {},      -- ["Name-Realm"] = { { id, name, qty, base = bag count when added, t, from }, ... }: the shopping list
+        shopAuto   = true,    -- shopping list pops up at vendors and the auction house while something's left on it
+        shopAlt    = true,    -- Alt-click an item anywhere to add it to the list
+        shopPoint  = nil,
         writZones  = {},      -- [zone] = true: zones picked in the writ scanner
         writPrices = {},      -- ["Item Name"] = { p = cheapest, q = how many up, id, t } or { none = true, t }: writ scanner prices
         writSort   = "profit", -- writ scanner order: "profit" (pouch - cost, best first), "total" (writ + item), "item", "rep" (gold per rep)
@@ -1106,6 +1113,9 @@ local function MaxRows() return math.max(8, math.floor(((P:GetHeight() or 420) -
 -- crafted goods (Fabrics, Ingots, Parts) twice that. Crates and materials already in your bags are free.
 ---------------------------------------------------------------------------
 local StartCrates, CrateResults, PauseCrates, CrateRows   -- Merchant's Favor crate finder
+-- the Buy tab search lives in the block below but the shopping list and recent buys use it too:
+-- declared out here so they can see it (it used to be local to that block, so their clicks hit a nil)
+local SearchBuyTab, PickFromSearch, pickAfterSearch
 do
 crate = { running = false, done = false, list = {}, mats = {}, matQueue = {}, deep = {}, deepQueue = {} }
 local TIERS = { Apprentice = 1, Journeyman = 2, Expert = 3, Artisan = 4 }
@@ -1519,17 +1529,66 @@ StartCrates = function()
     Send(C_AuctionHouse.SendBrowseQuery, { searchString = "Waylaid Crate", sorts = SortsByPrice(), filters = {}, itemClassFilters = {} })
 end
 
-local function SearchBuyTab(name)
+-- Bring an item up at the auction house. With its item ID: straight to its buy page (the page you get by
+-- clicking a search result). Otherwise, or if that fails: a name search in the Buy tab.
+-- Dec 21 2026: a name search in the Buy tab first (always shows something), then, when the results come back,
+-- open the item's own buy page from the REAL result row. Selecting a made-up row "worked" without errors on
+-- WoW Forever but showed nothing, so the shopping list and recent buys seemed to do nothing.
+-- pickAfterSearch = { id = itemID, t = GetTime() }: open this one when the name search returns
+SearchBuyTab = function(name, id, tries)
     if ns.TreasurerTabHide then ns.TreasurerTabHide() end
+    if not name and id then name = GII(id) end
+    if not name and id then
+        -- the game hasn't loaded the item's name yet: ask for it and try again in a moment
+        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+        if (tries or 0) < 4 then
+            C_Timer.After(0.4, function() ns.Guard("Treasurer", SearchBuyTab, nil, id, (tries or 0) + 1) end)
+        else
+            ns.P("couldn't get that item's name from the game yet - try clicking it again in a second.")
+        end
+        return
+    end
     local f = AuctionHouseFrame
     local bar = f and f.SearchBar
-    if bar and bar.SetSearchText and bar.StartSearch then
+    if f and f:IsShown() and bar and bar.SetSearchText and bar.StartSearch then
         if f.SetDisplayMode and AuctionHouseFrameDisplayMode then pcall(f.SetDisplayMode, f, AuctionHouseFrameDisplayMode.Buy) end
         pcall(bar.SetSearchText, bar, name)
-        pcall(bar.StartSearch, bar)
+        pickAfterSearch = id and { id = id, t = GetTime() } or nil
+        local ok, err = pcall(bar.StartSearch, bar)
+        if not ok then
+            pickAfterSearch = nil
+            if ns.DebugNote then ns.DebugNote("Treasurer: Buy tab search failed - " .. tostring(err)) end
+            ns.P("search for " .. name .. " in the Buy tab.")
+        end
+    elseif AuctionFrame and AuctionFrame:IsShown() and BrowseName then
+        if AuctionFrameTab1 and AuctionFrameTab_OnClick then pcall(AuctionFrameTab_OnClick, AuctionFrameTab1) end
+        BrowseName:SetText(name or "")
+        if AuctionFrameBrowse_Search then pcall(AuctionFrameBrowse_Search) end
     else
-        ns.P("search for " .. name .. " in the Buy tab.")
+        ns.P("search for " .. (name or "it") .. " in the Buy tab.")
     end
+end
+-- the name search came back: open the matching item's buy page (a real row, so the game fills in the listings)
+PickFromSearch = function()
+    local want = pickAfterSearch
+    if not want then return end
+    if GetTime() - want.t > 10 then pickAfterSearch = nil return end
+    local f = AuctionHouseFrame
+    if not (f and f:IsShown() and f.SelectBrowseResult and C_AuctionHouse and C_AuctionHouse.GetBrowseResults) then return end
+    local ok, results = pcall(C_AuctionHouse.GetBrowseResults)
+    if not ok or type(results) ~= "table" then return end
+    for _, r in ipairs(results) do
+        if r.itemKey and r.itemKey.itemID == want.id then
+            pickAfterSearch = nil
+            local ok2, err = pcall(f.SelectBrowseResult, f, r)
+            if not ok2 and ns.DebugNote then ns.DebugNote("Treasurer: opening the buy page failed - " .. tostring(err)) end
+            return
+        end
+    end
+end
+function ns.TreasurerFindOnAH(id, name)
+    if not name and id then name = GII(id) end
+    if name or id then SearchBuyTab(name, id) end
 end
 
 local function ShowCrate(r, material)
@@ -3895,6 +3954,29 @@ local function VendorItems()
     for _, e in ipairs(SellableItems()) do
         if e.sell > 0 and db.treasurer.marks and db.treasurer.marks[e.id] == "V" then out[#out + 1] = e end
     end
+    -- soulbound gear that's a downgrade (the bags put a V on it; it can't go on the auction house)
+    if ns.BagsBoundDowngrade then
+        local byID = {}
+        for bag = 0, (NUM_BAG_SLOTS or 4) do
+            for slot = 1, NumSlots(bag) do
+                local id, count, _, bound, link, locked = SlotInfo(bag, slot)
+                if id and bound ~= false then   -- the old bag API can't say: the check below looks itself
+                    local ok, yes = pcall(ns.BagsBoundDowngrade, bag, slot, id, link)
+                    local name, _, _, _, _, _, _, _, _, _, sell = GII(link or id)
+                    if ok and yes and name and (sell or 0) > 0 then
+                        local e = byID[id]
+                        if not e then
+                            e = { id = id, name = name, link = link, count = 0, sell = sell, stacks = {}, bound = true }
+                            byID[id] = e
+                            out[#out + 1] = e
+                        end
+                        e.count = e.count + (count or 1)
+                        e.stacks[#e.stacks + 1] = { bag = bag, slot = slot, count = count or 1, locked = locked }
+                    end
+                end
+            end
+        end
+    end
     table.sort(out, function(a, b) return a.sell * a.count > b.sell * b.count end)
     return out
 end
@@ -3932,6 +4014,7 @@ local function VRow(i)
         if not self.e then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if self.e.link then GameTooltip:SetHyperlink(self.e.link) else GameTooltip:AddLine(self.e.name) end
+        if self.e.bound then GameTooltip:AddLine("Soulbound and either a downgrade or something your class can't use, so it can't go on the auction house.", 1, 0.82, 0.2, true) end
         GameTooltip:AddLine("Unchecked items stay in your bags (and stay unchecked next time).", 0.7, 0.7, 0.75, true)
         GameTooltip:Show()
     end)
@@ -3941,10 +4024,41 @@ local function VRow(i)
 end
 
 VendorRefresh = function()
-    if not (MerchantFrame and MerchantFrame:IsShown()) then VP:Hide() return end
-    local list = VendorItems()
+    local atVendor = MerchantFrame and MerchantFrame:IsShown()
+    local atAH = (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (AuctionFrame and AuctionFrame:IsShown())
+    if not atVendor and not atAH then VP:Hide() return end
+    local list = (atVendor and db.treasurer.vendorList ~= false) and VendorItems() or {}
     VP.items = list
-    if #list == 0 then VP:Hide() return end
+    local canSell = #list > 0
+    local canRecent = VP.RecentCount(atVendor, atAH) > 0
+    if not canSell and not canRecent then VP:Hide() return end
+    local mode = VP.userMode or "sell"
+    if mode == "sell" and not canSell then mode = "recent" end
+    if mode == "recent" and not canRecent then mode = "sell" end
+    VP.mode = mode
+    local br, bg, bb = ns.BorderRGB()
+    for _, t in ipairs({ { VP.tabSell, "sell", canSell }, { VP.tabRecent, "recent", canRecent } }) do
+        local b, m, ok = t[1], t[2], t[3]
+        b:SetShown(ok)
+        b.line:SetColorTexture(br, bg, bb, 1)
+        b.line:SetShown(mode == m)
+        b.t:SetTextColor(mode == m and 1 or 0.6, mode == m and 0.82 or 0.6, mode == m and 0 or 0.6)
+    end
+    if canRecent and not canSell then VP.tabRecent:SetPoint("TOPLEFT", 10, -5) else VP.tabRecent:SetPoint("TOPLEFT", 134, -5) end
+    local sellMode = mode == "sell"
+    VP.allBox:SetShown(sellMode)
+    VP.allLabel:SetShown(sellMode)
+    VP.sell:SetShown(sellMode)
+    VP.child:SetShown(sellMode)
+    VP.rchild:SetShown(not sellMode)
+    VP.scroll:SetScrollChild(sellMode and VP.child or VP.rchild)
+    if not sellMode then
+        VP.RecentRefresh(atVendor, atAH)
+        if VP.SetBackdropBorderColor then VP:SetBackdropBorderColor(br, bg, bb, 0.9) end
+        VP:Show()
+        VP.Place()
+        return
+    end
     local keep, sum, n = db.treasurer.vendorKeep, 0, 0
     for i, e in ipairs(list) do
         local r = VRow(i)
@@ -3974,6 +4088,13 @@ function VP.Place()
     if not VP:IsShown() then return end
     local LP = _G.UglyUICraftLeftovers
     VP:ClearAllPoints()
+    if not (MerchantFrame and MerchantFrame:IsShown()) then
+        -- at the auction house: beside the window (or beside the Treasurer side panel)
+        local ah = (AuctionHouseFrame and AuctionHouseFrame:IsShown() and AuctionHouseFrame) or AuctionFrame
+        local anchor = (P:IsShown() and db.treasurer.dock == "side") and P or ah
+        if anchor then VP:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 0) end
+        return
+    end
     if LP and LP:IsShown() then
         VP:SetPoint("TOPLEFT", LP, "BOTTOMLEFT", 0, -4)   -- under the leftovers panel
     else
@@ -4027,10 +4148,665 @@ VP.sell:SetScript("OnEnter", function(self)
 end)
 VP.sell:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+
+---------------------------------------------------------------------------
+-- Recent buys: a second tab on that panel with your last 20 purchases (vendor and auction house).
+-- At a vendor that sells it, click buys the same amount again. Auction house buys: click finds it in the Buy tab.
+---------------------------------------------------------------------------
+local RECENT_MAX = 20
+local rebuyArg   -- while we're buying again in chunks, the full amount to remember
+
+local function CharKey() return (UnitName("player") or "?") .. "-" .. ((GetRealmName and GetRealmName()) or "") end
+local function RecentList()
+    local T = db.treasurer
+    if type(T.recent) ~= "table" then T.recent = {} end
+    local k = CharKey()
+    if type(T.recent[k]) ~= "table" then T.recent[k] = {} end
+    return T.recent[k]
+end
+local function AHShown()
+    return (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (AuctionFrame and AuctionFrame:IsShown()) or false
+end
+local function AtVendor() return MerchantFrame and MerchantFrame:IsShown() or false end
+
+local function AddRecent(e)
+    if not (db and db.treasurer.enabled) or not e.id then return end
+    local list = RecentList()
+    for i = #list, 1, -1 do
+        if list[i].id == e.id and list[i].src == e.src then table.remove(list, i) end
+    end
+    e.t = time()
+    table.insert(list, 1, e)
+    for i = #list, RECENT_MAX + 1, -1 do list[i] = nil end
+    if VP:IsShown() and VP.mode == "recent" then
+        C_Timer.After(0.3, function() ns.Guard("Treasurer", VendorRefresh) end)
+    end
+end
+
+local function MerchInfo(i)
+    if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+        local ok, info = pcall(C_MerchantFrame.GetItemInfo, i)
+        if ok and type(info) == "table" then return info.name, info.price, info.stackCount, info.numAvailable, info.hasExtendedCost end
+    end
+    if GetMerchantItemInfo then
+        local name, _, price, stack, avail, _, _, ext = GetMerchantItemInfo(i)
+        return name, price, stack, avail, ext
+    end
+end
+local function MerchID(i)
+    if GetMerchantItemID then
+        local id = GetMerchantItemID(i)
+        if id then return id end
+    end
+    local link = GetMerchantItemLink and GetMerchantItemLink(i)
+    return link and tonumber(link:match("item:(%d+)"))
+end
+local function FindMerch(id)
+    local n = GetMerchantNumItems and GetMerchantNumItems() or 0
+    for i = 1, n do if MerchID(i) == id then return i end end
+end
+
+-- remember purchases
+if BuyMerchantItem then
+    hooksecurefunc("BuyMerchantItem", function(i, qty)
+        ns.Guard("Treasurer", function()
+            local id = MerchID(i)
+            if not id then return end
+            local name, price, stack, _, ext = MerchInfo(i)
+            local arg = rebuyArg or qty
+            local unit = (price and price > 0 and stack and stack > 0) and price / stack or nil
+            AddRecent({ id = id, name = name, link = GetMerchantItemLink and GetMerchantItemLink(i), src = "vendor",
+                arg = arg, qty = arg or stack or 1, unit = unit, ext = ext and true or nil,
+                vendor = UnitName("npc"), zone = GetRealZoneText and GetRealZoneText() })
+        end)
+    end)
+end
+local function AHBuy(id, qty, name, link)
+    if not id then return end
+    if not name then name, link = GII(id) end
+    AddRecent({ id = id, name = name, link = link, src = "ah", qty = qty or 1 })
+end
+if C_AuctionHouse then
+    if C_AuctionHouse.ConfirmCommoditiesPurchase then
+        hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(id, qty) ns.Guard("Treasurer", AHBuy, id, qty) end)
+    end
+    if C_AuctionHouse.PlaceBid then
+        hooksecurefunc(C_AuctionHouse, "PlaceBid", function()
+            ns.Guard("Treasurer", function()
+                local key
+                pcall(function()
+                    local bf = AuctionHouseFrame.ItemBuyFrame
+                    key = bf.itemKey or (bf.GetItemKey and bf:GetItemKey())
+                end)
+                if key and key.itemID then AHBuy(key.itemID, 1) end
+            end)
+        end)
+    end
+end
+if PlaceAuctionBid and GetAuctionItemInfo then
+    hooksecurefunc("PlaceAuctionBid", function(list, index, bid)
+        ns.Guard("Treasurer", function()
+            local name, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemId = GetAuctionItemInfo(list, index)
+            local link = GetAuctionItemLink and GetAuctionItemLink(list, index)
+            itemId = itemId or (link and tonumber(link:match("item:(%d+)")))
+            if itemId and buyout and buyout > 0 and bid and bid >= buyout then AHBuy(itemId, count, name, link) end   -- buyouts, not bids
+        end)
+    end)
+end
+
+local function Rebuy(e, one)
+    local i = FindMerch(e.id)
+    local label = e.link or e.name or "That item"
+    if not i then
+        ns.P(label .. " isn't sold here" .. (e.vendor and (" - you bought it from " .. e.vendor .. (e.zone and (" in " .. e.zone) or "")) or "") .. ".")
+        return
+    end
+    local _, price, stack, avail, ext = MerchInfo(i)
+    if ext then ns.P(label .. " costs more than gold (tokens or honor) - buy it in the vendor window so you see the price.") return end
+    if avail and avail == 0 then ns.P(label .. " is sold out here right now.") return end
+    local arg = (not one) and e.arg or nil       -- nil = one of the vendor's batches
+    stack = (stack and stack > 0) and stack or 1
+    local want = arg or stack
+    if price and price > 0 and GetMoney() < price * want / stack then
+        ns.P(("not enough gold - %s x%d costs %s."):format(label, want, Money(math.ceil(price * want / stack))))
+        return
+    end
+    local max = GetMerchantItemMaxStack and GetMerchantItemMaxStack(i)
+    if not arg or not max or max <= 0 or arg <= max then
+        BuyMerchantItem(i, arg)
+        return
+    end
+    -- more than one stack's worth: buy it in pieces
+    local left, n = arg, 0
+    rebuyArg = arg
+    while left > 0 do
+        local take = math.min(max, left)
+        left = left - take
+        C_Timer.After(n * 0.25, function()
+            if AtVendor() then rebuyArg = arg; BuyMerchantItem(i, take) end
+            if left <= 0 then rebuyArg = nil end
+        end)
+        n = n + 1
+    end
+    C_Timer.After(n * 0.25 + 0.1, function() rebuyArg = nil end)
+end
+
+-- the two tabs at the top of the panel
+VP.mode = "sell"
+VP.title:Hide()
+local function VTab(text, mode, x)
+    local b = CreateFrame("Button", nil, VP)
+    b:SetPoint("TOPLEFT", x, -5)
+    b:SetHeight(20)
+    b.t = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    b.t:SetPoint("LEFT", 0, 1)
+    b.t:SetText(text)
+    b:SetWidth(math.max(40, (b.t:GetStringWidth() or 80) + 4))
+    b.line = b:CreateTexture(nil, "OVERLAY")
+    b.line:SetHeight(2)
+    b.line:SetPoint("BOTTOMLEFT", 0, 0)
+    b.line:SetPoint("BOTTOMRIGHT", 0, 0)
+    b:SetScript("OnClick", function() VP.userMode = mode; VendorRefresh() end)
+    return b
+end
+VP.tabSell = VTab("Marked to vendor", "sell", 10)
+VP.tabRecent = VTab("Recent buys", "recent", 134)
+
+VP.rchild = CreateFrame("Frame", nil, VP.scroll)
+VP.rchild:SetSize(210, 10)
+VP.rchild:Hide()
+VP.rrows = {}
+
+local function RRow(i)
+    local r = VP.rrows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, VP.rchild)
+    r:SetSize(210, 22)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * 22)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(18, 18)
+    r.icon:SetPoint("LEFT", 2, 0)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
+    r.name:SetPoint("RIGHT", -58, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.val = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.val:SetPoint("RIGHT", -2, 0)
+    local hl = r:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    r:SetScript("OnClick", function(self, button)
+        local e = self.e
+        if not e then return end
+        if button == "RightButton" then
+            local list = RecentList()
+            for k = #list, 1, -1 do if list[k] == e then table.remove(list, k) end end
+            VendorRefresh()
+        elseif AHShown() and not AtVendor() then
+            SearchBuyTab(e.name or (GII(e.id)), e.id)
+        elseif e.src == "ah" then
+            ns.P((e.link or e.name or "that") .. " came from the auction house - click it there to find it.")
+        elseif AtVendor() then
+            Rebuy(e, IsShiftKeyDown())
+        end
+    end)
+    r:SetScript("OnEnter", function(self)
+        local e = self.e
+        if not e then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if e.link then GameTooltip:SetHyperlink(e.link) elseif e.id then GameTooltip:SetItemByID(e.id) end
+        local from = e.src == "ah" and "the auction house" or (e.vendor or "a vendor")
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(("Last bought: %d from %s%s"):format(e.qty or 1, from, (e.src ~= "ah" and e.zone) and (" (" .. e.zone .. ")") or ""), 0.6, 0.9, 1, true)
+        GameTooltip:AddLine(("In your bags: %d"):format(GetItemCount and GetItemCount(e.id) or 0), 0.8, 0.8, 0.8)
+        if AHShown() and not AtVendor() then
+            GameTooltip:AddLine("Click: find it in the Buy tab.", 0.7, 0.7, 0.7, true)
+        elseif e.src == "ah" then
+            GameTooltip:AddLine("Click at the auction house: find it in the Buy tab.", 0.7, 0.7, 0.7, true)
+        elseif self.here then
+            GameTooltip:AddLine(("Click: buy %d again.  Shift-click: buy one batch."):format(e.qty or 1), 0.7, 0.7, 0.7, true)
+        else
+            GameTooltip:AddLine("This vendor doesn't sell it.", 1, 0.5, 0.4, true)
+        end
+        GameTooltip:AddLine("Right-click: take it off the list.", 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    VP.rrows[i] = r
+    return r
+end
+
+local function RecentRefresh(atVendor, atAH)
+    local list = RecentList()
+    local n = 0
+    for _, e in ipairs(list) do
+        local show = atVendor or atAH
+        if show then
+            n = n + 1
+            local r = RRow(n)
+            r.e = e
+            if not e.name or not e.link then
+                local nm, lk = GII(e.id)
+                e.name, e.link = e.name or nm, e.link or lk
+            end
+            r.icon:SetTexture(GetItemIcon and GetItemIcon(e.id) or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id)))
+            r.name:SetText((e.link or e.name or ("item " .. e.id)) .. ((e.qty or 1) > 1 and (" x" .. e.qty) or ""))
+            r.here = (e.src == "vendor" and atVendor and FindMerch(e.id)) and true or false
+            if e.src == "ah" then
+                r.val:SetText("|cff88bbffAH|r")
+                r:SetAlpha(atAH and 1 or 0.5)
+            elseif atAH and not atVendor then
+                local cost = e.unit and e.unit * (e.qty or 1)
+                r.val:SetText(e.ext and "|cffaaaaaatokens|r" or (cost and cost > 0 and Money(math.ceil(cost)) or ""))
+                r:SetAlpha(1)
+            else
+                local cost = e.unit and e.unit * (e.qty or 1)
+                r.val:SetText(e.ext and "|cffaaaaaatokens|r" or (cost and cost > 0 and Money(math.ceil(cost)) or ""))
+                r:SetAlpha(r.here and 1 or 0.45)
+            end
+            r:Show()
+        end
+    end
+    for i = n + 1, #VP.rrows do VP.rrows[i]:Hide() end
+    VP.rchild:SetHeight(math.max(10, n * 22))
+    VP.total:SetText(n == 0 and "Nothing bought yet - your next buys show up here." or (atVendor and "Click to buy again - right-click removes" or "Click to find it in the Buy tab"))
+    return n
+end
+VP.RecentRefresh = RecentRefresh
+VP.RecentCount = function(atVendor, atAH)
+    if db.treasurer.recentList == false then return 0 end
+    if atAH and not atVendor and db.treasurer.recentAH == false then return 0 end
+    if atAH and not atVendor then return 1 end   -- always there at the auction house (says so when it's empty)
+    return #RecentList()
+end
+
 local function VendorShow()
     VP.closed = false
-    if db.treasurer.vendorList == false then VP:Hide() return end
+    if db.treasurer.vendorList == false and db.treasurer.recentList == false then VP:Hide() return end
     VendorRefresh()
+end
+ns.TreasurerRecentShow = function()
+    if AtVendor() then return end
+    VP.closed = false
+    VendorRefresh()
+end
+
+
+---------------------------------------------------------------------------
+-- Shopping list: type items in, Alt-click items anywhere, or send the crafting helper's list. At the
+-- auction house a click opens the item's buy page; at a vendor that sells it, a click buys what's left.
+-- Ticks itself off as the things land in your bags.
+---------------------------------------------------------------------------
+local SCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+local function Count(id) local ok, n = pcall(SCount, id) return ok and tonumber(n) or 0 end
+local function ShopList()
+    local T = db.treasurer
+    if type(T.shopping) ~= "table" then T.shopping = {} end
+    local k = CharKey()
+    if type(T.shopping[k]) ~= "table" then T.shopping[k] = {} end
+    return T.shopping[k]
+end
+local function Got(e)
+    if not e.id then return 0 end
+    local n = Count(e.id)
+    if n < (e.base or 0) then e.base = n end   -- you used some: don't count backwards
+    return n - (e.base or 0)
+end
+local function Done(e) return e.id and Got(e) >= e.qty end
+
+local SL = CreateFrame("Frame", "UglyUIShoppingList", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+SL:SetSize(270, 300)
+SL:SetFrameStrata("HIGH")
+SL:SetClampedToScreen(true)
+SL:SetMovable(true)
+SL:EnableMouse(true)
+SL:Hide()
+tinsert(UISpecialFrames, "UglyUIShoppingList")
+if SL.SetBackdrop then
+    SL:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    SL:SetBackdropColor(0.03, 0.03, 0.05, 0.95)
+end
+SL:RegisterForDrag("LeftButton")
+SL:SetScript("OnDragStart", function(self) self:StartMoving() end)
+SL:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    self.moved = true
+    local p, _, rp, x, y = self:GetPoint()
+    db.treasurer.shopPoint = { p, rp, x, y }
+end)
+SL.title = SL:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+SL.title:SetPoint("TOPLEFT", 10, -8)
+SL.title:SetText("Shopping list")
+SL.close = CreateFrame("Button", nil, SL, "UIPanelCloseButton")
+SL.close:SetPoint("TOPRIGHT", 2, 2)
+SL.close:SetScript("OnClick", function() SL:Hide() SL.closedHere = true end)
+SL.box = CreateFrame("EditBox", nil, SL, "InputBoxTemplate")
+SL.box:SetSize(240, 18)
+SL.box:SetPoint("TOPLEFT", 14, -28)
+SL.box:SetAutoFocus(false)
+SL.box.hint = SL.box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+SL.box.hint:SetPoint("LEFT", 2, 0)
+SL.box.hint:SetText("Add: 20 Heavy Leather, then Enter")
+SL.scroll = CreateFrame("ScrollFrame", nil, SL, "UIPanelScrollFrameTemplate")
+SL.scroll:SetPoint("TOPLEFT", 6, -52)
+SL.scroll:SetPoint("BOTTOMRIGHT", -28, 52)
+SL.child = CreateFrame("Frame", nil, SL.scroll)
+SL.child:SetSize(230, 10)
+SL.scroll:SetScrollChild(SL.child)
+SL.total = SL:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+SL.total:SetPoint("BOTTOMLEFT", 10, 36)
+SL.total:SetPoint("RIGHT", -10, 0)
+SL.total:SetJustifyH("LEFT")
+SL.clear = CreateFrame("Button", nil, SL, "UIPanelButtonTemplate")
+SL.clear:SetSize(120, 22)
+SL.clear:SetPoint("BOTTOMLEFT", 8, 8)
+SL.clear:SetText("Clear bought")
+SL.buy = CreateFrame("Button", nil, SL, "UIPanelButtonTemplate")
+SL.buy:SetSize(126, 22)
+SL.buy:SetPoint("BOTTOMRIGHT", -8, 8)
+SL.buy:SetText("Buy what's here")
+SL.rows = {}
+
+local ShopRefresh
+local lastAlt = { link = nil, t = 0 }
+function ns.ShopAdd(item, qty, from, quiet)
+    if not db then return end
+    qty = math.max(1, math.floor(tonumber(qty) or 1))
+    local id, name
+    if type(item) == "number" then
+        id = item
+    elseif type(item) == "string" then
+        id = tonumber(item:match("item:(%d+)")) or tonumber(item:match("^%s*(%d+)%s*$"))
+        if not id then
+            name = item:gsub("^%s+", ""):gsub("%s+$", "")
+            local _, link = GII(name)
+            id = link and tonumber(link:match("item:(%d+)"))
+        end
+    end
+    if id then name = GII(id) or name end
+    if not id and (not name or name == "") then return end
+    local list = ShopList()
+    for _, e in ipairs(list) do
+        local same = (id and e.id == id) or (not id and not e.id and e.name and name and e.name:lower() == name:lower())
+        if same then
+            if Done(e) then e.base, e.qty = Count(e.id), qty else e.qty = e.qty + qty end
+            if not quiet then ns.P(("shopping list: %s now %d."):format(e.name or name or "?", e.qty)) end
+            if ShopRefresh then ShopRefresh() end
+            return e
+        end
+    end
+    local e = { id = id, name = name, qty = qty, base = id and Count(id) or 0, t = time(), from = from }
+    list[#list + 1] = e
+    if not quiet then
+        local _, link = id and GII(id)
+        ns.P(("added %s x%d to your shopping list (/ushop)."):format(link or name or "?", qty))
+    end
+    if ShopRefresh then ShopRefresh() end
+    return e
+end
+function ns.ShopTipLine(id)
+    if not (db and id) then return end
+    local T = db.treasurer
+    local list = type(T.shopping) == "table" and T.shopping[CharKey()]
+    if not list then return end
+    for _, e in ipairs(list) do
+        if e.id == id then
+            return ("|cff33ccffUglyUI|r on your shopping list: %d / %d"):format(math.min(Got(e), e.qty), e.qty), Done(e)
+        end
+    end
+end
+
+-- "20 Heavy Leather", "Heavy Leather x20", "Heavy Leather 20", or a shift-clicked link
+local function ParseLine(t)
+    t = (t or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if t == "" then return end
+    local n, rest = t:match("^(%d+)%s*[xX]?%s+(.+)$")
+    if not n then rest, n = t:match("^(.-)%s*[xX]%s*(%d+)$") end
+    if not n then rest, n = t:match("^(.-)%s+(%d+)$") end
+    return rest or t, tonumber(n) or 1
+end
+SL.box:SetScript("OnEnterPressed", function(self)
+    local what, n = ParseLine(self:GetText())
+    if what then ns.ShopAdd(what, n, "typed") end
+    self:SetText("")
+    self:ClearFocus()
+end)
+SL.box:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
+SL.box:SetScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == "" and not self:HasFocus()) end)
+SL.box:SetScript("OnEditFocusGained", function(self) self.hint:Hide() end)
+SL.box:SetScript("OnEditFocusLost", function(self) self.hint:SetShown(self:GetText() == "") end)
+-- shift-clicking an item while typing puts its link in the box
+if ChatEdit_InsertLink then
+    hooksecurefunc("ChatEdit_InsertLink", function(link)
+        if SL:IsShown() and SL.box:HasFocus() and type(link) == "string" then SL.box:Insert(link) end
+    end)
+end
+
+local function BuyLeft(e)
+    if not (e.id and AtVendor() and BuyMerchantItem) then return false end
+    local i = FindMerch(e.id)
+    if not i then return false end
+    local _, price, stack, avail, ext = MerchInfo(i)
+    if ext then ns.P((e.name or "that") .. " costs more than gold here - buy it in the vendor window.") return true end
+    local left = e.qty - Got(e)
+    if left <= 0 then return true end
+    stack = (stack and stack > 0) and stack or 1
+    if price and price > 0 and GetMoney() < price * math.ceil(left / stack) then ns.P("not enough gold for that.") return true end
+    if stack > 1 then
+        for k = 1, math.ceil(left / stack) do C_Timer.After((k - 1) * 0.2, function() if AtVendor() then BuyMerchantItem(i, 1) end end) end
+    else
+        local max = (GetMerchantItemMaxStack and GetMerchantItemMaxStack(i)) or left
+        if not max or max < 1 then max = left end
+        local k = 0
+        while left > 0 do
+            local take = math.min(max, left)
+            left = left - take
+            C_Timer.After(k * 0.2, function() if AtVendor() then BuyMerchantItem(i, take) end end)
+            k = k + 1
+        end
+    end
+    return true
+end
+
+local function SRow(i)
+    local r = SL.rows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, SL.child)
+    r:SetSize(230, 22)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * 22)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r:EnableMouseWheel(true)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(18, 18)
+    r.icon:SetPoint("LEFT", 2, 0)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
+    r.name:SetPoint("RIGHT", -62, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.val = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.val:SetPoint("RIGHT", -2, 0)
+    local hl = r:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    r:SetScript("OnClick", function(self, button)
+        local e = self.e
+        if not e then return end
+        if button == "RightButton" then
+            local list = ShopList()
+            for k = #list, 1, -1 do if list[k] == e then table.remove(list, k) end end
+            ShopRefresh()
+        elseif AHShown() and not AtVendor() then
+            SearchBuyTab(e.name or (e.id and GII(e.id)), e.id)
+        elseif AtVendor() then
+            if not BuyLeft(e) then ns.P((e.name or "That") .. " isn't sold here.") end
+        end
+    end)
+    r:SetScript("OnMouseWheel", function(self, delta)
+        local e = self.e
+        if not e then return end
+        e.qty = math.max(1, e.qty + (IsShiftKeyDown() and 5 or 1) * delta)
+        ShopRefresh()
+    end)
+    r:SetScript("OnEnter", function(self)
+        local e = self.e
+        if not e then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if e.id then pcall(GameTooltip.SetItemByID, GameTooltip, e.id) else GameTooltip:AddLine(e.name or "?") end
+        GameTooltip:AddLine(" ")
+        if e.id then GameTooltip:AddLine(("Bought %d of %d  (in your bags: %d)"):format(math.min(Got(e), e.qty), e.qty, Count(e.id)), 0.6, 0.9, 1) end
+        if AHShown() and not AtVendor() then GameTooltip:AddLine("Click: bring it up in the auction house.", 0.7, 0.7, 0.7, true)
+        elseif AtVendor() then GameTooltip:AddLine("Click: buy what's left, if this vendor sells it.", 0.7, 0.7, 0.7, true) end
+        GameTooltip:AddLine("Mouse wheel: how many (Shift: 5 at a time).  Right-click: remove.", 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    SL.rows[i] = r
+    return r
+end
+
+ShopRefresh = function()
+    if not (db and SL:IsShown()) then return end
+    local list = ShopList()
+    -- typed names the game didn't know yet: try again
+    for _, e in ipairs(list) do
+        if not e.id and e.name then
+            local _, link = GII(e.name)
+            local id = link and tonumber(link:match("item:(%d+)"))
+            if id then e.id, e.base = id, Count(id) end
+        end
+    end
+    local atV, atA = AtVendor(), AHShown()
+    local n, total, left, canBuyHere = 0, 0, 0, false
+    for i, e in ipairs(list) do
+        n = i
+        local r = SRow(i)
+        r.e = e
+        local got, done = math.min(Got(e), e.qty), Done(e)
+        r.icon:SetTexture(e.id and (GetItemIcon and GetItemIcon(e.id) or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id))) or "Interface\\Icons\\INV_Misc_QuestionMark")
+        local nm = e.name or (e.id and GII(e.id)) or "?"
+        e.name = e.name or (e.id and GII(e.id)) or nil
+        if done then
+            r.name:SetText("|cff33ff33" .. nm .. "  " .. e.qty .. "/" .. e.qty .. " - got it|r")
+            r.val:SetText("")
+            r:SetAlpha(0.6)
+        else
+            r.name:SetText(("%s  |cffaaaaaa%d/%d|r"):format(nm, got, e.qty))
+            local p = e.id and ns.AHPrice and ns.AHPrice(e.id)
+            local here = atV and e.id and FindMerch(e.id)
+            if here then
+                local _, price, stack = MerchInfo(here)
+                p = (price and stack and stack > 0) and price / stack or price
+                canBuyHere = true
+            end
+            r.val:SetText(here and "|cff33ff33here|r" or (p and Money(math.ceil(p * (e.qty - got))) or ""))
+            if p then total = total + p * (e.qty - got) end
+            left = left + 1
+            r:SetAlpha(1)
+        end
+        r:Show()
+    end
+    for i = n + 1, #SL.rows do SL.rows[i]:Hide() end
+    SL.child:SetHeight(math.max(10, n * 22))
+    SL.total:SetText(n == 0 and "Empty. Type above, or Alt-click any item." or
+        (("%d to get%s"):format(left, total > 0 and (" - about " .. Money(total)) or "")))
+    SL.buy:SetShown(atV and canBuyHere)
+    local br, bg, bb = ns.BorderRGB()
+    if SL.SetBackdropBorderColor then SL:SetBackdropBorderColor(br, bg, bb, 0.9) end
+end
+
+SL.clear:SetScript("OnClick", function()
+    local list = ShopList()
+    for k = #list, 1, -1 do if Done(list[k]) then table.remove(list, k) end end
+    ShopRefresh()
+end)
+SL.buy:SetScript("OnClick", function()
+    for _, e in ipairs(ShopList()) do if not Done(e) then BuyLeft(e) end end
+    C_Timer.After(1, ShopRefresh)
+end)
+
+local function PlaceShop()
+    SL:ClearAllPoints()
+    local p = db.treasurer.shopPoint
+    if AtVendor() or AHShown() then
+        local host = AtVendor() and MerchantFrame or ((AuctionHouseFrame and AuctionHouseFrame:IsShown() and AuctionHouseFrame) or AuctionFrame)
+        if VP:IsShown() then SL:SetPoint("TOPLEFT", VP, "TOPRIGHT", 4, 0)
+        elseif host then SL:SetPoint("TOPLEFT", host, "TOPRIGHT", 4, 0) end
+    elseif p then
+        SL:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    else
+        SL:SetPoint("CENTER", UIParent, "CENTER", 260, 80)
+    end
+end
+function ns.ShopToggle(on)
+    if not db then return end
+    if on == nil then on = not SL:IsShown() end
+    if not on then SL:Hide() return end
+    SL.closedHere = false
+    PlaceShop()
+    SL:Show()
+    ShopRefresh()
+end
+ns.ShopRefresh = function() if SL:IsShown() then ShopRefresh() end end
+-- at a shop: pop up while something's left
+local function ShopAtShop()
+    if not (db and db.treasurer.enabled and db.treasurer.shopAuto ~= false) or SL.closedHere then return end
+    local any = false
+    for _, e in ipairs(ShopList()) do if not Done(e) then any = true break end end
+    if not any then return end
+    PlaceShop()
+    SL:Show()
+    ShopRefresh()
+end
+ns.ShopAtShop = function() SL.closedHere = false ShopAtShop() end
+ns.ShopLeaveShop = function() if SL:IsShown() and not (AtVendor() or AHShown()) then SL:Hide() end end
+
+-- Alt-click any item (bags, vendor, auction house, chat links, loot...) to add one
+if HandleModifiedItemClick then
+    hooksecurefunc("HandleModifiedItemClick", function(link, itemLocation)
+        if not (db and db.treasurer.enabled and db.treasurer.shopAlt ~= false) then return end
+        if not (IsAltKeyDown() and not IsShiftKeyDown() and not IsControlKeyDown()) then return end
+        if type(link) ~= "string" or not link:find("item:%d+") then return end
+        -- soulbound gear can't be bought anywhere: an Alt-click on it is you equipping it (Alt or a controller
+        -- trigger set to Alt held), not shopping
+        local okE, equipLoc = pcall(function() return select(9, GII(link)) end)
+        local isGear = okE and type(equipLoc) == "string" and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE"
+        if isGear then
+            local bound = false
+            if itemLocation and C_Item and C_Item.IsBound then
+                local okB, b = pcall(C_Item.IsBound, itemLocation)
+                bound = okB and b and true or false
+            end
+            local bind = select(14, GII(link))
+            if bound or bind == 1 then return end
+        end
+        local now = GetTime()
+        if lastAlt.link == link and now - lastAlt.t < 0.4 then return end
+        lastAlt.link, lastAlt.t = link, now
+        local e = ns.ShopAdd(link, 1, "alt")
+        if e and isGear then e.altGearAt = time() end
+    end)
+end
+-- you equipped something seconds after an Alt-click put it on the list: that click was equipping, take it off
+do
+    local eq = CreateFrame("Frame")
+    pcall(eq.RegisterEvent, eq, "PLAYER_EQUIPMENT_CHANGED")
+    eq:SetScript("OnEvent", function(_, _, slot)
+        if not (db and db.treasurer.enabled) then return end
+        local id = GetInventoryItemID and GetInventoryItemID("player", slot)
+        if not id then return end
+        local list = ShopList()
+        for i = #list, 1, -1 do
+            local e = list[i]
+            if e.id == id and e.from == "alt" and e.altGearAt and time() - e.altGearAt <= 5 then
+                table.remove(list, i)
+                if ShopRefresh then ShopRefresh() end
+                ns.P(("took %s off your shopping list - you equipped it."):format(e.name or "that"))
+            end
+        end
+    end)
 end
 
 ---------------------------------------------------------------------------
@@ -4063,8 +4839,12 @@ local function AddTip(tip)
     local _, link = tip:GetItem()
     local id = link and tonumber(link:match("item:(%d+)"))
     if not id then return end
+    local shopLine, shopDone = ns.ShopTipLine and ns.ShopTipLine(id)
+    if shopLine then
+        if shopDone then tip:AddLine(shopLine, 0.2, 1, 0.2) else tip:AddLine(shopLine, 1, 1, 1) end
+    end
     local p, age, stale = ns.AHPrice(id)
-    if not p then return end
+    if not p then if shopLine then tip:Show() end return end
     tip:AddDoubleLine("|cff33ccffUglyUI|r Auction", ("%s%s |cff888888(%s)|r"):format(stale and "|cffaaaaaa" or "", Money(p), Ago(age)), 1, 1, 1, 1, 1, 1)
     tip:Show()
 end
@@ -4088,7 +4868,11 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
     if not (db and db.treasurer.enabled) then return end
     if event == "AUCTION_HOUSE_SHOW" then
         C_Timer.After(0.2, function() ns.Guard("Treasurer", ShowPanel) end)
+        C_Timer.After(0.6, function() ns.Guard("Treasurer", ns.TreasurerRecentShow) end)
+        C_Timer.After(0.9, function() ns.Guard("Treasurer", ns.ShopAtShop) end)
     elseif event == "AUCTION_HOUSE_CLOSED" then
+        C_Timer.After(0.1, function() ns.Guard("Treasurer", ns.ShopLeaveShop) end)
+        if not (MerchantFrame and MerchantFrame:IsShown()) then VP:Hide() end
         scan.running, scan.waiting = false, nil
         crate.running = false
         outl.running, outl.sent, outl.cur = false, nil, nil
@@ -4101,6 +4885,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
         if crate.running then ns.Guard("Treasurer", CrateResults, event, arg1) end
         if outl.running then ns.Guard("Treasurer", OutlierResults, event, arg1) end
         if writ.running then ns.Guard("Treasurer", WritResults, event, arg1) end
+        if pickAfterSearch then ns.Guard("Treasurer", PickFromSearch) end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
         if scan.running then ns.Guard("Treasurer", AH.ModernResults, event, arg1) end
         if crate.running then ns.Guard("Treasurer", CrateResults, event, arg1) end
@@ -4149,11 +4934,14 @@ ev:SetScript("OnEvent", function(_, event, arg1, ...)
         C_Timer.After(0.3, function() ns.Guard("Treasurer", SellJunk) end)
         C_Timer.After(0.2, function() ns.Guard("Treasurer", AutoRepair) end)
         C_Timer.After(0.8, function() ns.Guard("Treasurer", VendorShow) end)   -- after the junk sale
+        C_Timer.After(1.0, function() ns.Guard("Treasurer", ns.ShopAtShop) end)
     elseif event == "MERCHANT_CLOSED" then
         VP:Hide()
+        C_Timer.After(0.1, function() ns.Guard("Treasurer", ns.ShopLeaveShop) end)
     elseif event == "BAG_UPDATE_DELAYED" then
         ns.Guard("Treasurer", PruneMarks)
         if VP:IsShown() and not VP.selling and not VP.closed then ns.Guard("Treasurer", VendorRefresh) end
+        ns.Guard("Treasurer", ns.ShopRefresh)
         if P:IsShown() and not scan.running then ns.Guard("Treasurer", RefreshPanel) end
         if MP:IsShown() then ns.Guard("Treasurer", ns.TreasurerMail) end
     elseif event == "MAIL_INBOX_UPDATE" then
@@ -4240,6 +5028,21 @@ function M.init()
     end
     HookTips()
     HookPosts()
+    SLASH_UGLYUISHOP1 = "/ushop"
+    SlashCmdList.UGLYUISHOP = function(msg)
+        local cmd, rest = (msg or ""):match("^(%S*)%s*(.-)$")
+        if cmd and cmd:lower() == "add" and rest ~= "" then
+            local what, n = ParseLine(rest)
+            ns.ShopAdd(what, n, "typed")
+        elseif cmd and cmd:lower() == "clear" then
+            local list = ShopList()
+            for k = #list, 1, -1 do list[k] = nil end
+            ns.P("shopping list cleared.")
+            ns.ShopRefresh()
+        else
+            ns.ShopToggle()
+        end
+    end
     SLASH_UGLYUITREASURER1 = "/utreasurer"
     SLASH_UGLYUITREASURER2 = "/uah"
     SlashCmdList.UGLYUITREASURER = function() if AHFrame() and AHFrame():IsShown() then ShowPanel() else ns.P("open the auction house first.") end end

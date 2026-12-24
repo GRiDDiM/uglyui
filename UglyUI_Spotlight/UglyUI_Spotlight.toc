@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffSpotlight|r
+## Notes: A reticle over your target and a marker around your own character, so you can find both when the screen gets busy. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.18-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\Ability_Hunter_SniperShot
+## Category: UglyUI
+## Group: UglyUI
+
+Spotlight.lua

@@ -40,6 +40,7 @@ local M = {
         skipBoxes    = true,   -- a skip checkbox on each zone header (the whole zone at once)
         dropped      = {},     -- skipped quests you abandoned: [questID] = { t = title, l = level, at = time(), g = giver }
         logDungeons  = true,   -- purple bar + skull on dungeon / raid headers (quest log and tracker)
+        logDiffColor = true,   -- zone names in the quest log take the color of their quests' average difficulty
     },
 }
 ns.RegisterModule(M)
@@ -331,6 +332,18 @@ local skippedList = {}
 local dirty = true
 local lastFocus
 
+-- difficulty of one quest: 4 red, 3 orange, 2 yellow, 1 green, 0 grey (same rules as the level colors)
+local DIFF_RGB = {
+    [0] = { 0.6, 0.6, 0.6 }, [1] = { 0.35, 0.95, 0.35 }, [2] = { 1, 0.9, 0.2 }, [3] = { 1, 0.55, 0.2 }, [4] = { 1, 0.25, 0.2 },
+}
+local function Difficulty(level, p)
+    if not level or level <= 0 then return end
+    local d = level - p
+    if d >= 5 then return 4 elseif d >= 3 then return 3 elseif d >= -2 then return 2 end
+    local trivial = ns.QuestIsTrivialLevel and ns.QuestIsTrivialLevel(level)
+    return trivial and 0 or 1
+end
+
 local function Analyze()
     dirty = false
     local Q = db.quests
@@ -366,6 +379,12 @@ local function Analyze()
             quests[#quests + 1] = q
             cur.n = cur.n + 1
             if done then cur.ready = cur.ready + 1 end
+            local df = Difficulty(level, p)
+            if df then
+                -- quests still to do decide the color; finished ones only count when that's all there is
+                if done then cur.dSumDone = (cur.dSumDone or 0) + df cur.dNDone = (cur.dNDone or 0) + 1
+                else cur.dSum = (cur.dSum or 0) + df cur.dN = (cur.dN or 0) + 1 end
+            end
             if level and level > 0 then
                 cur.lo = math.min(cur.lo or level, level)
                 cur.hi = math.max(cur.hi or level, level)
@@ -421,6 +440,9 @@ local function Analyze()
         z.isGroup = GROUP_HEADERS[z.name] or (z.n > 0 and z.group * 2 >= z.n)
         z.isOther = OTHER_HEADERS[z.name]
         z.isDungeon = IsDungeonHeader(z.name)
+        local s, n = z.dSum, z.dN
+        if not n or n == 0 then s, n = z.dSumDone, z.dNDone end
+        z.diff = (n and n > 0) and math.floor(s / n + 0.5) or nil
         z.rlo, z.rhi = ZoneRange(z.name)
         z.new = (#z.crumbsIn > 0) and NeverVisited(z.name) or nil
         if z.name == here then z.score = z.score * (1 + (Q.logHere or 30) / 100) end
@@ -741,6 +763,27 @@ local function DecorateHeaderBox(f, name)
     return true
 end
 
+-- the zone name's own text, colored by difficulty (put back when the setting is off)
+local function HeaderFS(f) return f.ButtonText or f.Text or (f.GetFontString and f:GetFontString()) end
+local function ColorHeader(f, z)
+    local fs = HeaderFS(f)
+    if not (fs and fs.SetTextColor) then return end
+    local c = db.quests.logDiffColor and z and z.diff and DIFF_RGB[z.diff]
+    if c then
+        if not f.uuiOrigRGB then f.uuiOrigRGB = { fs:GetTextColor() } end
+        f.uuiDiffRGB = c
+        fs:SetTextColor(c[1], c[2], c[3])
+    else
+        f.uuiDiffRGB = nil
+        if f.uuiOrigRGB then fs:SetTextColor(unpack(f.uuiOrigRGB)) f.uuiOrigRGB = nil end
+    end
+end
+local function ReColor(f)
+    local c = f.uuiDiffRGB
+    local fs = c and HeaderFS(f)
+    if fs then fs:SetTextColor(c[1], c[2], c[3]) end
+end
+
 local function Decorate()
     if not db then return end
     local Q = db.quests
@@ -749,6 +792,13 @@ local function Decorate()
     for _, f in ipairs(HeaderFrames()) do
         local hname = HeaderName(f)
         local box = DecorateHeaderBox(f, hname and I.byName[hname] and hname)
+        ColorHeader(f, hname and I.byName[hname])
+        if not f.uuiColorHook and f.HookScript then
+            f.uuiColorHook = true
+            -- hovering repaints the header text; put our color back after
+            f:HookScript("OnLeave", ReColor)
+            f:HookScript("OnEnter", function(self) C_Timer.After(0, function() ReColor(self) end) end)
+        end
         local name = on and hname
         local z = name and I.byName[name]
         f.uuiZoneName = z and name or nil
@@ -1071,6 +1121,58 @@ function ns.QuestAdvertise(q, anchor)
 end
 
 local detailBtns
+-- the game's "Rewards" heading on the quest details page (nil when this quest shows none)
+local rewardsLabel
+local function RewardsLabel(host)
+    local function Is(r)
+        if not (r and r.GetObjectType and r:GetObjectType() == "FontString") then return false end
+        local s = r:GetText()
+        if not s or (issecretvalue and issecretvalue(s)) then return false end
+        return s == (REWARDS or "Rewards") or s == (QUEST_REWARDS or "Rewards") or s == "Rewards" or s == "Rewards:"
+    end
+    if rewardsLabel and rewardsLabel:IsVisible() then return rewardsLabel end
+    local function Find(f, depth)
+        for _, r in ipairs({ f:GetRegions() }) do if Is(r) and r:IsVisible() then return r end end
+        if depth <= 0 then return end
+        for _, c in ipairs({ f:GetChildren() }) do
+            if c:IsVisible() then
+                local r = Find(c, depth - 1)
+                if r then return r end
+            end
+        end
+    end
+    local ok, found = pcall(Find, host, 5)
+    rewardsLabel = ok and found or nil
+    return rewardsLabel
+end
+-- the important / skippable tag: next to "Rewards"; on quests without rewards, up in the button row
+local function PlaceChain(host)
+    local c = detailBtns and detailBtns.chain
+    if not c or not c.tag then return end
+    local label = RewardsLabel(host)
+    c:ClearAllPoints()
+    if label then
+        local parent = label:GetParent()
+        c:SetParent(parent)
+        c:SetFrameLevel(parent:GetFrameLevel() + 5)
+        local sw, w = label:GetStringWidth() or 60, label:GetWidth() or 0
+        local x = sw                                  -- where the word itself ends
+        local j = label:GetJustifyH()
+        if w > sw then
+            if j == "CENTER" then x = (w + sw) / 2 elseif j == "RIGHT" then x = w end
+        end
+        c:SetPoint("LEFT", label, "LEFT", x + 10, 0)
+        c:SetWidth(90)
+        c.text:SetText(c.tag)
+    else
+        local ask = detailBtns.uggo and detailBtns.uggo:IsShown()
+        c:SetParent(host)
+        c:SetFrameLevel(host:GetFrameLevel() + 20)
+        c:SetPoint("LEFT", ask and detailBtns.uggo or detailBtns.skip, "RIGHT", ask and 4 or 6, 0)
+        c:SetWidth(ask and 14 or 90)
+        c.text:SetText(ask and c.short or c.tag)      -- the row is narrow with Ask Uggo in it
+    end
+end
 local function DetailButtons()
     local df = _G.QuestMapFrame and QuestMapFrame.DetailsFrame
     local host = df or _G.QuestLogFrame
@@ -1138,6 +1240,29 @@ local function DetailButtons()
     end
     detailBtns.skip:SetShown(true)
     detailBtns.skip:GetScript("OnShow")(detailBtns.skip)
+    -- "Ask Uggo": only when Uggo is on and has notes on this quest (UggoAI\UggoQuestNotes.lua)
+    if not detailBtns.uggo then
+        local b = CreateFrame("Button", nil, host, "UIPanelButtonTemplate")
+        b:SetSize(66, 22)
+        b:SetText("Ask Uggo")
+        b:SetFrameLevel(host:GetFrameLevel() + 20)
+        b:SetPoint("LEFT", detailBtns.skip, "RIGHT", 4, 0)
+        b:SetScript("OnClick", function() if ns.UggoAskQuest then ns.UggoAskQuest(SelectedQuest()) end end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Ask Uggo")
+            GameTooltip:AddLine("Uggo has notes on this quest: where to hand it in and how to do it.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        detailBtns.uggo = b
+    end
+    local sel = SelectedQuest()
+    local ask = sel and ns.UggoHasQuest and ns.UggoHasQuest(sel.id) or false
+    detailBtns.uggo:SetShown(ask)
+    -- the header row is narrow: tighten the other buttons while Ask Uggo is there
+    detailBtns.lfg:SetWidth(ask and 72 or 84)
+    detailBtns.skip:SetWidth(ask and 52 or 64)
     -- where this quest leads: "important" (a dungeon, raid, attunement, class or sleeping bag quest, or on the way to
     -- one) or "skippable"
     if not detailBtns.chain then
@@ -1158,26 +1283,28 @@ local function DetailButtons()
         c:SetScript("OnLeave", function() GameTooltip:Hide() end)
         detailBtns.chain = c
     end
-    local c, q = detailBtns.chain, SelectedQuest()
+    local c, q = detailBtns.chain, sel
     local what, where
     if q and db.quests.skipChains and ns.QuestChain then
         what, where = ns.QuestChain(q.id, q.title, q.zone and q.zone.name, q.tag)
     end
     if what == "skippable" then
-        c.text:SetText("|cffff8c33skippable|r")
+        c.tag, c.short = "|cffff8c33skippable|r", "|cffff8c33-|r"
         c.head = "Skippable"
         c.tip = "This quest isn't a dungeon, raid, attunement, class or sleeping bag quest, and doesn't lead to one. "
             .. "Skipping it only costs its XP and reward."
     elseif what == "keep" then
-        c.text:SetText("|cffffd100important|r")
+        c.tag, c.short = "|cffffd100important|r", "|cffffd100!|r"
         c.head = "Important"
         local w = where or "a dungeon"
         local article = w:match("^an? ") or w:match("^the ")
         c.tip = "It is, or leads to, " .. (article and w or ("a quest for " .. w)) .. ". Worth doing."
     else
-        c.text:SetText("") c.tip = nil
+        c.text:SetText("") c.tip, c.tag = nil, nil
     end
-    c:SetShown(what ~= nil)
+    c:SetShown(what == "skippable" or what == "keep")
+    PlaceChain(host)
+    C_Timer.After(0.1, function() ns.Try("Quest log", PlaceChain, host) end)   -- once the game has laid out the rewards
 end
 ns.QuestSelected = function() return SelectedQuest() end
 
@@ -1519,7 +1646,8 @@ function ns.QuestFinderRefresh()
             local row = FinderRow(n)
             row.q = q
             local lr, lg, lb = 1, 0.82, 0
-            if GetQuestDifficultyColor and q.level then local c = GetQuestDifficultyColor(q.level) if c then lr, lg, lb = c.r, c.g, c.b end end
+            if ns.QuestLevelColor and q.level then lr, lg, lb = ns.QuestLevelColor(q.level)
+            elseif GetQuestDifficultyColor and q.level then local c = GetQuestDifficultyColor(q.level) if c then lr, lg, lb = c.r, c.g, c.b end end
             row.text:SetText(("|cff%02x%02x%02x%s%s|r"):format(lr * 255, lg * 255, lb * 255,
                 q.level and ("[" .. q.level .. "] ") or "", q.title))
             row.find:SetShown(hasBox)

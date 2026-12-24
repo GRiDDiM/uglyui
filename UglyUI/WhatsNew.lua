@@ -9,6 +9,14 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.18-beta", lines = {
+        "|cffffd200Spotlight|r - a reticle over your target, an arrow when it's off screen, and a marker on your own character. |cffffd200/uspot|r",
+        "|cffffd200Shopping list|r (|cffffd200/ushop|r) and |cffffd200recent buys|r at vendors and the auction house. Crafting's |cffffd200Level to|r says what to craft and buy to reach a skill.",
+        "|cffffd200Bank window|r with tabs by item type, and a gold V on soulbound gear you should vendor.",
+        "|cffffd200Graphics presets|r - Potato, Balanced, Superb or Auto, which holds your frame rate. |cffffd200/ugfx|r",
+        "|cffffd200Flight paths|r on the world map, enemy cast bars, and elites and rares that stand out.",
+        "The |cffffd200PANIC bar|r tops itself up and can call out fears and stuns in party chat. Zone names in the quest log show how hard their quests are.",
+    } },
     { version = "1.5.17-beta", lines = {
         "|cffffd200Dungeon swirls on the world map|r - every dungeon and raid entrance (Forever's new ones too) with name and levels. Click one and the arrow takes you there. Uggo knows them all: ask \"where is Blackmaw Hold\".",
         "|cffffd200Treasurer writ scanner|r - pick the zones you turn writs in at, it prices every writ and its item, shows the Coin Pouch and |cff33ff33profit|r, sorts by profit and greys out writs you've already turned in.",

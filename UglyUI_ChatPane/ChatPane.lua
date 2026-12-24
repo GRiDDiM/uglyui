@@ -315,6 +315,8 @@ local function Page(name) if ns.OpenConfigTab then ns.OpenConfigTab(name) else S
 QA_ITEMS = {
     { "Settings", "Trade_Engineering", function() Slash("UGLYUI", "") end, "/ugly" },
     { "Modules", "INV_Gizmo_01", function() Page("Modules") end, "Switch UglyUI's parts on and off" },
+    { "Themes", "INV_Misc_Gem_Variety_01", function() Page("Themes") end, "Pick UglyUI's look and colors" },
+    { "Shopping list", "INV_Misc_Note_01", function() if ns.ShopToggle then ns.ShopToggle() end end, "/ushop" },
     { "Gear check", "INV_Chest_Chain_05", function() Slash("UGLYUICHECK", "", "Gear & upgrades") end, "/ucheck" },
     { "Talents", "Ability_Marksmanship", function()
         if ns.ToggleTalents then ns.ToggleTalents(true) elseif ToggleTalentFrame then ToggleTalentFrame() end end, "N" },

@@ -34,6 +34,8 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\Spell_Fire_Fire", desc = "Loud 'GET OUT!' warnings when you stand in bad stuff or take a big hit." },
     { key = "plates", cat = "frames",   addon = "UglyUI_Nameplates",    name = "Nameplates",       data = "plates",   default = true,
       icon = "Interface\\Icons\\Ability_Warrior_BattleShout", desc = "Themed health bars over enemies, quest mob icons and quest sparkles." },
+    { key = "spot", cat = "combat",     addon = "UglyUI_Spotlight",     name = "Spotlight",        data = "spot",     default = true,
+      icon = "Interface\\Icons\\Ability_Hunter_SniperShot", desc = "A reticle over your target and a ring, outline, arrow or spotlight on your own character, so you can find both when the screen gets busy. /uspot" },
     { key = "fct", cat = "combat",      addon = "UglyUI_CombatText",    name = "Combat text",      data = "fct",      default = true,
       icon = "Interface\\Icons\\Ability_Warrior_Revenge", desc = "Floating damage and heal numbers with Minimal / Basic / Extravagant presets." },
     { key = "arrow", cat = "map",    addon = "UglyUI_Waypoint",      name = "Waypoint arrow",   data = "arrow",    default = true,

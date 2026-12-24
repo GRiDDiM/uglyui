@@ -73,6 +73,30 @@ local function SetNumber(fs, n, prefix)
     if not pcall(fs.SetText, fs, n) then fs:SetText("?") end
 end
 
+-- per second numbers: whole numbers, no decimals (12345, or 123k once it gets big)
+local function SetRate(fs, n)
+    if rawequal(n, nil) then fs:SetText("") return end
+    if not IsSecret(n) then
+        n = tonumber(n) or 0
+        if n >= 1e5 then fs:SetText(("%dk"):format(math.floor(n / 1e3 + 0.5)))
+        else fs:SetText(("%d"):format(math.floor(n + 0.5))) end
+        return
+    end
+    local ok, txt = pcall(string.format, "%d", n)   -- a number the game keeps secret can still be formatted
+    if ok and pcall(fs.SetText, fs, txt) then return end
+    SetNumber(fs, n)
+end
+
+-- per second for a row: the game's own number, or total / fight length when the game left it out (it does for
+-- other players now and then). Returns nil when neither can be read (secret values in a fight can't be divided).
+local function PerSec(src, dur)
+    local aps = src and src.amountPerSecond
+    if not rawequal(aps, nil) then return aps end
+    local t = src and src.totalAmount
+    if not rawequal(t, nil) and not IsSecret(t) and dur and not IsSecret(dur) and dur > 0 then return t / dur end
+    return nil
+end
+
 ---------------------------------------------------------------------------
 -- Reading the game's totals
 ---------------------------------------------------------------------------
@@ -329,16 +353,15 @@ Refresh = function()
         row:SetStatusBarColor(cr, cg, cb, me and 0.95 or 0.75)
         row.rank:SetText(i .. ".")
         if not pcall(row.name.SetText, row.name, src.name) then row.name:SetText("?") end
+        local aps = PerSec(src, dur)
         if mode.rate then
-            local aps = src.amountPerSecond
-            if rawequal(aps, nil) then aps = src.totalAmount end
-            SetNumber(row.value, aps)
+            if rawequal(aps, nil) then SetNumber(row.value, src.totalAmount) else SetRate(row.value, aps) end
             row.ps:Show()
             SetNumber(row.ps, src.totalAmount)   -- the total, in grey
-        elseif mode.ps and C.perSecond and not rawequal(src.amountPerSecond, nil) then
+        elseif mode.ps and C.perSecond and not rawequal(aps, nil) then
             SetNumber(row.value, src.totalAmount)
             row.ps:Show()
-            SetNumber(row.ps, src.amountPerSecond)
+            SetRate(row.ps, aps)
         else
             SetNumber(row.value, src.totalAmount)
             row.ps:SetText("")
@@ -360,14 +383,17 @@ local function Mini(f)
     if m then return m end
     m = CreateFrame("StatusBar", nil, f)
     m:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-    m:SetHeight(11)
+    m:SetHeight(15)
     m.edge = m:CreateTexture(nil, "BACKGROUND", nil, -1)
     m.edge:SetPoint("TOPLEFT", -1, 1) m.edge:SetPoint("BOTTOMRIGHT", 1, -1)
     m.bg = m:CreateTexture(nil, "BACKGROUND") m.bg:SetAllPoints()
-    m.label = m:CreateFontString(nil, "OVERLAY") m.label:SetFont(font, 9, "OUTLINE") m.label:SetPoint("LEFT", 3, 0)
-    m.value = m:CreateFontString(nil, "OVERLAY") m.value:SetFont(font, 9, "OUTLINE")
+    m.label = m:CreateFontString(nil, "OVERLAY") m.label:SetFont(font, 11, "OUTLINE") m.label:SetPoint("LEFT", 3, 0)
+    m.value = m:CreateFontString(nil, "OVERLAY") m.value:SetFont(font, 11, "OUTLINE")
     m.value:SetPoint("LEFT", m.label, "RIGHT", 4, 0)
-    m.rank = m:CreateFontString(nil, "OVERLAY") m.rank:SetFont(font, 9, "OUTLINE") m.rank:SetPoint("RIGHT", -3, 0)
+    m.ps = m:CreateFontString(nil, "OVERLAY") m.ps:SetFont(font, 10, "OUTLINE")
+    m.ps:SetPoint("LEFT", m.value, "RIGHT", 5, 0)
+    m.ps:SetTextColor(0.75, 0.75, 0.75)
+    m.rank = m:CreateFontString(nil, "OVERLAY") m.rank:SetFont(font, 11, "OUTLINE") m.rank:SetPoint("RIGHT", -3, 0)
     m.label:SetTextColor(0.75, 0.75, 0.8)
     m.rank:SetTextColor(1, 0.82, 0.3)
     minis[f] = m
@@ -375,6 +401,20 @@ local function Mini(f)
 end
 
 local function PlainString(v) return type(v) == "string" and not IsSecret(v) and v or nil end
+
+-- one person's numbers straight from the game by unit, so a party member's mini meter doesn't vanish in a fight
+-- (names and IDs come back secret then, so they can't be matched to the list)
+local BASE = { dps = MT.DamageDone, hps = MT.HealingDone }
+local function UnitSource(t, unit)
+    if not (DM and t and unit) or pastID then return nil end
+    local ok, s
+    if db.meter.session ~= "overall" and DM.GetCurrentCombatSessionSource then
+        ok, s = pcall(DM.GetCurrentCombatSessionSource, t, unit)
+    elseif DM.GetCombatSessionSourceFromType then
+        ok, s = pcall(DM.GetCombatSessionSourceFromType, ST.Overall or 0, t, UnitGUID(unit))
+    end
+    return ok and type(s) == "table" and s or nil
+end
 
 local function UpdateMini()
     local frames = {}
@@ -415,6 +455,32 @@ local function UpdateMini()
             end
         end
         local src = idx and list[idx]
+        local label, v, ps = mode.name, nil, nil
+        local vRate = false   -- is v a per-second number (then no decimals)
+        if src then
+            v = src.totalAmount
+            local aps = PerSec(src, s and s.durationSeconds)
+            if mode.rate then
+                if not rawequal(aps, nil) then v, ps, vRate = aps, src.totalAmount, true end
+            elseif mode.ps and db.meter.perSecond then
+                ps = aps
+            end
+        elseif f:IsShown() and f.unit and UnitExists(f.unit) then
+            -- not in the list we can read: ask the game for this unit directly (rate views by their total)
+            local u = UnitSource(mode.rate and (BASE[mode.key] or mode.type) or mode.type, f.unit)
+            if u and not rawequal(u.totalAmount, nil) then
+                src = u
+                v = u.totalAmount
+                ps = u.amountPerSecond
+                if mode.rate then
+                    if not rawequal(ps, nil) then v, ps, vRate = ps, u.totalAmount, true
+                    else label = (mode.key == "hps") and "Healing" or "Damage" end
+                elseif not (mode.ps and db.meter.perSecond) then
+                    ps = nil
+                end
+                idx = nil
+            end
+        end
         if src then
             m:ClearAllPoints()
             m:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -3)
@@ -423,13 +489,15 @@ local function UpdateMini()
             m.bg:SetColorTexture(0.04, 0.04, 0.06, 0.9)
             local ok, c = pcall(function() return RAID_CLASS_COLORS and RAID_CLASS_COLORS[src.classFilename] end)
             if ok and c then m:SetStatusBarColor(c.r, c.g, c.b, 0.6) else m:SetStatusBarColor(r, g, b, 0.6) end
-            local v = src.totalAmount
-            if mode.rate and not rawequal(src.amountPerSecond, nil) then v = src.amountPerSecond end
             pcall(m.SetMinMaxValues, m, 0, maxV or 1)
             if not pcall(m.SetValue, m, v or 0) then m:SetValue(0) end
-            m.label:SetText(mode.name)
-            SetNumber(m.value, v)
-            m.rank:SetText("#" .. idx)
+            m.label:SetText(label)
+            if vRate then SetRate(m.value, v) else SetNumber(m.value, v) end
+            if not rawequal(ps, nil) then
+                if vRate then SetNumber(m.ps, ps) else SetRate(m.ps, ps) end
+                m.ps:Show()
+            else m.ps:SetText("") m.ps:Hide() end
+            m.rank:SetText(idx and ("#" .. idx) or "")
             m:Show()
         else
             m:Hide()

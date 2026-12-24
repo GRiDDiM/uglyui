@@ -34,6 +34,7 @@ local UF = {
         barBack       = "grey",      -- "grey", "dark", "tinted"
         comboPoints   = true,
         targetDebuffs = true,        -- your debuffs (DoTs, shocks) in a row under the target frame
+        rankMark      = true,        -- elite / rare / boss targets: colored portrait ring + level and a tag over the portrait
         playerPoint   = { "TOPLEFT", "TOPLEFT", 24, -24 },
         targetPoint   = { "TOPLEFT", "TOPLEFT", 300, -24 },
         totPoint      = { "TOPLEFT", "TOPLEFT", 540, -40 },
@@ -298,12 +299,45 @@ local function UpdateCombo(f)
     end
 end
 
+
+-- elites, rares, rare elites and bosses: a colored tag, border and "+" so they stand out from normal mobs
+local RANKS = {
+    elite     = { "Elite", "+", 1, 0.78, 0.1 },
+    rare      = { "Rare", "R", 0.55, 0.8, 1 },
+    rareelite = { "Rare Elite", "R+", 0.85, 0.45, 1 },
+    worldboss = { "Boss", "", 1, 0.25, 0.1 },
+}
+local function UnitRank(unit)
+    if not UnitClassification then return end
+    local ok, c = pcall(UnitClassification, unit)
+    c = ok and Known(c)
+    return type(c) == "string" and RANKS[c] or nil
+end
+
 local function UpdateInfo(f)
     local u = f.unit
     if not Truthy(UnitExists(u)) then return end
     pcall(f.name.SetText, f.name, UnitName(u) or "")
     local lvl = Known(UnitLevel(u))
-    f.level.text:SetText((type(lvl) == "number" and lvl > 0) and lvl or "??")
+    local rank = (u == "target" or u == "targettarget") and db.frames.rankMark ~= false
+        and not Truthy(UnitIsPlayer(u)) and UnitRank(u) or nil
+    local lt = (type(lvl) == "number" and lvl > 0) and tostring(lvl) or "??"
+    f.level.text:SetText(rank and (lt .. rank[2]) or lt)
+    local br, bg, bb = ns.BorderRGB()
+    if rank then
+        f.ringRGB = { rank[3], rank[4], rank[5] }
+        f.level.ring:SetColorTexture(rank[3], rank[4], rank[5], 1)
+        f.level.text:SetTextColor(rank[3], rank[4], rank[5])
+    else
+        f.ringRGB = { br, bg, bb }
+        f.level.ring:SetColorTexture(br, bg, bb, 1)
+        f.level.text:SetTextColor(1, 1, 1)
+    end
+    if f.rankTag then
+        f.rankTag:SetText(rank and rank[1]:upper() or "")
+        if rank then f.rankTag:SetTextColor(rank[3], rank[4], rank[5]) end
+        f.rankTag:SetShown(rank and true or false)
+    end
     pcall(SetPortraitTexture, f.portrait, u)
 end
 
@@ -353,6 +387,12 @@ local function CreateUnitFrame(unit, name, mirrored, small, isParty)
     f.level.text = f.level:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.level.text:SetPoint("CENTER", 0.5, 0)
     f.level:SetShown(not small)
+    if unit == "target" or unit == "targettarget" then
+        f.rankTag = p:CreateFontString(nil, "OVERLAY")
+        f.rankTag:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", small and 8 or 10, "OUTLINE")
+        f.rankTag:SetPoint("BOTTOM", p, "TOP", 0, 1)
+        f.rankTag:Hide()
+    end
 
     if unit == "player" then
         local c = CreateFrame("Frame", nil, f)
@@ -688,7 +728,7 @@ function UF.apply()
         local row = F.partyLayout == "row"
         local fw, fh = 0, 0
         -- room for the damage meter's mini meter under each frame
-        local extra = (ns.MeterMiniOn and ns.MeterMiniOn()) and 14 or 0
+        local extra = (ns.MeterMiniOn and ns.MeterMiniOn()) and 20 or 0
         for i, f in ipairs(party) do
             LayoutUnitFrame(f, nil)
             f:SetScale(1)

@@ -879,18 +879,22 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
     Checkbox(p, L, -192, "Dungeon and raid reminders", "uggo.dungeons", "He tells you when a dungeon opens up at your level, "
         .. "about raid attunements around level 50, and when quests in your log look worth skipping.")
     Checkbox(p, L, -216, "Explain new quests", "uggo.newQuests", "When you pick up a quest he says in one line what it wants "
-        .. "(kill this, collect that, talk to someone), where it is and if it looks skippable - handy with auto-accept on.")
+        .. "(kill this, collect that, talk to someone), where it is, who to hand it in to (when he has notes) and if it looks skippable - handy with auto-accept on.")
     Checkbox(p, L, -240, "Combat calls", "uggo.combatCalls", "In a fight his bubble shows what to press next (with the spell's icon), "
         .. "when to switch to AoE (counts the enemies on you), interrupts, cooldowns that are ready and debuffs that fell off. "
         .. "Shaman and Rogue for now. Anything the game hides in combat is skipped, never guessed.")
     Checkbox(p, L, -264, "Log questions he can't answer", "uggo.logMissed", "He writes down questions he couldn't answer (and what you "
-        .. "teach him) in their own small file - no character names. |cffffd200/uggo missed|r shows the list, |cffffd200/uggo share|r says where the file is.")
+        .. "teach him), plus facts about quests he has no notes on, in their own small file - no character names. |cffffd200/uggo missed|r shows the list, |cffffd200/uggo share|r says where the file is.")
     Checkbox(p, L, -288, "Ask me to help train him", "uggo.trainHint", "When he can't answer, he asks you to pass the log to Ugly Shammy "
         .. "on CurseForge. With Uggo Link connected he only reminds you about once a week.")
     PushButton(p, L, -322, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
         "Show Uggo", "Brings him back if you closed him.")
     PushButton(p, L, -350, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
         "Tips again", "Forgets which first-time tips you've seen, so he shows them again.")
+    PushButton(p, R, -322, 206, "Uggo help & FAQ", function() if ns.OpenConfigTab then ns.OpenConfigTab("Uggo FAQ") end end,
+        "Uggo FAQ", "Setting him up, asking, teaching, combat calls, sending in his training log, all his commands.")
+    PushButton(p, R, -350, 206, "Uggo Link setup", function() if ns.OpenConfigTab then ns.OpenConfigTab("Uggo Link") end end,
+        "Uggo Link", "Connect Uggo to your own AI or a chatroom.")
     Heading(p, R, -90, "Using him")
     Note(p, R, -108, "Click his face (or What now?) for the next thing to do: hand in a quest, spend a talent point, "
         .. "sell junk, the best zone for XP...\n\nType a question in the box and press Enter: \"how do I repair\", "
@@ -1283,7 +1287,9 @@ PAGES[#PAGES + 1] = { "Unit Frames", function(p)
     Choice(p, R, -136, 206, "Bar background", "frames.barBack", ns.BAR_BACKS or { "grey", "dark", "tinted" },
         "What the empty part of a bar looks like. Grey = clearly different from any fill color (easiest to read). "
         .. "Dark = near black. Tinted = a dim shade of the bar's own color.")
-    Note(p, R, -170, "Your portrait ring pulses red when you drop under 25% health.\n\n"
+    Checkbox(p, R, -164, "Mark elite and rare targets", "frames.rankMark",
+        "Elite targets get a gold portrait ring, \"31+\" and ELITE over the portrait; rares silver-blue, rare elites purple, bosses red.")
+    Note(p, R, -196, "Your portrait ring pulses red when you drop under 25% health.\n\n"
         .. "Unlock the bars (General tab) to drag the frames - the target and party frames stay visible while unlocked so you can place them. "
         .. "Left-click a frame to target, right-click for the unit menu.")
 end }
@@ -1331,6 +1337,50 @@ PAGES[#PAGES + 1] = { "Layer", function(p)
         .. "layers get letters in the order you meet them: A, B, C... Server restarts renumber them, so old ones are forgotten "
         .. "after a few days.\n\nHover the tag for the ID and the other layers you've seen in that zone. |cffffd200/ulayer|r says it in chat.")
         :SetPoint("RIGHT", p, "RIGHT", -14, 0)
+end }
+
+PAGES[#PAGES + 1] = { "Graphics", function(p)
+    Heading(p, L, -6, "Graphics preset")
+    local presets = {
+        { "potato",   "Potato",   "Everything on the lowest. Best frame rate - for big fights, crowded cities or an old laptop." },
+        { "balanced", "Balanced", "Middle of the road: decent looks, steady frame rate." },
+        { "superb",   "Superb",   "Everything turned up. Pretty, but heavy." },
+        { "auto",     "Auto",     "Watches your frame rate: steps the graphics down when it drops under your target and back up "
+            .. "when there's room (after 30 seconds of it). Only changes out of combat, so fights never hitch." },
+        { "mine",     "My own settings", "Puts back the graphics you had before UglyUI changed anything." },
+    }
+    for i, e in ipairs(presets) do
+        local key, name = e[1], e[2]
+        Action(p, L, -24 - (i - 1) * 28, 206, function()
+            local on = Get("graphics.preset") == key
+            return on and ("|cff55ff55> " .. name .. " <|r") or name
+        end, function() if ns.GraphicsSet then ns.GraphicsSet(key) end end, name, e[3])
+    end
+    local status = Note(p, L, -172, "")
+    status:ClearAllPoints()
+    status:SetPoint("TOPLEFT", L, -172)
+    status:SetWidth(230)
+    local function St() return ns.GraphicsStatus and ns.GraphicsStatus() or "" end
+    Dynamic(status, St)
+    local live = CreateFrame("Frame", nil, p)
+    local acc = 0
+    live:SetScript("OnUpdate", function(_, el)
+        acc = acc + el
+        if acc > 1 then acc = 0; status:SetText(St()) end
+    end)
+
+    Heading(p, R, -6, "Auto")
+    Slider(p, R, -30, "Target frame rate", "graphics.target", 5, 30, 144, nil,
+        "The frame rate Auto tries to hold. If your game is capped (for example 60 with vertical sync), don't set this above the cap.")
+    Checkbox(p, R, -82, "Tell me when it changes", "graphics.chat", "A chat line each time Auto steps the graphics up or down.")
+    Checkbox(p, R, -106, "Raids & battlegrounds too", "graphics.raid",
+        "The game keeps a separate set of graphics for raids and battlegrounds. Leave this on so the presets cover both.")
+    PushButton(p, R, -136, 206, "Start Auto over", function() if ns.GraphicsReapply then ns.GraphicsReapply() end ns.SafeApply() end,
+        "Start over", "Auto goes back to the middle (6/10) and finds its level again. With another preset picked, puts it back "
+        .. "in case you changed settings in the game's own menu.")
+    Note(p, R, -176, "UglyUI saves your own graphics the first time you pick a preset - 'My own settings' puts them back.\n\n"
+        .. "Changes wait until you're out of combat.\n\n|cffffd200/ugfx potato|r, |cffffd200balanced|r, |cffffd200superb|r, "
+        .. "|cffffd200auto|r or |cffffd200off|r work from chat or a macro.")
 end }
 
 PAGES[#PAGES + 1] = { "Viewport", function(p)
@@ -1690,6 +1740,9 @@ PAGES[#PAGES + 1] = { "Bags", function(p)
         "Grey items whose whole stack sells for this much or less get the coin. 100 copper = 1 silver.")
     Checkbox(p, L, -364, "Also outgrown food and bandages", "bags.trashFood",
         "Food, drink and bandages 10 or more levels below you (and worth under 10 silver a stack) get the coin too.")
+    Checkbox(p, L, -388, "V on soulbound downgrades", "bags.boundVendor",
+        "A gold V (vendor it) on soulbound gear that's a downgrade for your spec - it can't go on the auction house. "
+        .. "Gear in one of your equipment sets never gets it, so keep off-spec gear in a set.")
     PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
     PushButton(p, R, -330, 206, "Bag upgrades...", function()
         if ns.ShowGoals then ns.ShowGoals("bags") else ns.P("bag upgrades come with the Goals module - turn it on in Modules, then restart WoW.") end
@@ -1712,6 +1765,12 @@ PAGES[#PAGES + 1] = { "Bank", function(p)
     Checkbox(p, L, -188, "Trade goods I don't use", "bags.bankRules.unusedMats",
         "Trade goods none of your recipes use (after the crafting helper has seen your profession once).")
     Checkbox(p, L, -212, "Soulbound gear, not an upgrade", "bags.bankRules.boundGear", "Soulbound gear that isn't better than what you wear - it can't go on the auction house.")
+    Heading(p, L, -246, "Bank window")
+    Checkbox(p, L, -266, "UglyUI bank window, with tabs", "bags.bankWindow",
+        "Your bank opens in UglyUI's window instead of the game's, with tabs by item type: All, Gear, Consumables, Trade goods, "
+        .. "Recipes, Quest and Other (empty ones hide). 'Game's bank' on it switches to the game's window for that visit - for buying "
+        .. "bank slots or the warband bank.")
+    Stepper(p, L, -292, "Columns", "bags.bankColumns", 1, 6, 24, nil, "How many slots wide the bank window is.")
     Heading(p, R, -6, "Never marked")
     Note(p, R, -24, "Your hearthstone, gathering and crafting tools, quest items, food, potions and other consumables, "
         .. "and trade goods your own recipes use.\n\n"
@@ -1762,6 +1821,20 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
         "After a bag scan at the auction house, a big letter on each item in your bags: A = auction it, V = vendor it, T = try it (nobody's selling).")
     Checkbox(p, L, -480, "Vendor list at vendors", "treasurer.vendorList",
         "At a vendor, a list of everything marked V with a checkbox each, and a 'Sell all marked' button. Unchecked items stay unchecked next time.")
+    Checkbox(p, L, -504, "Recent buys tab", "treasurer.recentList",
+        "A 'Recent buys' tab on that panel: your last 20 purchases. At a vendor that sells one, click it to buy the same amount again "
+        .. "(shift-click buys one batch). Right-click takes one off the list.")
+    Checkbox(p, L, -528, "Recent buys at the auction house too", "treasurer.recentAH",
+        "Beside the auction house window: what you bought there lately. Click one to find it in the Buy tab.")
+    Heading(p, L, -560, "Shopping list (/ushop)")
+    Checkbox(p, L, -580, "Pops up at vendors and the auction house", "treasurer.shopAuto",
+        "While something on your shopping list isn't bought yet, the list opens next to the vendor or auction house window. "
+        .. "At the auction house a click brings the item up; at a vendor that sells it a click buys what's left.")
+    Checkbox(p, L, -604, "Alt-click an item to add it", "treasurer.shopAlt",
+        "Alt-click any item - in your bags, at a vendor, at the auction house, a link in chat - to put one on your shopping list. "
+        .. "Mouse wheel over it in the list changes how many.")
+    PushButton(p, L, -632, 206, "Open shopping list", function() if ns.ShopToggle then ns.ShopToggle(true) end end,
+        "Shopping list", "Type items in (like '20 Heavy Leather'), Alt-click items anywhere, or send the crafting helper's 'Level to' list.")
     Checkbox(p, L, -408, "Theme the auction house", "treasurer.skinAH",
         "Dark backdrop, borders in your color and clean tabs on the auction house window. Turning it off fully needs a /reload.")
     Heading(p, R, -368, "Mailbox gold")
@@ -2162,20 +2235,27 @@ PAGES[#PAGES + 1] = { "PANIC Bar", function(p)
     Checkbox(p, L, -318, "Alarm sound", "panic.alertSound", "A short alarm when you drop under the low health line.")
     Checkbox(p, L, -342, "Big PANIC! banner", "panic.banner", "Flashes PANIC! in the middle of the screen when you drop low.")
 
+    Heading(p, L, -378, "Call it out")
+    Checkbox(p, L, -396, "Shout fear, sleep, banish, silence in party", "panic.ccShout", "When you get feared, put to sleep, banished or silenced, UglyUI says so in party chat, like \"Feared! (Psychic Scream, 8 sec)\", so your group knows. Party chat even in a raid, so only your own raid group sees it. Only while you're in a group.")
+    Checkbox(p, L, -420, "Stuns, charms and polymorphs too", "panic.ccStun", "Also call out stuns, charms, mind control, polymorph and other disorients.")
+
     Heading(p, R, -6, "Filling it")
     PushButton(p, R, -24, 206, "Fill empty slots for me", function() if ns.PanicFill then ns.PanicFill() end end,
         "Fill for me", "Puts your hearthstone, best healthstone, potions and bandages from your bags, plus class escapes "
         .. "(Vanish, Evasion, Sprint / Astral Recall, Healing Wave...) into the empty slots. Never replaces anything.")
-    Note(p, R, -56, "Or drag anything onto the buttons - spells, items, macros, mage food and water, mounts. "
-        .. "While the bars are locked, hold Alt to drag something off.")
-    local slots = Note(p, R, -110, "")
+    Checkbox(p, R, -52, "Top it up by itself", "panic.autoFill",
+        "When you get something new and useful (a better potion, bandages, an escape spell you just learned), it goes into "
+        .. "a free slot on its own, out of combat. Anything you take off stays off. Right-click the PANIC button to fill it any time.")
+    Note(p, R, -80, "Or drag anything onto the buttons - spells, items, macros, mage food and water, mounts. "
+        .. "While the bars are locked, hold Alt to drag something off. Right-click the PANIC button to fill empty slots.")
+    local slots = Note(p, R, -138, "")
     Dynamic(slots, function()
         local range, from = "?", nil
         if ns.PanicSlots then range, from = ns.PanicSlots() end
         return ("Uses action slots |cffffd200%s|r%s."):format(range,
             (from and from ~= "custom") and " (Blizzard's extra bar slots, which nothing else in UglyUI uses)" or "")
     end)
-    Choice(p, R, -150, 206, "First slot", "panic.start", { 0, 169, 157, 145, 37, 49, 61, 25, 13 },
+    Choice(p, R, -176, 206, "First slot", "panic.start", { 0, 169, 157, 145, 37, 49, 61, 25, 13 },
         "0 = automatic (recommended). Only change this if the PANIC bar shares slots with something you use. "
         .. "Each choice is the first of 12 slots in a row.")
 end }
@@ -2340,6 +2420,10 @@ PAGES[#PAGES + 1] = { "Nameplates", function(p)
     Stepper(p, L, -226, "Scale", "plates.scale", 0.05, 0.5, 2, "%.2f", "Overall size.")
     Checkbox(p, L, -256, "My debuffs on enemies", "plates.debuffs",
         "Your damage-over-time spells and debuffs above enemy nameplates and under the target frame. Also |cffffd200/uglydots|r.")
+    Checkbox(p, L, -280, "Enemy cast bars", "plates.castBars",
+        "What each enemy is casting, under its health bar: gold if you can interrupt it, gray if you can't, red when it gets interrupted.")
+    Checkbox(p, L, -304, "Mark elites and rares", "plates.rankMark",
+        "Elites get a gold border and glow, \"31+\" and an Elite tag; rares silver-blue (\"R\"), rare elites purple (\"R+\"), bosses red.")
 
     Heading(p, R, -6, "Quest highlights")
     Checkbox(p, R, -24, "Quest mob icons", "plates.questIcons", "A quest marker next to enemies you still need for a quest.")
@@ -2500,7 +2584,9 @@ PAGES[#PAGES + 1] = { "Quest log", function(p)
     Checkbox(p, R, -24, "Mark breadcrumb quests", "quests.logBread",
         "Quests that only send you to talk to someone somewhere else. The zone they send you to gets a blue \194\187, and 'new' if you've never been there.")
     Checkbox(p, R, -48, "Marks on the continent map", "quests.logMap", "The star and breadcrumb marks under the zone level ranges on the continent map.")
-    Checkbox(p, R, -206, "Mark dungeon headers", "quests.logDungeons",
+    Checkbox(p, R, -206, "Color zones by difficulty", "quests.logDiffColor",
+        "Each zone name in the quest log takes the average color of its quests: red = mostly too high for you, orange, yellow = right for your level, green = easy, grey = no XP left.")
+    Checkbox(p, R, -182, "Mark dungeon headers", "quests.logDungeons",
         "Dungeon and raid headers get a purple bar and a skull in the quest log, and a skull with a purple name in UglyUI's quest tracker.")
     Note(p, R, -84, "Blue \194\187 = a breadcrumb quest leads to this zone.\n|cff55ccffnew|r = you haven't explored any of it yet.\n"
         .. "If the zone has no header in your log yet, the header holding the breadcrumb shows where it goes.\n\n"
@@ -2563,7 +2649,14 @@ PAGES[#PAGES + 1] = { "World Map", function(p)
     Checkbox(p, R, -174, "Level ranges on zones", "worldmap.zoneLabels", "Writes each zone's level range on it, in the same color.")
     Stepper(p, R, -202, "'Next' within (levels)", "worldmap.zoneAhead", 1, 1, 10, nil,
         "Zones starting up to this many levels above you are orange; higher than that are red.")
-    PushButton(p, L, -288, 206, "Put the map back", function()
+    Stepper(p, R, -228, "Zone color strength", "worldmap.zoneStrength", 0.1, 0.3, 2, "%.1f",
+        "How bright the zone colors are. Over 1 stacks a second layer of color.")
+    Checkbox(p, R, -256, "Flight paths", "worldmap.flightPaths",
+        "Flight masters on zone and continent maps. Green = you have it, grey = not learned yet (talk to any flight master once so UglyUI knows "
+        .. "which ones this character has). Click one to pin it - the waypoint arrow takes you there.")
+    Checkbox(p, R, -280, "Flight path names", "worldmap.fpNames", "Their names under them on zone maps (continent maps show names on hover).")
+    Checkbox(p, R, -304, "Other faction's flight paths", "worldmap.fpEnemy", "Show the other faction's flight masters too.")
+    PushButton(p, L, -312, 206, "Put the map back", function()
         ns.GetDB().worldmap.point = nil
         ns.P("the map goes back to its normal spot the next time you open it (or /reload).")
     end, "Reset", "Forget where you dragged the map to.")
@@ -2646,6 +2739,60 @@ PAGES[#PAGES + 1] = { "Total Losers", function(p)
         .. "It's all private: nothing is posted or sent to anyone, they never know.")
 end }
 
+PAGES[#PAGES + 1] = { "Spotlight", function(p)
+    local RC = { "reaction", "class", "theme", "white", "red", "yellow", "green", "cyan", "purple", "orange", "pink" }
+    local MC = { "class", "theme", "white", "red", "yellow", "green", "cyan", "purple", "orange", "pink" }
+    Heading(p, L, -6, "Target reticle")
+    Checkbox(p, L, -24, "Reticle over my target", "spot.reticle",
+        "UglyUI's own reticle on whoever you target (not the game's raid markers). It rides on their nameplate, so nameplates need to be showing for them.")
+    Choice(p, L, -52, 206, "Style", "spot.rStyle", { "brackets", "crosshair", "ring", "diamond", "lock-on" }, "What the reticle looks like.")
+    Choice(p, L, -80, 206, "Color", "spot.rColor", RC,
+        "Reaction: red for enemies, yellow for neutral, green for friendly. Class: class color for players. Theme: your UglyUI border color.")
+    Slider(p, L, -110, "Size", "spot.rSize", 0.05, 0.4, 3, "%.2f", "How big the reticle is.")
+    Slider(p, L, -148, "Opacity", "spot.rAlpha", 0.05, 0.2, 1, "%.2f", "How solid the reticle is.")
+    Slider(p, L, -186, "Height", "spot.rHeight", 5, -250, 80, "%d",
+        "Moves the reticle up or down from their nameplate. 0 = on the nameplate, lower numbers = down on their body.")
+    Checkbox(p, L, -228, "Spin", "spot.rSpin", "Slowly turns the reticle (not the brackets style).")
+    Checkbox(p, L, -252, "Lock-on effect", "spot.rLock", "The reticle shrinks onto a new target.")
+    Checkbox(p, L, -276, "Pulse", "spot.rPulse", "The reticle gently throbs.")
+    Checkbox(p, L, -300, "Friendly targets too", "spot.rFriendly", "Off: only enemies get the reticle.")
+    Checkbox(p, L, -324, "Only in combat", "spot.rCombat", "Hide the reticle when you're not fighting.")
+    Checkbox(p, L, -348, "Arrow when my target is off screen", "spot.edgeArrow",
+        "When your target goes off the screen, an arrow at that edge (up, down, left or right) shows which way to turn, "
+        .. "instead of the reticle sitting at the edge. Also |cffffd200/uspot arrows|r.")
+
+    Heading(p, R, -6, "Marker on me")
+    Checkbox(p, R, -24, "Mark my character", "spot.me", "Something around your own character so you can find yourself in a busy fight.")
+    Choice(p, R, -52, 206, "Style", "spot.mStyle", { "ring", "outline", "arrow", "ring & arrow", "spotlight" },
+        "Ring: at your feet. Outline: a glowing oval around you. Arrow: over your head. Spotlight: darkens the screen around you.")
+    Choice(p, R, -80, 206, "Color", "spot.mColor", MC, "Class: your class color. Theme: your UglyUI border color.")
+    Slider(p, R, -110, "Size", "spot.mSize", 0.05, 0.4, 3, "%.2f", "How big the marker is.")
+    Slider(p, R, -148, "Opacity", "spot.mAlpha", 0.05, 0.1, 1, "%.2f", "How solid the marker is.")
+    Slider(p, R, -186, "Nudge up / down", "spot.mY", 2, -200, 200, "%d",
+        "If the marker sits too high or low on your character, move it here.")
+    Slider(p, R, -224, "Spotlight darkness", "spot.mDim", 0.05, 0.1, 0.9, "%.2f", "How dark the spotlight style makes the rest of the screen.")
+    Checkbox(p, R, -266, "Pulse", "spot.mPulse", "The marker gently fades in and out.")
+    Checkbox(p, R, -290, "Only in combat", "spot.mCombat", "Show the marker only while you're fighting.")
+
+    local GC = { "dark green", "white", "green", "red", "yellow", "cyan", "blue", "purple", "orange", "pink", "off" }
+    Heading(p, R, -330, "My group by role")
+    Checkbox(p, R, -348, "Mark my group by role", "spot.roles", "The same ring and arrow on the people in your group, colored by "
+        .. "their role. They hang off their nameplates, so friendly nameplates need to be on (Shift-V). The game locks friendly "
+        .. "nameplates inside dungeons and raids, so the marks only show out in the world. Roles come from the group finder or the "
+        .. "group leader's role check; people with no role get no mark.")
+    Choice(p, R, -376, 206, "Tank", "spot.roleTank", GC, "Color for tanks. Off = no mark.")
+    Choice(p, R, -404, 206, "Healer", "spot.roleHeal", GC, "Color for healers. Off = no mark.")
+    Choice(p, R, -432, 206, "DPS", "spot.roleDps", GC, "Color for damage dealers. Off = no mark.")
+    Choice(p, R, -460, 206, "Style", "spot.roleStyle", { "ring", "arrow", "ring & arrow" }, "Ring at their feet, arrow over their head, or both.")
+    Slider(p, R, -490, "Ring height", "spot.roleY", 5, -250, 0, "%d", "Moves their ring up or down from their nameplate.")
+    local function NoteL(...) local t = Note(...) t:SetPoint("RIGHT", p, "LEFT", R - 14, 0) return t end
+    NoteL(p, L, -362, "The reticle needs nameplates showing for your target: |cffffd200V|r for enemies, |cffffd200Shift-V|r for friendly players and NPCs. "
+        .. "Friendly nameplates in dungeons are locked by the game, so friendly targets there get no reticle.\n\n"
+        .. "The game doesn't tell addons where your character is on screen, so your marker uses a camera guess (the same one as the pets). "
+        .. "It follows your zoom; if you tilt the camera a lot it can sit a bit off - use Nudge. Hidden in first person, on flight paths and in vehicles. "
+        .. "|cffffd200/uspot test|r shows what it can see.")
+end }
+
 PAGES[#PAGES + 1] = { "Blizzard UI", function(p)
     Heading(p, L, -6, "Hide Blizzard UI pieces")
     Checkbox(p, L, -24, "Main action bar", "hideMainBar", "The default bottom action bar (its spells stay in their slots).")
@@ -2676,12 +2823,47 @@ local function ScrollText(p, top, text)
     fs:SetSpacing(3)
     fs:SetText(text)
     child:SetHeight(fs:GetStringHeight() + 20)
+    -- a slim scrollbar on the right, shown only when the text is longer than the box
+    local bar = CreateFrame("Slider", nil, sf)
+    bar:SetOrientation("VERTICAL")
+    bar:SetPoint("TOPRIGHT", sf, "TOPRIGHT", -3, -4)
+    bar:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", -3, 4)
+    bar:SetWidth(8)
+    bar.bg = bar:CreateTexture(nil, "BACKGROUND")
+    bar.bg:SetAllPoints()
+    bar.bg:SetColorTexture(1, 1, 1, 0.06)
+    local thumb = bar:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(8, 40)
+    local tr, tg, tb = ns.BorderRGB()
+    thumb:SetColorTexture(tr, tg, tb, 0.85)
+    bar:SetThumbTexture(thumb)
+    bar:SetValueStep(1)
+    bar:SetObeyStepOnDrag(false)
+    local function Max() return math.max(0, child:GetHeight() - sf:GetHeight()) end
+    local busy
+    local function Refresh()
+        child:SetHeight(fs:GetStringHeight() + 20)
+        local max = Max()
+        bar:SetMinMaxValues(0, max)
+        bar:SetShown(max > 1)
+        if max > 1 then
+            -- thumb size shows how much of the text fits
+            local h = sf:GetHeight()
+            thumb:SetHeight(math.max(24, (h - 8) * h / math.max(h, child:GetHeight())))
+        end
+        if sf:GetVerticalScroll() > max then sf:SetVerticalScroll(max) end
+        busy = true bar:SetValue(sf:GetVerticalScroll()) busy = false
+    end
+    bar:SetScript("OnValueChanged", function(_, v) if not busy then sf:SetVerticalScroll(v) end end)
     sf:EnableMouseWheel(true)
     sf:SetScript("OnMouseWheel", function(self, d)
-        local max = math.max(0, child:GetHeight() - self:GetHeight())
-        self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - d * 40)))
+        local v = math.max(0, math.min(Max(), self:GetVerticalScroll() - d * 40))
+        self:SetVerticalScroll(v)
+        busy = true bar:SetValue(v) busy = false
     end)
-    sf:SetScript("OnShow", function() child:SetHeight(fs:GetStringHeight() + 20) end)
+    sf:SetScript("OnShow", function() Refresh() C_Timer.After(0, Refresh) end)
+    sf:SetScript("OnSizeChanged", function() C_Timer.After(0, Refresh) end)
+    C_Timer.After(0, Refresh)
     return sf
 end
 
@@ -2716,6 +2898,7 @@ local HELP = table.concat({
     Q("Waypoint arrow") .. "Points at your map pin, else your tracked quest, else the closest quest objective. /uway 45 62 pins a spot on your current map.",
     Q("Can Uggo talk to my own AI?") .. "Yes, through Uggo Link: a companion addon you install plus a small sync program on your PC. Uggo himself stays offline. /ugly > Uggo Link has the guide and copy-ready prompts.",
     Q("Where does Uggo's knowledge come from?") .. "A built-in list of checked answers, plus answers learned from real questions players asked him that he couldn't answer yet. Those are researched and checked by AI agents against sources before they ship, and nothing personal ever goes in. /ugly > Uggo shows the current count. The optional UggoAI addon adds more.",
+    Q("Can Uggo help with my quests?") .. "Yes, with nothing to set up. Open a quest in your quest log and click Ask Uggo: he says who to hand it in to, where, and how to do it, and can pin the spot. The button only shows on quests he has notes on. You can also ask him by name (/uggo where do I turn in The Night Watch), and /uggo quests lists the ones in your log he knows. More quests come with Ugly Uggo AI updates.",
     Q("Can I teach Uggo?") .. "Yes: /uggo teach your question = your answer. Your answers stay on your PC and beat his built-in ones. /uggo taught lists them, /uggo forget drops one.",
     Q("PANIC bar") .. "The red PANIC button in the corner opens a bar for the stuff you don't keep on your main bars - hearthstone, healthstone, potions, food and water, escapes. Click it (works in combat) or give it a keybind. It pulses when your health is low, and opens by itself when you're low out of combat.",
     " ",
@@ -2748,7 +2931,7 @@ local UGGO_LINK_HELP = table.concat({
     "|cff4fe8ffWHAT IT IS|r",
     "Uggo works offline - WoW addons can't go on the internet. Uggo Link lets a companion addon you install yourself hand him messages from something outside WoW (your AI, a Discord bot, a chatroom, a home server) and queue your replies back. With no companion installed it does nothing and shows nothing.",
     "|cff4fe8ffWHAT UGGO KNOWS|r",
-    Q("Built in") .. "A checked list of answers, plus answers he learned from real questions players asked him (they come with Ugly Uggo AI updates). Help > Uggo shows how many and where they came from.",
+    Q("Built in") .. "A checked list of answers, plus answers he learned from real questions players asked him (they come with Ugly Uggo AI updates). /ugly > Uggo shows how many and where they came from.",
     Q("Ugly Uggo AI") .. "Uggo's own addon (folder UggoAI): install it next to UglyUI to have him. /uggoai shows its version.",
     Q("What you teach him") .. "Your own answers always win. See TRAIN HIM below.",
     Q("Your AI") .. "With a companion, questions he still can't answer go to your AI, and its replies show in /uggo link.",
@@ -2790,18 +2973,59 @@ local function ShowCopyBox(text)
 end
 PAGES[#PAGES + 1] = { "Uggo Link", function(p)
     Heading(p, L, -6, "Uggo Link - your AI, chatrooms and Uggo's knowledge")
-    for i, pr in ipairs(UGGO_LINK_PROMPTS) do   -- two rows of three; the last slot is the window button
-        local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-        PushButton(p, L + col * 216, -28 - row * 26, 206, "Prompt: " .. pr[1], function() ShowCopyBox(pr[3]) end, pr[1], pr[2] .. " Copies it so you can paste it into your AI.")
+    for i, pr in ipairs(UGGO_LINK_PROMPTS) do   -- three rows of two (fits the page); the last slot is the window button
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        PushButton(p, L + col * 246, -28 - row * 26, 240, "Prompt: " .. pr[1], function() ShowCopyBox(pr[3]) end, pr[1], pr[2] .. " Copies it so you can paste it into your AI.")
     end
-    PushButton(p, L + 2 * 216, -54, 206, "Open Uggo Link window", function() if ns.UggoLink then ns.UggoLink.Show() end end,
+    PushButton(p, L + 246, -80, 240, "Open Uggo Link window", function() if ns.UggoLink then ns.UggoLink.Show() end end,
         "Uggo Link", "Opens the Uggo Link window (/uggo link). Needs a companion addon.")
-    ScrollText(p, -88, UGGO_LINK_HELP)
+    ScrollText(p, -114, UGGO_LINK_HELP)
 end }
 
 PAGES[#PAGES + 1] = { "Help / FAQ", function(p)
     Heading(p, L, -6, "Help & FAQ")
     ScrollText(p, -26, HELP)
+end }
+
+local UGGO_FAQ = table.concat({
+    "|cff4fe8ffSETTING HIM UP|r",
+    Q("I don't see Uggo") .. "He's his own addon now: install |cffffd200Ugly Uggo AI|r from CurseForge next to UglyUI (it needs UglyUI), then restart WoW. "
+        .. "If he's installed but hidden, type |cffffd200/uggo|r. If he's still missing, check that Uggo is ticked in /ugly > Modules.",
+    Q("He's in a bad spot") .. "Drag his face to move him. |cffffd200/uggo home|r puts him back above your chat.",
+    Q("He talks too much / too little") .. "/ugly > Uggo > How chatty. Quiet: only when you click him or ask. Normal: first-time tips and important nudges. "
+        .. "Chatty: also offers your next step every few minutes.",
+    Q("Shrink him or hide him") .. "Right-click his face or the _ to shrink him to a head - it bounces when he has something to say. The x hides him; /uggo brings him back.",
+    "|cff4fe8ffUSING HIM|r",
+    Q("What now?") .. "Click his face or What now? for the best few things to do right now. Click again for the next few. "
+        .. "This zone, Town and Dungeons narrow it down.",
+    Q("Asking a question") .. "Type in his box and press Enter, or |cffffd200/uggo how do I repair|r. Plain words work: \"where do I turn in\", \"what are combo points\".",
+    Q("He doesn't know something") .. "He says so instead of guessing. Click |cffffd200Ask in chat|r to put your question in guild or group chat (you press Enter), "
+        .. "try other words, or teach him your own answer.",
+    Q("Teach him") .. "|cffffd200/uggo teach where is the mailbox = next to the inn|r. Your answers always beat his. "
+        .. "|cffffd200/uggo taught|r lists them, |cffffd200/uggo forget|r drops one.",
+    Q("Combat calls") .. "Shaman and Rogue for now: in a fight his bubble shows what to press next, when to switch to AoE, interrupts and buffs that fell off. "
+        .. "Switch it off on /ugly > Uggo > Combat calls.",
+    Q("He told me something wrong") .. "WoW Forever changes things, and his answers are checked but not perfect. Teach him the right answer, "
+        .. "and tell Ugly Shammy in the CurseForge comments so the next update fixes it for everyone.",
+    "|cff4fe8ffHELP TRAIN HIM|r",
+    Q("What he writes down") .. "Questions he couldn't answer and what you teach him - never character names - in "
+        .. "WTF\\Account\\<ACCOUNT>\\SavedVariables\\UggoAI.lua. |cffffd200/uggo missed|r shows the list.",
+    Q("Send it in") .. "|cffffd200/uggo share|r says where the file is. Send it to Ugly Shammy on CurseForge: his new answers come in Ugly Uggo AI updates.",
+    Q("Coming from an older UglyUI") .. "Your settings stay, and his old training log moves over by itself the first time Ugly Uggo AI loads.",
+    "|cff4fe8ffCOMMANDS|r",
+    "|cffffd200/uggo|r show him  -  |cffffd200/uggo <question>|r ask  -  |cffffd200/uggo home|r move him back  -  |cffffd200/uggo teach q = a|r  -  "
+        .. "|cffffd200/uggo taught|r  -  |cffffd200/uggo forget|r  -  |cffffd200/uggo missed|r  -  |cffffd200/uggo share|r  -  |cffffd200/uggo link|r  -  |cffffd200/uggoai|r version",
+    "|cff4fe8ffMORE|r",
+    Q("Connect him to your own AI or a chatroom") .. "That's Uggo Link - see the Uggo Link page.",
+}, "\n\n")
+
+PAGES[#PAGES + 1] = { "Uggo FAQ", function(p)
+    Heading(p, L, -6, "Uggo - help & FAQ")
+    PushButton(p, L, -28, 206, "Uggo settings", function() if ns.OpenConfigTab then ns.OpenConfigTab("Uggo") end end,
+        "Uggo settings", "Back to Uggo's settings.")
+    PushButton(p, L + 216, -28, 206, "Uggo Link setup", function() if ns.OpenConfigTab then ns.OpenConfigTab("Uggo Link") end end,
+        "Uggo Link", "Connect Uggo to your own AI or a chatroom.")
+    ScrollText(p, -60, UGGO_FAQ)
 end }
 
 PAGES[#PAGES + 1] = { "About", function(p)
@@ -2838,10 +3062,11 @@ end }
 local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
-    { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
+    { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Spotlight", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
     { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Fishing", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Layer", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends", "Total Losers" } },
-    { name = "Look & sound",   pages = { "Viewport", "Fanfare", "Sound & Voice", "Games", "Pets" } },
-    { name = "Help",           pages = { "Uggo", "Uggo Link", "Debug", "Help / FAQ", "About" } },
+    { name = "Look & sound",   pages = { "Graphics", "Viewport", "Fanfare", "Sound & Voice", "Games", "Pets" } },
+    { name = "Uggo",           pages = { "Uggo", "Uggo FAQ", "Uggo Link" } },   -- Ugly Uggo AI: his own section, easy to find
+    { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
 }
 local PAGE_ORDER, PAGE_GROUP = {}, {}
 for gi, g in ipairs(PAGE_GROUPS) do
@@ -2852,7 +3077,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Spotlight"] = "spot",
 }
 do
     local rank = {}
@@ -3038,6 +3263,7 @@ local TAB_ICONS = {
     ["Games"]       = "Interface\\Icons\\Spell_Fire_Volcano",
     ["Pets"]        = "Interface\\Icons\\Ability_Hunter_BeastCall",
     ["Uggo"]        = "Interface\\Icons\\INV_Gizmo_02",
+    ["Uggo FAQ"]    = "Interface\\Icons\\INV_Misc_Book_09",
     ["Fishing"]     = "Interface\\Icons\\Trade_Fishing",
     ["Rotation"]    = "Interface\\Icons\\INV_Misc_Book_07",
     ["Controller"]  = "Interface\\Icons\\INV_Gizmo_01",
@@ -3046,6 +3272,7 @@ local TAB_ICONS = {
     ["Style"]       = "Interface\\Icons\\INV_Misc_Gem_Sapphire_02",
     ["Unit Frames"] = "Interface\\Icons\\INV_Misc_Head_Human_01",
     ["Minimap"]     = "Interface\\Icons\\INV_Misc_Map_01",
+    ["Graphics"]    = "Interface\\Icons\\INV_Misc_Spyglass_03",
     ["Viewport"]    = "Interface\\Icons\\Spell_Nature_LightningShield",
     ["Ticker"]      = "Interface\\Icons\\INV_Scroll_03",
     ["XP Bar"]      = "Interface\\Icons\\Spell_Lightning_LightningBolt01",
@@ -3079,6 +3306,7 @@ local TAB_ICONS = {
     ["Chat Pane"]   = "Interface\\Icons\\INV_Letter_02",
     ["Friends"]     = "Interface\\Icons\\INV_Misc_GroupNeedMore",
     ["Total Losers"] = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
+    ["Spotlight"]   = "Interface\\Icons\\Ability_Hunter_SniperShot",
     ["Debug"]       = "Interface\\Icons\\INV_Misc_Wrench_01",
     ["Talents"]     = "Interface\\Icons\\Ability_Marksmanship",
 }
@@ -3340,6 +3568,54 @@ local function BuildConfig()
     end
     cfg.LayoutTabs = LayoutTabs
     LayoutTabs()
+
+    -- Newest window on top: a window that opens while the settings are up (Uggo Link, Goals, the rotation helper...)
+    -- would sit under them, since most use the same or a lower layer. While the settings are open we watch for
+    -- windows that appear and lift them above the settings (and put their layer back when they close).
+    -- Protected (Blizzard secure) frames are left alone.
+    do
+        local seen, t, lifted = {}, 0, {}
+        local LIFT = { BACKGROUND = true, LOW = true, MEDIUM = true, HIGH = true, DIALOG = true }
+        local function Lift(f)
+            if f == cfg or (f.IsForbidden and f:IsForbidden()) or (f.IsProtected and f:IsProtected()) then return end
+            local st = f:GetFrameStrata()
+            if not LIFT[st] or f:GetWidth() < 120 or f:GetHeight() < 80 then return end   -- only real windows, not bars and buttons
+            if not f.uglyLiftHooked then
+                f.uglyLiftHooked = true
+                f:HookScript("OnHide", function(self)
+                    if self.uglyLiftFrom and not InCombatLockdown() then self:SetFrameStrata(self.uglyLiftFrom) end
+                    self.uglyLiftFrom = nil
+                end)
+            end
+            f.uglyLiftFrom = f.uglyLiftFrom or st
+            lifted[f] = true
+            f:SetFrameStrata("FULLSCREEN_DIALOG")
+            f:Raise()
+        end
+        local function Snapshot()
+            wipe(seen)
+            for _, f in ipairs({ UIParent:GetChildren() }) do if f:IsShown() then seen[f] = true end end
+        end
+        cfg:HookScript("OnShow", Snapshot)
+        -- settings closed: windows that are still open go back to their own layer
+        cfg:HookScript("OnHide", function()
+            for f in pairs(lifted) do
+                if f.uglyLiftFrom and not InCombatLockdown() then pcall(f.SetFrameStrata, f, f.uglyLiftFrom) f.uglyLiftFrom = nil end
+            end
+            wipe(lifted)
+        end)
+        cfg:HookScript("OnUpdate", function(_, el)
+            t = t + el
+            if t < 0.25 then return end
+            t = 0
+            if InCombatLockdown() then return end
+            for _, f in ipairs({ UIParent:GetChildren() }) do
+                local shown = f:IsShown()
+                if shown and not seen[f] then pcall(Lift, f) end
+                seen[f] = shown or nil
+            end
+        end)
+    end
 
     cfg:SetScript("OnHide", function()
         ns.ExitBindMode()
