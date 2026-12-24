@@ -26,6 +26,7 @@ ns.UGGO_KB = {
     { k = "quest quests yellow exclamation mark question how to get", a = "A yellow ! above someone means they have a quest. A yellow ? means you can hand one in. A gray ? means it isn't finished yet." },
     { k = "quest log journal list l", a = "Press L for your quest log. Each zone shows how many quests you have there, and a gold star marks the best zone for XP right now.", act = "questlog" },
     { k = "quest too hard red orange color level difficulty", a = "Quest and enemy colors show difficulty: red is way too hard, orange is hard, yellow is right for you, green is easy, gray gives almost no XP." },
+    { k = "notes ask button quest info details", a = "I keep notes on lots of quests: who to hand them in to, where, and how to do them. Open a quest in your quest log and click Ask Uggo (it shows when I have notes), or ask me about it by name.", act = "questlog" },
     { k = "abandon quest drop delete cancel quest", a = "Open the quest log (L), pick the quest and click Abandon. You can pick it up again from the same person later." },
     { k = "where turn in hand in finished complete done quest", a = "Finished quests turn gold on the map. Click the quest in the tracker and the arrow points you straight there.", act = "turnin" },
     { k = "die died dead death ghost corpse spirit release", a = "Click Release Spirit, then run your ghost back to your body (the arrow on the minimap) and click Resurrect. The Spirit Healer revives you on the spot, but costs extra gear damage and a weakness debuff." },

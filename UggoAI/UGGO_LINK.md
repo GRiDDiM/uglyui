@@ -101,6 +101,8 @@ Any language and any schedule. Every few minutes it should:
 - **Built in:** a checked list of answers plus answers learned from real questions players asked him. They ship with UglyUI
   (`UggoData.lua`, `UggoLearned.lua`). /ugly > Help > Uggo shows how many and where they came from.
 - **UggoAI (optional):** a separate addon with more answers. Install it next to UglyUI for a smarter Uggo, or skip it.
+- **Quest notes:** who to hand a quest in to, where, and how to do it (`UggoQuests.lua`). Nothing to set up: open a quest in your log and
+  click **Ask Uggo** (it shows when he has notes), ask him about a quest by name, or type `/uggo quests`. New quests arrive with updates.
 - **What you teach him:** `/uggo teach where is the mailbox = next to the inn`. These answers are saved on your PC in UglyUI's settings and
   always win. `/uggo taught` lists them, `/uggo forget <question or number>` drops one.
 - **Your AI:** a provider with `missed(question)` gets what he can't answer; one with `taught(question, answer)` hears what you teach him,
@@ -108,7 +110,8 @@ Any language and any schedule. Every few minutes it should:
 
 ## Help train Uggo (send your log)
 
-Uggo writes down every question he can't answer, plus whatever you teach him, in his own small file. It has
+Uggo writes down every question he can't answer, whatever you teach him, and facts about quests he has no notes on yet
+(title, objectives, who starts it and who you hand it in to, and where they stand) in his own small file. It has
 no character names and nothing else from your settings. `/uggo missed` lists it, `/uggo missed clear` empties it,
 `/uggo share` tells you what to send. Switch it off in /ugly > Uggo ("Log questions he can't answer").
 
@@ -116,7 +119,7 @@ Send these to **Ugly Shammy on CurseForge** (UglyUI page, author uUIDev). Type `
 
 | File | Who | What's in it |
 |---|---|---|
-| `WTF\Account\<ACCOUNT>\SavedVariables\UggoAI.lua` | Everyone | `UggoTrainingDB`: missed questions (times asked, zone, level, class, faction, UglyUI version, Link on/off) and taught answers |
+| `WTF\Account\<ACCOUNT>\SavedVariables\UggoAI.lua` | Everyone | `UggoTrainingDB`: missed questions (times asked, zone, level, class, faction, UglyUI version, Link on/off), taught answers, and quest facts he doesn't have yet |
 | Your companion's `WTF\...\SavedVariables\<Companion>.lua` | Uggo Link users, optional | The questions it passed to your AI (`missed`) |
 | Your companion's `Interface\AddOns\<Companion>\Inbox.lua` | Uggo Link users, optional | Your AI's answers. May hold private chat, so look it over first |
 

@@ -1,5 +1,15 @@
 # Ugly Uggo AI changelog
 
+## 1.0.1-beta
+- **Uggo has quest notes.** He knows who to hand in 145 quests to and where, with how-to tips for 44 of them (Mor'Ladim, The Missing Diplomat, the Gnomeregan quests and more). Click **Ask Uggo** on a quest in your quest log (needs UglyUI 1.5.18), ask him about it by name, or type `/uggo quests`. He can pin the hand-in on your map.
+- **33 new answers**, like how to make a campfire, where to train Leatherworking past 150, what dual spec costs, how to use a Tanning Rack, and what words like BoP, OOM, kiting and LFM mean.
+- **New look:** a white comic speech bubble with black text and buttons to match (`/uggo bubble dark` for the old look). The bubble fades when you're not using it (`/uggo fade 0` keeps it up).
+- **Follow-up questions work.** He remembers your last few questions, so "and in Thunder Bluff?" makes sense. Say "no" or click "Not it" and he tries another answer. When he isn't sure, he asks what you meant.
+- **Share and Ask in chat.** Share his answer in party, guild or another channel, or put a question he can't answer in your chat box to ask real people. Common questions are in one FAQ list now.
+- He can tell you what's in your bags, where to level, and what things cost from your last auction house scans.
+- **Combat calls** keep track of your own casts, so he won't nag about a Flame Shock you just cast. If he has no calls for your class or spec, he tucks himself away during fights.
+- His training log now also notes facts about quests he doesn't know yet (quest text, NPCs and where they stand, no character names). Same on/off switch as before.
+
 ## 1.0.0-beta
 - Uggo, UglyUI's little helper bot, is his own addon now. Install it next to UglyUI (it needs UglyUI) to have him.
 - Everything he did before comes along: What now?, answers to questions in plain words, first-time tips, combat calls for Shaman and Rogue, Uggo Link and /uggo teach.
