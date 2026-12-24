@@ -2764,7 +2764,7 @@ PAGES[#PAGES + 1] = { "Spotlight", function(p)
     Heading(p, R, -6, "Marker on me")
     Checkbox(p, R, -24, "Mark my character", "spot.me", "Something around your own character so you can find yourself in a busy fight.")
     Choice(p, R, -52, 206, "Style", "spot.mStyle", { "ring", "outline", "arrow", "ring & arrow", "spotlight" },
-        "Ring: at your feet. Outline: a glowing oval around you. Arrow: over your head. Spotlight: darkens the screen around you.")
+        "Ring: at your feet. Outline: the game's own outline around your body (the game picks its color and thickness; in Ghost Wolf you get the arrow instead). Arrow: over your head. Spotlight: darkens the screen around you.")
     Choice(p, R, -80, 206, "Color", "spot.mColor", MC, "Class: your class color. Theme: your UglyUI border color.")
     Slider(p, R, -110, "Size", "spot.mSize", 0.05, 0.4, 3, "%.2f", "How big the marker is.")
     Slider(p, R, -148, "Opacity", "spot.mAlpha", 0.05, 0.1, 1, "%.2f", "How solid the marker is.")

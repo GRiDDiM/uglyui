@@ -3,9 +3,10 @@
 --   * a reticle over your target (our own art, not the game's raid markers or pings). It hangs off the target's
 --     nameplate, so the game itself keeps it on them as they move; it needs nameplates showing for that unit
 --     (V for enemies, Shift-V for friendly ones).
---   * a marker around your own character: a ring at your feet, a glowing outline, an arrow over your head, or a
+--   * a marker around your own character: a ring at your feet, an outline, an arrow over your head, or a
 --     spotlight that darkens the screen around you. Placed with the same camera guess the pets use (the game
 --     doesn't tell addons where you are on screen), so nudge it up or down in the settings if it sits off.
+--     The outline is the game's own (its "Self Highlight"), so it follows your body exactly.
 --   * the same ring and arrow on your group members, colored by role (tank, healer, DPS). These hang off their
 --     nameplates too, so they need friendly nameplates showing (Shift-V) - and the game locks friendly nameplates
 --     inside dungeons and raids, so there they can't show.
@@ -36,7 +37,7 @@ local M = {
         edgeArrow = true,        -- target off screen: an arrow at that screen edge instead of the reticle
         -- your own marker
         me       = true,
-        mStyle   = "ring & arrow", -- ring / outline / arrow / ring & arrow / spotlight
+        mStyle   = "arrow", -- ring / outline / arrow / ring & arrow / spotlight
         mColor   = "class",
         mSize    = 1,
         mAlpha   = 0.8,
@@ -49,7 +50,7 @@ local M = {
         roleTank = "dark green",
         roleHeal = "white",
         roleDps  = "off",
-        roleStyle = "ring & arrow", -- ring / arrow / ring & arrow
+        roleStyle = "arrow", -- ring / arrow / ring & arrow
         roleY    = -140,         -- ring: up / down from their nameplate
         roleSize = 1,
     },
@@ -386,6 +387,42 @@ local function HideAllMe()
     for i = 1, 4 do dark[i]:Hide() end
 end
 
+---------------------------------------------------------------------------
+-- outline style: the game's own Self Highlight outline (Dec 24 2026: checked on WoW Forever, it works). It traces
+-- your real body, but the color and thickness are the game's. Your own values are saved first and put back when you
+-- pick another style, switch the marker off or log out (so turning the module off leaves nothing behind).
+-- A client without the setting gets our old glowing oval.
+---------------------------------------------------------------------------
+local savedCV            -- [cvar] = your own value, while ours are in
+local function CV(n) local ok, v = pcall(GetCVar, n) return ok and v or nil end
+local function HasGameOutline() return CV("findYourselfModeOutline") ~= nil and CV("findYourselfAnywhere") ~= nil end
+local function PutCV(n, v)
+    local old = CV(n)
+    if old == nil then return end
+    if savedCV[n] == nil then savedCV[n] = old end
+    if old ~= v then pcall(SetCVar, n, v) end
+end
+local function RestoreOutline()
+    if not savedCV then return end
+    for n, v in pairs(savedCV) do pcall(SetCVar, n, v) end
+    savedCV = nil
+end
+local function SyncOutline()
+    if InCombatLockdown() then return end   -- again when the fight ends
+    local o = S()
+    if not (o and o.enabled and o.me and o.mStyle == "outline" and HasGameOutline()) then RestoreOutline() return end
+    savedCV = savedCV or {}
+    PutCV("findYourselfModeOutline", "1")
+    PutCV("findYourselfModeCircle", "0")
+    PutCV("findYourselfModeIcon", "0")
+    PutCV("findYourselfAnywhereOnlyInCombat", o.mCombat and "1" or "0")
+    PutCV("findYourselfAnywhere", "1")
+    if CV("graphicsOutlineMode") == "0" then PutCV("graphicsOutlineMode", "2") end   -- outlines are off in the graphics settings
+end
+-- the game doesn't outline you in Ghost Wolf: the arrow stands in until you're back in your own form
+local IS_SHAMAN = select(2, UnitClass("player")) == "SHAMAN"
+local function InWolf() return IS_SHAMAN and (N(GetShapeshiftForm and GetShapeshiftForm()) or 0) > 0 end
+
 local function UpdateMe(now)
     local o = S()
     if MeHidden(o) then if ME:IsShown() then HideAllMe() ME:Hide() end return end
@@ -393,12 +430,13 @@ local function UpdateMe(now)
     local fx, fy, ppy, ground = MePoint(0, body)
     if not fx then HideAllMe() return end
     if not ME:IsShown() then ME:Show() end
-    local style, size = o.mStyle or "ring", o.mSize or 1
+    local style, size = o.mStyle or "arrow", o.mSize or 1
     local r, g, b = NamedRGB(o.mColor or "class")
     local alpha = o.mAlpha or 0.8
     if o.mPulse then alpha = alpha * (0.75 + 0.25 * math.sin(now * 4)) end
     local wantRing = style == "ring" or style == "ring & arrow"
-    local wantArrow = style == "arrow" or style == "ring & arrow"
+    local gameOutline = style == "outline" and HasGameOutline()
+    local wantArrow = style == "arrow" or style == "ring & arrow" or (gameOutline and InWolf())
 
     if wantRing then
         local w = Clamp(ppy * 1.7 * size, 24, 500)
@@ -410,7 +448,7 @@ local function UpdateMe(now)
         ring:Show()
     else ring:Hide() end
 
-    if style == "outline" then
+    if style == "outline" and not gameOutline then
         local _, cy, cppy = MePoint(body / 2, body)
         local h = Clamp((cppy or ppy) * body * 1.3 * size, 40, 900)
         outline:ClearAllPoints()
@@ -491,7 +529,7 @@ local function UpdateRoles(now)
                     m.on = true
                     local r, g, b = NamedRGB(col)
                     local size = o.roleSize or 1
-                    local style = o.roleStyle or "ring & arrow"
+                    local style = o.roleStyle or "arrow"
                     local alpha = N(UnitIsDeadOrGhost(unit)) and 0.4 or 0.9
                     if style ~= "arrow" then
                         local w = 90 * size
@@ -551,8 +589,11 @@ for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLA
                      "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UNIT_FACTION" }) do
     pcall(D.RegisterEvent, D, e)
 end
+D:RegisterEvent("PLAYER_LOGOUT")
 D:SetScript("OnEvent", function(_, e)
+    if e == "PLAYER_LOGOUT" then RestoreOutline() return end   -- also on /reload; it comes back at login
     if not S() then return end
+    if e == "PLAYER_REGEN_ENABLED" then ns.Try("Spotlight", SyncOutline) end
     if e == "PLAYER_TARGET_CHANGED" then ns.Try("Spotlight", TargetChanged)
     else ns.Try("Spotlight", UpdateReticle) end
 end)
@@ -563,10 +604,12 @@ end)
 function M.apply()
     db = ns.GetDB()
     local o = S()
-    -- once: the default became ring & arrow; anyone still on the old default "ring" gets it too
-    if o and not o.styleV then
-        if o.mStyle == "ring" then o.mStyle = "ring & arrow" end
-        o.styleV = 1
+    -- once: the default became just the arrow (the ring often sat in the wrong spot); anyone still on an old
+    -- default ("ring", then "ring & arrow") gets it too. Picking a ring again afterwards sticks.
+    if o and (o.styleV or 0) < 2 then
+        if o.mStyle == "ring" or o.mStyle == "ring & arrow" then o.mStyle = "arrow" end
+        if o.roleStyle == "ring & arrow" then o.roleStyle = "arrow" end
+        o.styleV = 2
     end
     -- once: -50 put the reticle too high (around the head); anyone still on it moves down to the new -100
     if o and not o.heightV then
@@ -580,6 +623,7 @@ function M.apply()
         local ok, v = pcall(GetCVar, "nameplateTargetRadialPosition")
         if ok and v == "0" then pcall(SetCVar, "nameplateTargetRadialPosition", "1") end
     end
+    SyncOutline()
     UpdateReticle()
 end
 
