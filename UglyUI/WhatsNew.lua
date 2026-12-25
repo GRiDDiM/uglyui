@@ -9,6 +9,12 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.19-beta", lines = {
+        "|cffffd200UglyUI is on Discord|r - help, bug reports, ideas, pet battles and Uggo to talk to. |cffffd200/ugly discord|r shows the link and your /verify code.",
+        "|cffffd200Spotlight is now Markers|r (|cffffd200/umark|r) - arrow, outline and spotlight on your own character each have their own switch, so you can mix them. The ring at your feet is gone.",
+        "The |cffffd200outline|r traces your real body now. Shamans get the arrow in Ghost Wolf.",
+        "|cffffd200Flight paths|r on the world map no longer show points you can't fly to as learned. Talk to a flight master once on each continent to fill in your list again.",
+    } },
     { version = "1.5.18-beta", lines = {
         "|cffffd200Spotlight|r - a reticle over your target, an arrow when it's off screen, and a marker on your own character. |cffffd200/uspot|r",
         "|cffffd200Shopping list|r (|cffffd200/ushop|r) and |cffffd200recent buys|r at vendors and the auction house. Crafting's |cffffd200Level to|r says what to craft and buy to reach a skill.",

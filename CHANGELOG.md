@@ -2,6 +2,15 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.19-beta (2026-12-24)
+- **UglyUI is on Discord:** discord.gg/WZ5FwX98DS. Get help, report bugs, share ideas, find pet battles and talk to Uggo. `/ugly discord` (or **Join our Discord** on the Help / FAQ and About pages) shows the link to copy and your code for `/verify` there. The code changes every day and says nothing about you. New file, so restart the game fully after updating.
+- **Spotlight is now called Markers**, with three tabs: self, enemy and group. `/umark` opens it (`/uspot` still works).
+- **Self markers have their own switches.** Use the arrow over your head, the outline and the spotlight one at a time or all together, each with its own settings. The ring at your feet is gone; if you used it, you get the arrow instead.
+- **The outline now traces your real body**, using the game's own outline (the game picks its color and thickness). Shamans get the arrow in Ghost Wolf, where the game doesn't draw an outline. Your own game settings come back when you turn it off or log out.
+- **Group markers** show just the arrow by default and have a size slider. Ring, or ring and arrow, are still there under Style.
+- **World map flight paths fixed:** points you can't fly to no longer count as learned, and the game's retired flight points are gone from the map. Talk to a flight master once on each continent to fill in your list again.
+- **Settings search** opens the right tab when a setting is on one of a page's own tabs.
+
 ## 1.5.18-beta (2026-12-23)
 - **New: Spotlight.** A reticle over your target (five styles) that locks on when you switch, an arrow at the screen edge when your target is off screen, and a ring, outline, arrow or spotlight on your own character so you can find yourself in a busy fight. Your tank and healer get a ring and arrow too (needs friendly nameplates on; not inside dungeons and raids). /ugly > Spotlight or `/uspot`.
 - **New: graphics presets.** Potato, Balanced, Superb, or Auto, which watches your frame rate and steps the graphics down or up to hold your target. Your own settings are saved first; `/ugfx off` puts them back.

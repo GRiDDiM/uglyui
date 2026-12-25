@@ -436,10 +436,14 @@ local function CharKey()
     return n .. "-" .. r
 end
 
-local function KnownList()
+-- this character's list: [name] = true (learned), false (seen at a flight master, not learned), nil (don't know yet)
+local function KnownList(make)
     local W = db.worldmap
-    if type(W.fpKnown) ~= "table" then W.fpKnown = {} end
+    if type(W.fpKnown) ~= "table" or W.fpV ~= 2 then   -- once: the first lists counted points you can't fly to as learned
+        W.fpKnown, W.fpV = {}, 2
+    end
     local k = CharKey()
+    if make and not W.fpKnown[k] then W.fpKnown[k] = {} end
     return W.fpKnown[k]
 end
 
@@ -465,6 +469,9 @@ local function FactionOf(n)
     return f
 end
 
+-- Blizzard's retired flight points are still in the game's list, renamed "zzOLD..." (one sits right on Southshore)
+local function Retired(name) return type(name) == "string" and name:lower():find("^zz") ~= nil end
+
 local function NodesFor(mapID)
     local out = {}
     if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
@@ -473,7 +480,7 @@ local function NodesFor(mapID)
             for _, n in ipairs(list) do
                 local x, y
                 if n.position and n.position.GetXY then x, y = n.position:GetXY() end
-                if n.name and x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+                if n.name and not Retired(n.name) and x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
                     out[#out + 1] = { name = n.name, x = x, y = y, faction = FactionOf(n) }
                 end
             end
@@ -518,7 +525,7 @@ local function FpPin(canvas, i)
         GameTooltip:AddLine(n.name, 1, 0.82, 0)
         if self.state == "known" then GameTooltip:AddLine("Flight path - you have this one", 0.3, 1, 0.3)
         elseif self.state == "unknown" then GameTooltip:AddLine("Flight path - not learned yet: talk to its flight master", 0.75, 0.75, 0.75, true)
-        else GameTooltip:AddLine("Flight path (talk to any flight master once and UglyUI marks which ones you have)", 1, 1, 1, true) end
+        else GameTooltip:AddLine("Flight path (talk to a flight master on this continent and UglyUI marks which ones you have)", 1, 1, 1, true) end
         if n.faction ~= "Neutral" then GameTooltip:AddLine(n.faction, n.faction == "Horde" and 1 or 0.4, 0.4, n.faction == "Alliance" and 1 or 0.4) end
         GameTooltip:AddLine("Click: map pin here - the waypoint arrow points at it.", 0.7, 0.7, 0.75, true)
         GameTooltip:Show()
@@ -565,7 +572,8 @@ FlightPaths = function()
             fpUsed = fpUsed + 1
             local b = FpPin(canvas, fpUsed)
             b.n, b.mapID = n, mapID
-            b.state = not known and "?" or known[n.name] and "known" or "unknown"
+            local have = known and known[n.name]
+            b.state = have and "known" or have == false and "unknown" or "?"
             b:SetSize(size, size)
             b:SetFrameStrata(canvas:GetFrameStrata())
             b:SetFrameLevel(canvas:GetFrameLevel() + 2450)
@@ -594,16 +602,17 @@ M.FlightPaths = FlightPaths
 local function TaxiOpened()
     if not (NumTaxiNodes and TaxiNodeName) then return end
     local W = db.worldmap
-    if type(W.fpKnown) ~= "table" then W.fpKnown = {} end
     if type(W.fpSpots) ~= "table" then W.fpSpots = {} end
-    local k = CharKey()
-    local list = W.fpKnown[k] or {}
-    W.fpKnown[k] = list
+    local list = KnownList(true)
     local here
     for i = 1, NumTaxiNodes() do
         local name = TaxiNodeName(i)
         local t = TaxiNodeGetType and TaxiNodeGetType(i)
-        if name and t ~= "NONE" then list[name] = true end
+        if name and not Retired(name) then
+            -- DISTANT = on the flight map, but you can't fly there. Never undoes a point you've had.
+            if t == "CURRENT" or t == "REACHABLE" then list[name] = true
+            elseif t and list[name] == nil then list[name] = false end
+        end
         if t == "CURRENT" then here = name end
     end
     if here and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then

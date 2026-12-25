@@ -1,15 +1,16 @@
--- UglyUI - Spotlight
--- Two things that help when the screen gets busy:
---   * a reticle over your target (our own art, not the game's raid markers or pings). It hangs off the target's
---     nameplate, so the game itself keeps it on them as they move; it needs nameplates showing for that unit
+-- UglyUI - Markers (was called Spotlight; the folder and the saved settings keep the old name)
+-- Three things that help when the screen gets busy:
+--   * self markers, each with its own switch: an arrow over your head, an outline around your body, and a spotlight
+--     that darkens the screen around you. The arrow and spotlight are placed with the same camera guess the pets use
+--     (the game doesn't tell addons where you are on screen), so nudge them in the settings if they sit off.
+--     The outline is the game's own (its "Self Highlight"), so it follows your body exactly.
+--   * enemy markers: a reticle over your target (our own art, not the game's raid markers or pings). It hangs off the
+--     target's nameplate, so the game itself keeps it on them as they move; it needs nameplates showing for that unit
 --     (V for enemies, Shift-V for friendly ones).
---   * a marker around your own character: a ring at your feet, a glowing outline, an arrow over your head, or a
---     spotlight that darkens the screen around you. Placed with the same camera guess the pets use (the game
---     doesn't tell addons where you are on screen), so nudge it up or down in the settings if it sits off.
---   * the same ring and arrow on your group members, colored by role (tank, healer, DPS). These hang off their
+--   * group markers: a ring and arrow on your group members, colored by role (tank, healer, DPS). These hang off their
 --     nameplates too, so they need friendly nameplates showing (Shift-V) - and the game locks friendly nameplates
 --     inside dungeons and raids, so there they can't show.
--- /uspot  (on | off | reticle | arrows | me | roles | test)
+-- /umark or /uspot  (on | off | me | arrow | outline | spotlight | reticle | arrows | roles | test)
 
 local ns = UglyUI
 if not ns then return end
@@ -34,22 +35,28 @@ local M = {
         rFriendly = true,
         rCombat  = false,
         edgeArrow = true,        -- target off screen: an arrow at that screen edge instead of the reticle
-        -- your own marker
-        me       = true,
-        mStyle   = "ring & arrow", -- ring / outline / arrow / ring & arrow / spotlight
-        mColor   = "class",
-        mSize    = 1,
-        mAlpha   = 0.8,
-        mY       = 0,            -- nudge up / down (pixels)
-        mDim     = 0.5,          -- how dark the spotlight makes the rest of the screen
-        mPulse   = false,
-        mCombat  = false,
+        -- self markers: each has its own switch
+        aOn      = true,         -- arrow over your head
+        aColor   = "class",
+        aSize    = 1,
+        aAlpha   = 0.8,
+        aY       = 0,            -- nudge up / down (pixels)
+        aPulse   = false,
+        aCombat  = false,
+        oOn      = false,        -- the game's own outline around your body
+        oCombat  = false,
+        oWolf    = true,         -- Ghost Wolf gets no outline: show the arrow then
+        sOn      = false,        -- spotlight: darkens the screen around you
+        sSize    = 1,
+        sDim     = 0.5,          -- how dark the rest of the screen gets
+        sY       = 0,
+        sCombat  = false,
         -- your group, by role
         roles    = true,
         roleTank = "dark green",
         roleHeal = "white",
         roleDps  = "off",
-        roleStyle = "ring & arrow", -- ring / arrow / ring & arrow
+        roleStyle = "arrow", -- ring / arrow / ring & arrow
         roleY    = -140,         -- ring: up / down from their nameplate
         roleSize = 1,
     },
@@ -57,7 +64,6 @@ local M = {
 ns.RegisterModule(M)
 
 M.R_STYLES = { "brackets", "crosshair", "ring", "diamond", "lock-on" }
-M.M_STYLES = { "ring", "outline", "arrow", "ring & arrow", "spotlight" }
 M.R_COLORS = { "reaction", "class", "theme", "white", "red", "yellow", "green", "cyan", "purple", "orange", "pink" }
 M.M_COLORS = { "class", "theme", "white", "red", "yellow", "green", "cyan", "purple", "orange", "pink" }
 M.ROLE_COLORS = { "dark green", "white", "green", "red", "yellow", "cyan", "blue", "purple", "orange", "pink", "off" }
@@ -238,7 +244,7 @@ local function UpdateReticle()
         RET:SetPoint("CENTER", plate, "CENTER", 0, o.rHeight or 0)
         cur.edges = false
         useEdges = false
-        if ns.DebugNote then ns.DebugNote("Spotlight: edge arrows can't attach to nameplates - " .. tostring(errP)) end
+        if ns.DebugNote then ns.DebugNote("Markers: edge arrows can't attach to nameplates - " .. tostring(errP)) end
     end
     if not useEdges then RET:SetFrameLevel((plate:GetFrameLevel() or 0) + 20) end
     if useEdges then
@@ -289,7 +295,7 @@ local function AnimateReticle(now)
 end
 
 ---------------------------------------------------------------------------
--- your own marker
+-- self markers
 ---------------------------------------------------------------------------
 local ME = CreateFrame("Frame", "UglyUISpotMe", UIParent)
 ME:SetAllPoints(UIParent)
@@ -306,8 +312,6 @@ local function Tex(file, layer)
     t:Hide()
     return t
 end
-local ring = Tex("me_ring")
-local outline = Tex("me_outline")
 local arrow = Tex("me_arrow", "OVERLAY")
 -- spotlight: a soft hole around you, solid dark around that
 local hole = Tex("me_spot", "BACKGROUND")
@@ -331,7 +335,7 @@ end
 
 -- where a point h yards above your feet lands on screen, and how many pixels a yard is there
 -- (same camera guess as the pets: the camera looks at a spot a bit under your head, tilted down)
-local function MePoint(h, body)
+local function MePoint(h, body, nudge)
     local W, H = UIParent:GetWidth(), UIParent:GetHeight()
     local zoom = N(GetCameraZoom and GetCameraZoom()) or 12
     if zoom < 0.8 then return end   -- first person
@@ -344,13 +348,11 @@ local function MePoint(h, body)
     local up = -dz * math.cos(p)
     local fov = math.rad(tonumber(GetCVar and GetCVar("cameraFov")) or 90)
     local f = (W / 2) / math.tan(fov / 2)
-    local ground = math.max(0.25, math.min(0.9, math.sin(p + math.atan(camH / zoom))))
-    return W / 2, H / 2 + f * up / depth + (S().mY or 0), f / depth, ground
+    return W / 2, H / 2 + f * up / depth + (nudge or 0), f / depth
 end
 
-local function MeHidden(o)
-    if not (o and o.enabled and o.me) then return true end
-    if o.mCombat and not InCombat() then return true end
+-- times when no self marker makes sense
+local function MeHidden()
     if N(UnitOnTaxi and UnitOnTaxi("player")) then return true end
     if N(UnitInVehicle and UnitInVehicle("player")) then return true end
     if C_PetBattles and C_PetBattles.IsInBattle and C_PetBattles.IsInBattle() then return true end
@@ -381,66 +383,83 @@ local function PlaceSpot(sx, sy, r, alpha)
     Fill(right, W - (sx + r), r * 2, "BOTTOMRIGHT", 0, sy - r)
 end
 
-local function HideAllMe()
-    ring:Hide() outline:Hide() arrow:Hide() hole:Hide()
+local function HideSpot()
+    hole:Hide()
     for i = 1, 4 do dark[i]:Hide() end
 end
 
+---------------------------------------------------------------------------
+-- outline: the game's own Self Highlight outline (Dec 24 2026: checked on WoW Forever, it works). It traces
+-- your real body, but the color and thickness are the game's. Your own values are saved first and put back when you
+-- switch the outline off or log out (so turning the module off leaves nothing behind).
+---------------------------------------------------------------------------
+local savedCV            -- [cvar] = your own value, while ours are in
+local function CV(n) local ok, v = pcall(GetCVar, n) return ok and v or nil end
+local function HasGameOutline() return CV("findYourselfModeOutline") ~= nil and CV("findYourselfAnywhere") ~= nil end
+local function PutCV(n, v)
+    local old = CV(n)
+    if old == nil then return end
+    if savedCV[n] == nil then savedCV[n] = old end
+    if old ~= v then pcall(SetCVar, n, v) end
+end
+local function RestoreOutline()
+    if not savedCV then return end
+    for n, v in pairs(savedCV) do pcall(SetCVar, n, v) end
+    savedCV = nil
+end
+local function SyncOutline()
+    if InCombatLockdown() then return end   -- again when the fight ends
+    local o = S()
+    if not (o and o.enabled and o.oOn and HasGameOutline()) then RestoreOutline() return end
+    savedCV = savedCV or {}
+    PutCV("findYourselfModeOutline", "1")
+    PutCV("findYourselfModeCircle", "0")
+    PutCV("findYourselfModeIcon", "0")
+    PutCV("findYourselfAnywhereOnlyInCombat", o.oCombat and "1" or "0")
+    PutCV("findYourselfAnywhere", "1")
+    if CV("graphicsOutlineMode") == "0" then PutCV("graphicsOutlineMode", "2") end   -- outlines are off in the graphics settings
+end
+-- the game doesn't outline you in Ghost Wolf: the arrow can stand in until you're back in your own form
+local IS_SHAMAN = select(2, UnitClass("player")) == "SHAMAN"
+local function InWolf() return IS_SHAMAN and (N(GetShapeshiftForm and GetShapeshiftForm()) or 0) > 0 end
+
 local function UpdateMe(now)
     local o = S()
-    if MeHidden(o) then if ME:IsShown() then HideAllMe() ME:Hide() end return end
-    local body = BodyHeight()
-    local fx, fy, ppy, ground = MePoint(0, body)
-    if not fx then HideAllMe() return end
+    local wantArrow, wantSpot = false, false
+    if o and o.enabled and (o.aOn or o.oOn or o.sOn) and not MeHidden() then
+        local fight = InCombat()
+        wantArrow = (o.aOn and (fight or not o.aCombat))
+            or (o.oOn and o.oWolf and (fight or not o.oCombat) and InWolf())
+        wantSpot = o.sOn and (fight or not o.sCombat)
+    end
+    if not (wantArrow or wantSpot) then
+        if ME:IsShown() then arrow:Hide() HideSpot() ME:Hide() end
+        return
+    end
     if not ME:IsShown() then ME:Show() end
-    local style, size = o.mStyle or "ring", o.mSize or 1
-    local r, g, b = NamedRGB(o.mColor or "class")
-    local alpha = o.mAlpha or 0.8
-    if o.mPulse then alpha = alpha * (0.75 + 0.25 * math.sin(now * 4)) end
-    local wantRing = style == "ring" or style == "ring & arrow"
-    local wantArrow = style == "arrow" or style == "ring & arrow"
+    local body = BodyHeight()
 
-    if wantRing then
-        local w = Clamp(ppy * 1.7 * size, 24, 500)
-        ring:ClearAllPoints()
-        ring:SetPoint("CENTER", UIParent, "BOTTOMLEFT", fx, fy)
-        ring:SetSize(w, w * ground)
-        ring:SetVertexColor(r, g, b)
-        ring:SetAlpha(alpha)
-        ring:Show()
-    else ring:Hide() end
-
-    if style == "outline" then
-        local _, cy, cppy = MePoint(body / 2, body)
-        local h = Clamp((cppy or ppy) * body * 1.3 * size, 40, 900)
-        outline:ClearAllPoints()
-        outline:SetPoint("CENTER", UIParent, "BOTTOMLEFT", fx, cy or fy)
-        outline:SetSize(h * 0.5, h)
-        outline:SetVertexColor(r, g, b)
-        outline:SetAlpha(alpha)
-        outline:Show()
-    else outline:Hide() end
-
-    if wantArrow then
-        local _, hy, hppy = MePoint(body + 0.5, body)
-        local s = Clamp((hppy or ppy) * 0.9 * size, 22, 110)
+    local ax, ay, appy
+    if wantArrow then ax, ay, appy = MePoint(body + 0.5, body, o.aY) end   -- nothing in first person
+    if ax then
+        local r, g, b = NamedRGB(o.aColor or "class")
+        local alpha = o.aAlpha or 0.8
+        if o.aPulse then alpha = alpha * (0.75 + 0.25 * math.sin(now * 4)) end
+        local s = Clamp(appy * 0.9 * (o.aSize or 1), 22, 110)
         local bob = math.sin(now * 3) * s * 0.12
         arrow:ClearAllPoints()
-        arrow:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", fx, (hy or fy) + bob)
+        arrow:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", ax, ay + bob)
         arrow:SetSize(s, s)
         arrow:SetVertexColor(r, g, b)
         arrow:SetAlpha(alpha)
         arrow:Show()
     else arrow:Hide() end
 
-    if style == "spotlight" then
-        local _, cy, cppy = MePoint(body / 2, body)
-        local rad = Clamp((cppy or ppy) * body * 1.1 * size, 60, 700)
-        PlaceSpot(fx, cy or fy, rad, Clamp(o.mDim or 0.5, 0.05, 0.95))
-    else
-        hole:Hide()
-        for i = 1, 4 do dark[i]:Hide() end
-    end
+    local sx, sy, sppy
+    if wantSpot then sx, sy, sppy = MePoint(body / 2, body, o.sY) end
+    if sx then
+        PlaceSpot(sx, sy, Clamp(sppy * body * 1.1 * (o.sSize or 1), 60, 700), Clamp(o.sDim or 0.5, 0.05, 0.95))
+    else HideSpot() end
 end
 
 ---------------------------------------------------------------------------
@@ -491,7 +510,7 @@ local function UpdateRoles(now)
                     m.on = true
                     local r, g, b = NamedRGB(col)
                     local size = o.roleSize or 1
-                    local style = o.roleStyle or "ring & arrow"
+                    local style = o.roleStyle or "arrow"
                     local alpha = N(UnitIsDeadOrGhost(unit)) and 0.4 or 0.9
                     if style ~= "arrow" then
                         local w = 90 * size
@@ -532,7 +551,7 @@ local acc = 0
 local broke = {}
 local function Run(k, fn, ...)
     if broke[k] then return end
-    if not ns.Try("Spotlight", fn, ...) then broke[k] = true end
+    if not ns.Try("Markers", fn, ...) then broke[k] = true end
 end
 D:SetScript("OnUpdate", function(_, dt)
     if not S() then return end
@@ -551,10 +570,13 @@ for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLA
                      "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UNIT_FACTION" }) do
     pcall(D.RegisterEvent, D, e)
 end
+D:RegisterEvent("PLAYER_LOGOUT")
 D:SetScript("OnEvent", function(_, e)
+    if e == "PLAYER_LOGOUT" then RestoreOutline() return end   -- also on /reload; it comes back at login
     if not S() then return end
-    if e == "PLAYER_TARGET_CHANGED" then ns.Try("Spotlight", TargetChanged)
-    else ns.Try("Spotlight", UpdateReticle) end
+    if e == "PLAYER_REGEN_ENABLED" then ns.Try("Markers", SyncOutline) end
+    if e == "PLAYER_TARGET_CHANGED" then ns.Try("Markers", TargetChanged)
+    else ns.Try("Markers", UpdateReticle) end
 end)
 
 ---------------------------------------------------------------------------
@@ -563,10 +585,24 @@ end)
 function M.apply()
     db = ns.GetDB()
     local o = S()
-    -- once: the default became ring & arrow; anyone still on the old default "ring" gets it too
-    if o and not o.styleV then
-        if o.mStyle == "ring" then o.mStyle = "ring & arrow" end
-        o.styleV = 1
+    if o and (o.styleV or 0) < 2 then
+        if o.roleStyle == "ring & arrow" then o.roleStyle = "arrow" end
+        o.styleV = 2
+    end
+    -- once (and for old profiles): the single marker with a style became three switches. The ring is gone, so
+    -- anyone on a ring gets the arrow.
+    if o and o.mStyle ~= nil then
+        local on, st = o.me ~= false, o.mStyle
+        o.oOn = on and st == "outline"
+        o.sOn = on and st == "spotlight"
+        o.aOn = on and not (o.oOn or o.sOn)
+        o.aColor, o.aSize, o.aAlpha = o.mColor or o.aColor, o.mSize or o.aSize, o.mAlpha or o.aAlpha
+        o.aY, o.sY = o.mY or o.aY, o.mY or o.sY
+        o.sSize, o.sDim = o.mSize or o.sSize, o.mDim or o.sDim
+        o.aPulse = o.mPulse and true or false
+        local c = o.mCombat and true or false
+        o.aCombat, o.oCombat, o.sCombat = c, c, c
+        for _, k in ipairs({ "me", "mStyle", "mColor", "mSize", "mAlpha", "mY", "mDim", "mPulse", "mCombat" }) do o[k] = nil end
     end
     -- once: -50 put the reticle too high (around the head); anyone still on it moves down to the new -100
     if o and not o.heightV then
@@ -580,10 +616,13 @@ function M.apply()
         local ok, v = pcall(GetCVar, "nameplateTargetRadialPosition")
         if ok and v == "0" then pcall(SetCVar, "nameplateTargetRadialPosition", "1") end
     end
+    SyncOutline()
     UpdateReticle()
 end
 
 SLASH_UGLYUISPOT1 = "/uspot"
+SLASH_UGLYUISPOT2 = "/umark"
+local SELF_KEY = { arrow = "aOn", outline = "oOn", spotlight = "sOn" }
 SlashCmdList.UGLYUISPOT = function(msg)
     local o = S()
     if not o then return end
@@ -599,20 +638,33 @@ SlashCmdList.UGLYUISPOT = function(msg)
     elseif msg == "roles" then
         o.roles = not o.roles
         ns.P("group role marks " .. (o.roles and "on" or "off") .. ".")
-    elseif msg == "me" then
-        o.me = not o.me
-        ns.P("your marker " .. (o.me and "on" or "off") .. ".")
+    elseif SELF_KEY[msg] then
+        local k = SELF_KEY[msg]
+        o[k] = not o[k]
+        ns.P("your " .. msg .. " " .. (o[k] and "on" or "off") .. ".")
+    elseif msg == "me" then   -- all of them off, or back to the ones you had
+        if o.aOn or o.oOn or o.sOn then
+            o.selfWas = { aOn = o.aOn, oOn = o.oOn, sOn = o.sOn }
+            o.aOn, o.oOn, o.sOn = false, false, false
+            ns.P("self markers off.")
+        else
+            local was = o.selfWas or { aOn = true }
+            o.aOn, o.oOn, o.sOn = was.aOn or false, was.oOn or false, was.sOn or false
+            ns.P("self markers on.")
+        end
     elseif msg == "test" then
         local plate = TargetPlate()
-        ns.P(("target: %s | nameplate: %s | reticle: %s | zoom: %s | your marker: %s (%s)"):format(
+        ns.P(("target: %s | nameplate: %s | reticle: %s | zoom: %s | arrow: %s | outline: %s | spotlight: %s"):format(
             N(UnitExists("target")) and (N(UnitName("target")) or "?") or "none",
             plate and "found" or "none (turn nameplates on: V / Shift-V)",
             RET:IsShown() and "showing" or "hidden",
             tostring(N(GetCameraZoom and GetCameraZoom()) or "?"),
-            ME:IsShown() and "showing" or "hidden", o.mStyle or "?"))
+            arrow:IsVisible() and "showing" or "hidden",
+            not o.oOn and "off" or (HasGameOutline() and "on (drawn by the game)" or "not in this client"),
+            hole:IsVisible() and "showing" or "hidden"))
         return
     elseif ns.OpenConfigTab then
-        ns.OpenConfigTab("Spotlight")
+        ns.OpenConfigTab("Markers")
         return
     end
     ns.SafeApply()

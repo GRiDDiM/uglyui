@@ -885,8 +885,8 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
         .. "Shaman and Rogue for now. Anything the game hides in combat is skipped, never guessed.")
     Checkbox(p, L, -264, "Log questions he can't answer", "uggo.logMissed", "He writes down questions he couldn't answer (and what you "
         .. "teach him), plus facts about quests he has no notes on, in their own small file - no character names. |cffffd200/uggo missed|r shows the list, |cffffd200/uggo share|r says where the file is.")
-    Checkbox(p, L, -288, "Ask me to help train him", "uggo.trainHint", "When he can't answer, he asks you to pass the log to Ugly Shammy "
-        .. "on CurseForge. With Uggo Link connected he only reminds you about once a week.")
+    Checkbox(p, L, -288, "Ask me to help train him", "uggo.trainHint", "When he can't answer, he asks you to pass the log on "
+        .. "through our Discord (/ugly discord). With Uggo Link connected he only reminds you about once a week.")
     PushButton(p, L, -322, 206, "Show Uggo", function() if ns.UggoShow then ns.UggoShow() end end,
         "Show Uggo", "Brings him back if you closed him.")
     PushButton(p, L, -350, 206, "Show the tips again", function() if ns.UggoResetTips then ns.UggoResetTips() end end,
@@ -2739,58 +2739,120 @@ PAGES[#PAGES + 1] = { "Total Losers", function(p)
         .. "It's all private: nothing is posted or sent to anyone, they never know.")
 end }
 
-PAGES[#PAGES + 1] = { "Spotlight", function(p)
-    local RC = { "reaction", "class", "theme", "white", "red", "yellow", "green", "cyan", "purple", "orange", "pink" }
+PAGES[#PAGES + 1] = { "Markers", function(p)
+    local frames, btns = {}, {}
+    local function Select(i)
+        for j, f in ipairs(frames) do f:SetShown(j == i) end
+        for j, b in ipairs(btns) do
+            b.bar:SetShown(j == i)
+            local on = j == i
+            b:GetFontString():SetTextColor(on and 1 or 0.7, on and 1 or 0.7, on and 1 or 0.75)
+        end
+    end
+    local function Tab(i, name, tip)
+        local b = PushButton(p, L + (i - 1) * 166, -2, 162, name, function() Select(i) end, name, tip)
+        b.bar = Paint(b:CreateTexture(nil, "OVERLAY"), "edge")
+        b.bar:SetHeight(2)
+        b.bar:SetPoint("BOTTOMLEFT", 1, 1)
+        b.bar:SetPoint("BOTTOMRIGHT", -1, 1)
+        btns[i] = b
+        local f = CreateFrame("Frame", nil, p)
+        f:SetPoint("TOPLEFT", 0, -38)
+        f:SetPoint("BOTTOMRIGHT")
+        f.selectTab = function() Select(i) end   -- the settings search uses this
+        frames[i] = f
+        return f
+    end
+    -- an option that does nothing right now is dimmed
+    local function With(cond, w)
+        local refresh = w.Refresh
+        w.Refresh = function(self) refresh(self) self:SetAlpha(cond() and 1 or 0.4) end
+        return w
+    end
+    local function NoteL(...) local t = Note(...) t:SetPoint("RIGHT", (...), "LEFT", R - 14, 0) return t end
+
+    -- self markers -------------------------------------------------------
+    local s = Tab(1, "Self markers", "On your own character. Use any of them, or all at once.")
     local MC = { "class", "theme", "white", "red", "yellow", "green", "cyan", "purple", "orange", "pink" }
-    Heading(p, L, -6, "Target reticle")
-    Checkbox(p, L, -24, "Reticle over my target", "spot.reticle",
+    local function ArrowUsed() return Get("spot.aOn") or (Get("spot.oOn") and Get("spot.oWolf")) end
+    local function ArrowOn() return Get("spot.aOn") end
+    local function OutlineOn() return Get("spot.oOn") end
+    local function SpotOn() return Get("spot.sOn") end
+    Heading(s, L, -6, "Arrow")
+    Checkbox(s, L, -24, "Arrow over my head", "spot.aOn", "An arrow bobbing over your own character. Also |cffffd200/umark arrow|r.")
+    With(ArrowUsed, Choice(s, L, -52, 206, "Color", "spot.aColor", MC, "Class: your class color. Theme: your UglyUI border color."))
+    With(ArrowUsed, Slider(s, L, -84, "Size", "spot.aSize", 0.05, 0.4, 3, "%.2f", "How big the arrow is."))
+    With(ArrowUsed, Slider(s, L, -122, "Opacity", "spot.aAlpha", 0.05, 0.1, 1, "%.2f", "How solid the arrow is."))
+    With(ArrowUsed, Slider(s, L, -160, "Nudge up / down", "spot.aY", 2, -200, 200, "%d", "If the arrow sits too high or low, move it here."))
+    With(ArrowUsed, Checkbox(s, L, -202, "Pulse", "spot.aPulse", "The arrow gently fades in and out."))
+    With(ArrowOn, Checkbox(s, L, -226, "Only in combat", "spot.aCombat", "Show the arrow only while you're fighting."))
+    NoteL(s, L, -266, "The game doesn't tell addons where your character is on screen, so the arrow and spotlight use a camera guess "
+        .. "(the same one as the pets). They follow your zoom; if you tilt the camera a lot they can sit a bit off - use Nudge. "
+        .. "Hidden in first person, on flight paths and in vehicles.")
+
+    Heading(s, R, -6, "Outline")
+    Checkbox(s, R, -24, "Outline around my body", "spot.oOn",
+        "The game's own outline, tracing your character. Changes wait until you're out of combat. Also |cffffd200/umark outline|r.")
+    With(OutlineOn, Checkbox(s, R, -48, "Only in combat", "spot.oCombat", "Show the outline only while you're fighting."))
+    With(OutlineOn, Checkbox(s, R, -72, "Arrow in Ghost Wolf", "spot.oWolf",
+        "Shamans: the game doesn't outline you in Ghost Wolf, so the arrow (with the settings on the left) shows until you're back in your own form."))
+    Note(s, R, -102, "The game picks the outline's color and thickness; addons can't change them.")
+
+    Heading(s, R, -146, "Spotlight")
+    Checkbox(s, R, -164, "Darken the screen around me", "spot.sOn", "Everything but a circle around you gets darker. Also |cffffd200/umark spotlight|r.")
+    With(SpotOn, Slider(s, R, -196, "Size", "spot.sSize", 0.05, 0.4, 3, "%.2f", "How big the clear circle is."))
+    With(SpotOn, Slider(s, R, -234, "Darkness", "spot.sDim", 0.05, 0.1, 0.9, "%.2f", "How dark the rest of the screen gets."))
+    With(SpotOn, Slider(s, R, -272, "Nudge up / down", "spot.sY", 2, -200, 200, "%d", "If the circle sits too high or low, move it here."))
+    With(SpotOn, Checkbox(s, R, -314, "Only in combat", "spot.sCombat", "Show the spotlight only while you're fighting."))
+
+    -- enemy markers ------------------------------------------------------
+    local e = Tab(2, "Enemy markers", "On whoever you're targeting.")
+    local RC = { "reaction", "class", "theme", "white", "red", "yellow", "green", "cyan", "purple", "orange", "pink" }
+    local function RetOn() return Get("spot.reticle") end
+    Heading(e, L, -6, "Target reticle")
+    Checkbox(e, L, -24, "Reticle over my target", "spot.reticle",
         "UglyUI's own reticle on whoever you target (not the game's raid markers). It rides on their nameplate, so nameplates need to be showing for them.")
-    Choice(p, L, -52, 206, "Style", "spot.rStyle", { "brackets", "crosshair", "ring", "diamond", "lock-on" }, "What the reticle looks like.")
-    Choice(p, L, -80, 206, "Color", "spot.rColor", RC,
-        "Reaction: red for enemies, yellow for neutral, green for friendly. Class: class color for players. Theme: your UglyUI border color.")
-    Slider(p, L, -110, "Size", "spot.rSize", 0.05, 0.4, 3, "%.2f", "How big the reticle is.")
-    Slider(p, L, -148, "Opacity", "spot.rAlpha", 0.05, 0.2, 1, "%.2f", "How solid the reticle is.")
-    Slider(p, L, -186, "Height", "spot.rHeight", 5, -250, 80, "%d",
-        "Moves the reticle up or down from their nameplate. 0 = on the nameplate, lower numbers = down on their body.")
-    Checkbox(p, L, -228, "Spin", "spot.rSpin", "Slowly turns the reticle (not the brackets style).")
-    Checkbox(p, L, -252, "Lock-on effect", "spot.rLock", "The reticle shrinks onto a new target.")
-    Checkbox(p, L, -276, "Pulse", "spot.rPulse", "The reticle gently throbs.")
-    Checkbox(p, L, -300, "Friendly targets too", "spot.rFriendly", "Off: only enemies get the reticle.")
-    Checkbox(p, L, -324, "Only in combat", "spot.rCombat", "Hide the reticle when you're not fighting.")
-    Checkbox(p, L, -348, "Arrow when my target is off screen", "spot.edgeArrow",
+    With(RetOn, Choice(e, L, -52, 206, "Style", "spot.rStyle", { "brackets", "crosshair", "ring", "diamond", "lock-on" }, "What the reticle looks like."))
+    With(RetOn, Choice(e, L, -80, 206, "Color", "spot.rColor", RC,
+        "Reaction: red for enemies, yellow for neutral, green for friendly. Class: class color for players. Theme: your UglyUI border color."))
+    With(RetOn, Slider(e, L, -112, "Size", "spot.rSize", 0.05, 0.4, 3, "%.2f", "How big the reticle is."))
+    With(RetOn, Slider(e, L, -150, "Opacity", "spot.rAlpha", 0.05, 0.2, 1, "%.2f", "How solid the reticle is."))
+    With(RetOn, Slider(e, L, -188, "Height", "spot.rHeight", 5, -250, 80, "%d",
+        "Moves the reticle up or down from their nameplate. 0 = on the nameplate, lower numbers = down on their body."))
+    Heading(e, R, -6, "Effects")
+    With(function() return RetOn() and Get("spot.rStyle") ~= "brackets" end,
+        Checkbox(e, R, -24, "Spin", "spot.rSpin", "Slowly turns the reticle (not the brackets style)."))
+    With(RetOn, Checkbox(e, R, -48, "Lock-on effect", "spot.rLock", "The reticle shrinks onto a new target."))
+    With(RetOn, Checkbox(e, R, -72, "Pulse", "spot.rPulse", "The reticle gently throbs."))
+    Heading(e, R, -112, "When it shows")
+    With(RetOn, Checkbox(e, R, -130, "Friendly targets too", "spot.rFriendly", "Off: only enemies get the reticle."))
+    With(RetOn, Checkbox(e, R, -154, "Only in combat", "spot.rCombat", "Hide the reticle when you're not fighting."))
+    With(RetOn, Checkbox(e, R, -178, "Arrow when target is off screen", "spot.edgeArrow",
         "When your target goes off the screen, an arrow at that edge (up, down, left or right) shows which way to turn, "
-        .. "instead of the reticle sitting at the edge. Also |cffffd200/uspot arrows|r.")
-
-    Heading(p, R, -6, "Marker on me")
-    Checkbox(p, R, -24, "Mark my character", "spot.me", "Something around your own character so you can find yourself in a busy fight.")
-    Choice(p, R, -52, 206, "Style", "spot.mStyle", { "ring", "outline", "arrow", "ring & arrow", "spotlight" },
-        "Ring: at your feet. Outline: a glowing oval around you. Arrow: over your head. Spotlight: darkens the screen around you.")
-    Choice(p, R, -80, 206, "Color", "spot.mColor", MC, "Class: your class color. Theme: your UglyUI border color.")
-    Slider(p, R, -110, "Size", "spot.mSize", 0.05, 0.4, 3, "%.2f", "How big the marker is.")
-    Slider(p, R, -148, "Opacity", "spot.mAlpha", 0.05, 0.1, 1, "%.2f", "How solid the marker is.")
-    Slider(p, R, -186, "Nudge up / down", "spot.mY", 2, -200, 200, "%d",
-        "If the marker sits too high or low on your character, move it here.")
-    Slider(p, R, -224, "Spotlight darkness", "spot.mDim", 0.05, 0.1, 0.9, "%.2f", "How dark the spotlight style makes the rest of the screen.")
-    Checkbox(p, R, -266, "Pulse", "spot.mPulse", "The marker gently fades in and out.")
-    Checkbox(p, R, -290, "Only in combat", "spot.mCombat", "Show the marker only while you're fighting.")
-
-    local GC = { "dark green", "white", "green", "red", "yellow", "cyan", "blue", "purple", "orange", "pink", "off" }
-    Heading(p, R, -330, "My group by role")
-    Checkbox(p, R, -348, "Mark my group by role", "spot.roles", "The same ring and arrow on the people in your group, colored by "
-        .. "their role. They hang off their nameplates, so friendly nameplates need to be on (Shift-V). The game locks friendly "
-        .. "nameplates inside dungeons and raids, so the marks only show out in the world. Roles come from the group finder or the "
-        .. "group leader's role check; people with no role get no mark.")
-    Choice(p, R, -376, 206, "Tank", "spot.roleTank", GC, "Color for tanks. Off = no mark.")
-    Choice(p, R, -404, 206, "Healer", "spot.roleHeal", GC, "Color for healers. Off = no mark.")
-    Choice(p, R, -432, 206, "DPS", "spot.roleDps", GC, "Color for damage dealers. Off = no mark.")
-    Choice(p, R, -460, 206, "Style", "spot.roleStyle", { "ring", "arrow", "ring & arrow" }, "Ring at their feet, arrow over their head, or both.")
-    Slider(p, R, -490, "Ring height", "spot.roleY", 5, -250, 0, "%d", "Moves their ring up or down from their nameplate.")
-    local function NoteL(...) local t = Note(...) t:SetPoint("RIGHT", p, "LEFT", R - 14, 0) return t end
-    NoteL(p, L, -362, "The reticle needs nameplates showing for your target: |cffffd200V|r for enemies, |cffffd200Shift-V|r for friendly players and NPCs. "
+        .. "instead of the reticle sitting at the edge. Also |cffffd200/umark arrows|r."))
+    Note(e, L, -244, "The reticle needs nameplates showing for your target: |cffffd200V|r for enemies, |cffffd200Shift-V|r for friendly players and NPCs. "
         .. "Friendly nameplates in dungeons are locked by the game, so friendly targets there get no reticle.\n\n"
-        .. "The game doesn't tell addons where your character is on screen, so your marker uses a camera guess (the same one as the pets). "
-        .. "It follows your zoom; if you tilt the camera a lot it can sit a bit off - use Nudge. Hidden in first person, on flight paths and in vehicles. "
-        .. "|cffffd200/uspot test|r shows what it can see.")
+        .. "|cffffd200/umark test|r shows what it can see.")
+
+    -- group markers ------------------------------------------------------
+    local g = Tab(3, "Group markers", "On the people in your group, colored by role.")
+    local GC = { "dark green", "white", "green", "red", "yellow", "cyan", "blue", "purple", "orange", "pink", "off" }
+    local function GroupOn() return Get("spot.roles") end
+    Heading(g, L, -6, "My group by role")
+    Checkbox(g, L, -24, "Mark my group by role", "spot.roles", "A ring or arrow on the people in your group, colored by "
+        .. "their role. Also |cffffd200/umark roles|r.")
+    With(GroupOn, Choice(g, L, -52, 206, "Tank", "spot.roleTank", GC, "Color for tanks. Off = no mark."))
+    With(GroupOn, Choice(g, L, -80, 206, "Healer", "spot.roleHeal", GC, "Color for healers. Off = no mark."))
+    With(GroupOn, Choice(g, L, -108, 206, "DPS", "spot.roleDps", GC, "Color for damage dealers. Off = no mark."))
+    Heading(g, R, -6, "Look")
+    With(GroupOn, Choice(g, R, -24, 206, "Style", "spot.roleStyle", { "ring", "arrow", "ring & arrow" }, "Ring at their feet, arrow over their head, or both."))
+    With(GroupOn, Slider(g, R, -56, "Size", "spot.roleSize", 0.05, 0.4, 3, "%.2f", "How big their marks are."))
+    With(function() return GroupOn() and Get("spot.roleStyle") ~= "arrow" end,
+        Slider(g, R, -94, "Ring height", "spot.roleY", 5, -250, 0, "%d", "Moves their ring up or down from their nameplate."))
+    Note(g, L, -156, "The marks hang off nameplates, so friendly nameplates need to be on (|cffffd200Shift-V|r). The game locks friendly "
+        .. "nameplates inside dungeons and raids, so the marks only show out in the world.\n\n"
+        .. "Roles come from the group finder or the group leader's role check; people with no role get no mark.")
+    Select(1)
 end }
 
 PAGES[#PAGES + 1] = { "Blizzard UI", function(p)
@@ -2869,6 +2931,8 @@ end
 
 local function Q(q) return "|cffffd200" .. q .. "|r\n" end
 local HELP = table.concat({
+    Q("Where can I get help or meet other players?") .. "On the UglyUI Discord: |cffffd200discord.gg/WZ5FwX98DS|r. Ask questions, report bugs, share ideas, find pet battles, and talk to Uggo. "
+        .. "|cffffd200/ugly discord|r shows the link to copy, and a code for /verify there.",
     "|cff4fe8ffGETTING AROUND|r",
     Q("How do I open the settings?") .. "Type /ugly (or /uglyui), click the UglyUI minimap button, pick UglyUI from the Esc menu, or open Options > AddOns > UglyUI.",
     Q("How do I move bars and frames?") .. "Unlock: right-click the minimap button, untick 'Lock bars' on the General tab, or open Blizzard's Edit Mode. Green movers appear on everything - drag them. Closing the settings (or Edit Mode) locks everything again.",
@@ -2908,8 +2972,8 @@ local HELP = table.concat({
     Q("A module says it couldn't load") .. "Make sure its UglyUI_ folder is in Interface\\AddOns next to UglyUI, that it's ticked in the AddOns list on the character screen, and (if the game calls it out of date) tick 'Load out of date AddOns'.",
     Q("I turned a module off but it's still there") .. "Modules finish unloading after a /reload - the Modules tab has a button for it.",
     Q("My scroll wheel stopped zooming the camera") .. "The mouse bar uses it. Mouse tab > untick the Plain set, or turn the mouse bar off.",
-    Q("I saw an error in chat") .. "UglyUI prints errors with the name of the part that failed instead of breaking everything. Copy the line and send it to Ugly Shammy.",
-    Q("Errors keep popping up / I want to send a bug report") .. "Debug tab (or /ugly debug): errors are logged quietly instead of popping up. Afterwards /ugly log shows the log to copy.",
+    Q("I saw an error in chat") .. "UglyUI prints errors with the name of the part that failed instead of breaking everything. Copy the line and post it on our Discord (/ugly discord).",
+    Q("Errors keep popping up / I want to send a bug report") .. "Debug tab (or /ugly debug): errors are logged quietly instead of popping up. Afterwards /ugly log shows the log to copy. Post it in bug-reports on our Discord (/ugly discord).",
     Q("Something says 'blocked'") .. "WoW stopped an action that isn't allowed in combat or for addons. Changes made in combat are applied when combat ends.",
 }, "\n\n")
 
@@ -2984,7 +3048,9 @@ end }
 
 PAGES[#PAGES + 1] = { "Help / FAQ", function(p)
     Heading(p, L, -6, "Help & FAQ")
-    ScrollText(p, -26, HELP)
+    PushButton(p, L, -28, 206, "Join our Discord", function() if ns.ShowDiscord then ns.ShowDiscord() end end,
+        "UglyUI on Discord", "The invite link to copy, and your code for /verify there. Also /ugly discord.")
+    ScrollText(p, -60, HELP)
 end }
 
 local UGGO_FAQ = table.concat({
@@ -3006,11 +3072,11 @@ local UGGO_FAQ = table.concat({
     Q("Combat calls") .. "Shaman and Rogue for now: in a fight his bubble shows what to press next, when to switch to AoE, interrupts and buffs that fell off. "
         .. "Switch it off on /ugly > Uggo > Combat calls.",
     Q("He told me something wrong") .. "WoW Forever changes things, and his answers are checked but not perfect. Teach him the right answer, "
-        .. "and tell Ugly Shammy in the CurseForge comments so the next update fixes it for everyone.",
+        .. "and tell us on Discord (|cffffd200/ugly discord|r) or in the CurseForge comments so the next update fixes it for everyone.",
     "|cff4fe8ffHELP TRAIN HIM|r",
     Q("What he writes down") .. "Questions he couldn't answer and what you teach him - never character names - in "
         .. "WTF\\Account\\<ACCOUNT>\\SavedVariables\\UggoAI.lua. |cffffd200/uggo missed|r shows the list.",
-    Q("Send it in") .. "|cffffd200/uggo share|r says where the file is. Send it to Ugly Shammy on CurseForge: his new answers come in Ugly Uggo AI updates.",
+    Q("Send it in") .. "|cffffd200/uggo share|r says where the file is. Upload it in uggo-training on our Discord (|cffffd200/ugly discord|r): his new answers come in Ugly Uggo AI updates.",
     Q("Coming from an older UglyUI") .. "Your settings stay, and his old training log moves over by itself the first time Ugly Uggo AI loads.",
     "|cff4fe8ffCOMMANDS|r",
     "|cffffd200/uggo|r show him  -  |cffffd200/uggo <question>|r ask  -  |cffffd200/uggo home|r move him back  -  |cffffd200/uggo teach q = a|r  -  "
@@ -3039,9 +3105,9 @@ PAGES[#PAGES + 1] = { "About", function(p)
         "|cffffd200UglyUI|r  " .. (okV and ver and ("v" .. ver) or "") .. "   -   |cff4fe8ffawesome UI, ugly name|r",
         "Made by |cffff4fd8Ugly Shammy|r, an Enhancement Shaman in WoW Forever who wanted bars that fit the way he actually plays - mouse wheel, controller, touchscreen, or plain old keyboard.",
         "Vibe coded with Claude. Splash art made with ChatGPT. Original sounds, art and announcer lines.",
-        "|cffbcd0ffSlash commands|r:  /ugly  -  /ugly setup  -  /ugly modules  -  /ugly status  -  /ugly version  -  /ugly whatsnew  -  /ugly fanfare  -  /ugly help  -  /uw name  -  /uway x y",
+        "|cffbcd0ffSlash commands|r:  /ugly  -  /ugly setup  -  /ugly modules  -  /ugly status  -  /ugly version  -  /ugly whatsnew  -  /ugly discord  -  /ugly fanfare  -  /ugly help  -  /uw name  -  /uway x y",
         "|cffbcd0ffUpdates|r: the CurseForge app, or " .. (ns.UPDATE_URL or "curseforge.com/wow/addons/uglyui") .. ". UglyUI also tells you in chat when someone in your guild or group has a newer version.   |cffbcd0ffSource|r: " .. (ns.SOURCE_URL or "github.com/GRiDDiM/uglyui"),
-        "Found a bug or have an idea? Send it to Ugly Shammy in game, or open an issue on GitHub.",
+        "|cffbcd0ffDiscord|r: discord.gg/WZ5FwX98DS for help, bugs, ideas and pet battles. You can also open an issue on GitHub.",
     }, "\n\n")
     local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     fs:SetPoint("TOPLEFT", art, "BOTTOMLEFT", 0, -12)
@@ -3054,6 +3120,12 @@ PAGES[#PAGES + 1] = { "About", function(p)
             "What's new", "The notes for this version of UglyUI. Also /ugly whatsnew.")
         wn:ClearAllPoints()
         wn:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -14)
+        if ns.ShowDiscord then
+            local dc = PushButton(p, 0, 0, 160, "Join our Discord", function() ns.ShowDiscord() end,
+                "UglyUI on Discord", "The invite link to copy, and your code for /verify there. Also /ugly discord.")
+            dc:ClearAllPoints()
+            dc:SetPoint("LEFT", wn, "RIGHT", 10, 0)
+        end
     end
 end }
 
@@ -3062,7 +3134,7 @@ end }
 local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
-    { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Spotlight", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
+    { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Markers", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
     { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Fishing", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Layer", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends", "Total Losers" } },
     { name = "Look & sound",   pages = { "Graphics", "Viewport", "Fanfare", "Sound & Voice", "Games", "Pets" } },
     { name = "Uggo",           pages = { "Uggo", "Uggo FAQ", "Uggo Link" } },   -- Ugly Uggo AI: his own section, easy to find
@@ -3077,7 +3149,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Spotlight"] = "spot",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Markers"] = "spot",
 }
 do
     local rank = {}
@@ -3306,7 +3378,7 @@ local TAB_ICONS = {
     ["Chat Pane"]   = "Interface\\Icons\\INV_Letter_02",
     ["Friends"]     = "Interface\\Icons\\INV_Misc_GroupNeedMore",
     ["Total Losers"] = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
-    ["Spotlight"]   = "Interface\\Icons\\Ability_Hunter_SniperShot",
+    ["Markers"]     = "Interface\\Icons\\Ability_Hunter_SniperShot",
     ["Debug"]       = "Interface\\Icons\\INV_Misc_Wrench_01",
     ["Talents"]     = "Interface\\Icons\\Ability_Marksmanship",
 }
@@ -3664,6 +3736,12 @@ local function BuildConfig()
         results:Hide()
         search:ClearFocus()
         ShowPage(hit.page)
+        -- a setting on one of a page's own tabs: open that tab too
+        local up = hit.frame and hit.frame:GetParent()
+        while up and up ~= cfg do
+            if up.selectTab then up.selectTab() end
+            up = up:GetParent()
+        end
         if hit.frame then
             flash:ClearAllPoints()
             flash:SetPoint("TOPLEFT", hit.frame, "TOPLEFT", -4, 4)
