@@ -115,7 +115,7 @@ Uggo writes down every question he can't answer, whatever you teach him, and fac
 no character names and nothing else from your settings. `/uggo missed` lists it, `/uggo missed clear` empties it,
 `/uggo share` tells you what to send. Switch it off in /ugly > Uggo ("Log questions he can't answer").
 
-Send these to **Ugly Shammy on CurseForge** (UglyUI page, author uUIDev). Type `/reload` first so WoW saves the file.
+Upload the first one in **#uggo-training** on the [UglyUI Discord](https://discord.gg/WZ5FwX98DS) (`/ugly discord` in game shows the link and your `/verify` code). Send the companion files to **Ugly Shammy** in a private message, never in a public channel. Type `/reload` first so WoW saves the file.
 
 | File | Who | What's in it |
 |---|---|---|

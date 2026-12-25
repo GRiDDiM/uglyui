@@ -165,4 +165,4 @@ local SYN = {
 }
 for w, t in pairs(SYN) do if ns.UGGO_SYNONYMS[w] == nil then ns.UGGO_SYNONYMS[w] = t end end
 -- for the credits on /ugly > Uggo and in the FAQ
-ns.UGGO_LEARNED_INFO = { answers = 148, extended = 0, questions = 95, agents = 1, ideasFrom = 4, sources = 119, updated = "2026-12-24" }
+ns.UGGO_LEARNED_INFO = { answers = 148, extended = 0, questions = 97, agents = 1, ideasFrom = 4, sources = 119, updated = "2026-12-25" }

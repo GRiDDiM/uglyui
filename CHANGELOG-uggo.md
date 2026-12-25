@@ -1,5 +1,10 @@
 # Ugly Uggo AI changelog
 
+## 1.0.2-beta
+- **125 more quests in Uggo's notes**, 270 in all. New ones include An Audience with the King, more of The Missing Diplomat, The Color of Blood and What Comes Around... in the Stockade, and In Search of Thaelrid in Blackfathom Deeps.
+- **How-to tips for 253 quests** (it was 44), and he now knows where most of them start as well as where to hand them in.
+- **Help train him on Discord.** `/uggo share` now points to the uggo-training channel on the UglyUI Discord (discord.gg/WZ5FwX98DS). `/ugly discord` shows the link and your `/verify` code (needs UglyUI 1.5.19).
+
 ## 1.0.1-beta
 - **Uggo has quest notes.** He knows who to hand in 145 quests to and where, with how-to tips for 44 of them (Mor'Ladim, The Missing Diplomat, the Gnomeregan quests and more). Click **Ask Uggo** on a quest in your quest log (needs UglyUI 1.5.18), ask him about it by name, or type `/uggo quests`. He can pin the hand-in on your map.
 - **33 new answers**, like how to make a campfire, where to train Leatherworking past 150, what dual spec costs, how to use a Tanning Rack, and what words like BoP, OOM, kiting and LFM mean.

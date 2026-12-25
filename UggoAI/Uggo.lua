@@ -1835,13 +1835,13 @@ local function Answer(q)
         local G = db and db.uggo
         if hint and logged and G and time() - (G.shareAskedAt or 0) > SHARE_EVERY and MissedCount() >= 5 then
             G.shareAskedAt = time()
-            msg = msg .. " Psst: now and then, send your Uggo files to Ugly Shammy on CurseForge to help train me! |cffffd200/uggo share|r says which."
+            msg = msg .. " Psst: now and then, drop your Uggo files on the UglyUI Discord to help train me! |cffffd200/uggo share|r says which."
         end
         return msg, MissActs(nil)
     end
     if hint and logged then
         return "Hmm, I don't know that one yet. Try asking another way, or look in /ugly - there's a search box at the top. "
-            .. "I wrote it down: pass the log to Ugly Shammy on CurseForge to help train me! |cffffd200/uggo share|r says how. "
+            .. "I wrote it down: drop the log on the UglyUI Discord to help train me! |cffffd200/uggo share|r says how. "
             .. "Or ask other players with the button below.", MissActs("config")
     end
     return "Hmm, I don't know that one yet. Try asking another way, ask other players with the button below, "
@@ -2943,11 +2943,11 @@ function ns.UggoShare()
     if T.quests or T.qspots then
         ns.P(("Plus quest facts he doesn't have yet: %d quests from your log, %d spots where quests start or get handed in."):format(#(T.quests or {}), #(T.qspots or {})))
     end
-    ns.P("Send it to |cffffd200Ugly Shammy on CurseForge|r (UglyUI page > Comments, or message uUIDev). First type /reload so WoW saves it, then grab:")
+    ns.P("Upload it in |cffffd200uggo-training|r on the UglyUI Discord: |cffffd200discord.gg/WZ5FwX98DS|r (|cffffd200/ugly discord|r has the link and your /verify code). First type /reload so WoW saves it, then grab:")
     ns.P("  |cff7fe9ffWorld of Warcraft\\_forever_\\WTF\\Account\\<ACCOUNT>\\SavedVariables\\UggoAI.lua|r")
     ns.P("  (just questions, quests and where their NPCs stand, zone, level, class - no character names, nothing else from your settings)")
     if ns.UggoLink and ns.UggoLink.HasProvider() then
-        ns.P("Got Uggo Link? Also send, if you're OK sharing them: your companion's SavedVariables file (the questions it passed on) "
+        ns.P("Got Uggo Link? If you're OK sharing more, message Ugly Shammy privately (not in a channel) with your companion's SavedVariables file (the questions it passed on) "
             .. "and its Inbox.lua (your AI's answers). Never send your sync's config - that's where API keys live.")
     end
     if db and db.uggo.logMissed == false then ns.P("|cffff8080The log is switched off|r - turn it on in /ugly > Uggo.") end
