@@ -1,5 +1,8 @@
 # Ugly Uggo AI changelog
 
+## 1.0.4-beta
+- Fixed Uggo's Christmas outfit: one mustache instead of two, and the Santa hat sits straight on his head.
+
 ## 1.0.3-beta
 - **Uggo dresses up for the holidays** (needs UglyUI 1.5.20): Santa hat and beard from Christmas Eve, a top hat and bow tie on New Year's Eve, a party hat on New Year's Day. He has a different hello for each day, and he won't let midnight on New Year's go by quietly. Turn it off on /ugly > Themes > Holidays.
 - **39 more quests in his notes**, 309 in all. New ones include the Stalvan and Abercrombie chains in Duskwood, Farren's Proof, Preserving Knowledge and other Southshore quests, and Stinky's Escape.
