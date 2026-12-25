@@ -1397,6 +1397,14 @@ local function Intro()
     end)
 end
 
+-- on holidays every battle but the bosses' moves to the holiday arena. Looks only: who defends stays the same.
+local HM = "Interface\\AddOns\\UglyPets_Pack\\media\\"
+local HOLIDAY_ARENA = {
+    xmas    = { "The Winter Village", HM .. "arena_holiday_xmas" },
+    nye     = { "The Midnight Party", HM .. "arena_holiday_newyear" },
+    newyear = { "The Midnight Party", HM .. "arena_holiday_newyear" },
+}
+
 local function Start(mode, keyA, keyB, seed, mySide, opp, boss)
     Build()
     local st = E.New(keyA, keyB, seed)
@@ -1406,11 +1414,12 @@ local function Start(mode, keyA, keyB, seed, mySide, opp, boss)
             keyA = keyA, keyB = keyB, boss = boss }
     if opp then cur.id, cur.oppSender, cur.oppName = opp.id, opp.sender, opp.name end
     for side = 1, 2 do cur.hpShow[side] = st.pets[side].hp end
-    F.arena:SetTexture(st.arena.arenaTex)
+    local party = ns.HolidayKey and not st.arena.boss and HOLIDAY_ARENA[ns.HolidayKey("pets") or ""]
+    F.arena:SetTexture(party and party[2] or st.arena.arenaTex)
     F.arena:SetTexCoord(0, 1, 0, 1)
     local mineDefends = st.defender == mySide
-    F.title:SetText(st.arena.arena)
-    F.sub:SetText(("%s's arena - %s"):format(PetName(st.pets[st.arenaSide].key),
+    F.title:SetText(party and party[1] or st.arena.arena)
+    F.sub:SetText(("%s - %s"):format(party and "Holiday arena" or (PetName(st.pets[st.arenaSide].key) .. "'s arena"),
         mineDefends and "you defend and go second" or ((cur.oppName or "the computer") .. " defends and goes second")))
     for side = 1, 2 do
         local slot = ScreenSlot(side)

@@ -9,6 +9,12 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.20-beta", lines = {
+        "|cffffd200Happy holidays!|r Snow for Christmas, confetti and fireworks for New Year's. All of it is on the new |cffffd200Holidays|r tab in /ugly > Themes, or |cffffd200/uholiday|r.",
+        "The |cffffd200Christmas theme|r goes on once. Change it and it stays changed, or |cffffd200/uholiday undo|r brings your old look back. Otherwise that happens by itself after New Year's.",
+        "Keep |cffffd200one holiday up all year|r over any theme if you like: |cffffd200/uholiday halloween|r.",
+        "|cffffd200Your pets wear hats|r. With Ugly Uggo AI 1.0.3 Uggo dresses up too, and Ugly Pets Pack 1.2.1 has holiday battle arenas.",
+    } },
     { version = "1.5.19-beta", lines = {
         "|cffffd200UglyUI is on Discord|r - help, bug reports, ideas, pet battles and Uggo to talk to. |cffffd200/ugly discord|r shows the link and your /verify code.",
         "|cffffd200Spotlight is now Markers|r (|cffffd200/umark|r) - arrow, outline and spotlight on your own character each have their own switch, so you can mix them. The ring at your feet is gone.",

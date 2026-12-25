@@ -650,7 +650,62 @@ PAGES[#PAGES + 1] = { "General", function(p)
     end
 end }
 
-PAGES[#PAGES + 1] = { "Themes", function(p)
+PAGES[#PAGES + 1] = { "Themes", function(page)
+    -- two tabs: the themes, and the holiday decorations that go on top of any of them
+    local frames, btns = {}, {}
+    local function Select(i)
+        for j, f in ipairs(frames) do f:SetShown(j == i) end
+        for j, b in ipairs(btns) do
+            local on = j == i
+            b.bar:SetShown(on)
+            b:GetFontString():SetTextColor(on and 1 or 0.7, on and 1 or 0.7, on and 1 or 0.75)
+        end
+    end
+    local function Tab(i, name, tip)
+        local b = PushButton(page, L + (i - 1) * 166, -2, 162, name, function() Select(i) end, name, tip)
+        b.bar = Paint(b:CreateTexture(nil, "OVERLAY"), "edge")
+        b.bar:SetHeight(2)
+        b.bar:SetPoint("BOTTOMLEFT", 1, 1)
+        b.bar:SetPoint("BOTTOMRIGHT", -1, 1)
+        btns[i] = b
+        local f = CreateFrame("Frame", nil, page)
+        f:SetPoint("TOPLEFT", 0, -26)
+        f:SetPoint("BOTTOMRIGHT")
+        f.selectTab = function() Select(i) end   -- the settings search uses this
+        frames[i] = f
+        return f
+    end
+    local p = Tab(1, "Themes", "Colors, shapes and screen-edge art, all in one click.")
+    local h = Tab(2, "Holidays", "Snow, outfits and decorations by the calendar, over whatever theme you use.")
+
+    Heading(h, L, -8, "Holiday decorations")
+    Choice(h, L, -28, 300, "Holiday", "holiday.mode", ns.HOLIDAY_MODES,
+        "Auto: decorations come and go with the calendar. Off: none, ever. Or pick a holiday to keep it up all the time, over any theme. "
+        .. "Valentine's, Easter, 4th of July and Halloween only have screen edges so far; the rest is added as each one comes around.")
+    local now = h:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    now:SetPoint("TOPLEFT", L + 310, -34)
+    widgets[#widgets + 1] = { Refresh = function()
+        local k = ns.HolidayKey and ns.HolidayKey()
+        now:SetText(DB().holiday.mode == "Auto" and (k and "|cff55ff55on now|r" or "nothing today") or "")
+    end }
+    Checkbox(h, L, -64, "Falling snow, confetti and fireworks", "holiday.falling", "Snow at Christmas, confetti and fireworks for New Year's. "
+        .. "It stays behind your windows. With Minimal flair, Auto leaves this off.")
+    Slider(h, L, -94, "How much", "holiday.amount", 0.1, 0.2, 2, "%.1f", "More or fewer flakes and confetti.")
+    Checkbox(h, L, -134, "Keep it falling in combat", "holiday.inCombat", "Off: it fades out when a fight starts and comes back after.")
+    Checkbox(h, L, -158, "Holiday screen edges", "holiday.edges", "When you pick a holiday yourself, its art goes around the screen instead of your theme's. "
+        .. "On Auto your theme keeps its own edges. Needs the Screen edge art module.")
+    Checkbox(h, L, -182, "Uggo dresses up", "holiday.uggo", "An outfit and a hello for each day. Needs Ugly Uggo AI.")
+    Checkbox(h, L, -206, "Pets dress up", "holiday.pets", "Hats on every pet, and a holiday arena for pet battles. The arena needs the Ugly Pets Pack.")
+    Heading(h, L, -244, "Christmas theme")
+    Checkbox(h, L, -262, "Switch to it once each Christmas", "holiday.theme", "On Auto, the Christmas theme goes on one time each December. Change it and it stays "
+        .. "changed. If you leave it, your old look comes back after New Year's Day.")
+    local undo = PushButton(h, L, -292, 206, "Put my old look back", function()
+        ns.P(ns.HolidayRestore() and "your old look is back." or "nothing to undo: you're on a look you picked yourself.")
+    end, "Old look", "Undoes the automatic switch to the Christmas theme. Also |cffffd200/uholiday undo|r.")
+    widgets[#widgets + 1] = { Refresh = function() undo:SetAlpha(ns.HolidayHasOldLook() and 1 or 0.4) end }
+    Note(h, L, -328, "Decorations are separate from themes: keep Halloween up all year on the Ice theme if you like. "
+        .. "|cffffd200/uholiday halloween|r does the same from chat, |cffffd200/uholiday auto|r goes back to the calendar.")
+
     Heading(p, L, -6, "Theme presets")
     Note(p, L, -24, "One click restyles everything: colors, button shapes, underlays, screen-edge art and the XP bar. "
         .. "Turn on Viewport and the XP bar to see the full effect.")
@@ -681,6 +736,7 @@ PAGES[#PAGES + 1] = { "Themes", function(p)
     Checkbox(p, L, below, "Themes change button shapes", "themeShapes",
         "Off = themes only change colors, underlays, edge art and the XP bar, and leave your shapes alone.")
     Note(p, L, below - 30, "After applying a theme you can still tweak anything on the other tabs. Save the result as a profile to keep it.")
+    Select(1)
 end }
 
 PAGES[#PAGES + 1] = { "Profiles", function(p)
@@ -2948,6 +3004,7 @@ local HELP = table.concat({
     " ",
     "|cff4fe8ffFEATURES|r",
     Q("Themes") .. "Themes tab: one click restyles colors, shapes, underlays, the screen-edge art and the XP bar. Tweak anything after on the other tabs.",
+    Q("Holidays") .. "Themes page, Holidays tab: snow, confetti, outfits for Uggo and your pets by the calendar, or one holiday kept up all year over any theme. |cffffd200/uholiday|r",
     Q("Combat ticker") .. "A scrolling strip of what you actually cast, tagged with the button or wheel input that fired it - great for checking macros.",
     Q("Macro sequences") .. "Macros tab: drag spells into the little bar, tick options, read the plan and warnings underneath, then 'Put on a button'. Share sequences as strings.",
     Q("Class helpers") .. "Helpers tab: totem timers (right-click to dismiss), weapon imbue tracker (click to reapply), buffs & procs with a shield reminder, and a combat HUD.",

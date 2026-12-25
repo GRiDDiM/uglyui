@@ -104,6 +104,7 @@ local function GetFrame()
     f.tex = f:CreateTexture(nil, "ARTWORK")
     f.tex:SetSize(44, 44)
     f.tex:SetPoint("BOTTOM")
+    f.hat, f.extra = f:CreateTexture(nil, "ARTWORK", nil, 2), f:CreateTexture(nil, "ARTWORK", nil, 1)
     f:SetScript("OnUpdate", function(self, el)
         self.t = (self.t or 0) + el
         self.tex:SetPoint("BOTTOM", 0, math.abs(math.sin(self.t * 3)) * 3)
@@ -133,6 +134,8 @@ local function Attach(unit)
     f.tex:SetTexture(sheet)
     local hy = 0.5 / 128
     f.tex:SetTexCoord(8 / ANG + 0.5 / 2048, 9 / ANG - 0.5 / 2048, hy, 1 - hy)   -- facing the camera
+    local by = ns.PETS_BY_KEY or {}
+    if ns.PetsDress then ns.PetsDress(f.hat, f.extra, by[info.pet] or by.uggo, 8, 0, f.tex, 44) end
     f:Show()
     shown[unit] = f
 end

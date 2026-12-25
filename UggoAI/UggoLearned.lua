@@ -154,6 +154,7 @@ local LEARNED = {
     { k = "treshala treshalas pendant pendent mortality wanes heralath fallowbrook razorfen kraul", a = "Beep! Treshala's Pendant is for the Alliance quest Mortality Wanes. Talk to the dying Heralath Fallowbrook inside Razorfen Kraul, find the pendant in the dungeon, and bring it to Treshala Fallowbrook in Darnassus." },  -- e155
     { k = "windfury totem weapon stack imbue shaman enhancement", a = "Beep! No, they don't stack. Windfury Totem gives your party a weaker version of the Windfury imbue, and it's exclusive with your own Windfury Weapon (and Flametongue Totem), so only one works on that weapon at a time. Usually you keep the stronger imbue." },  -- e156
     { k = "dual wield duel wield dual wielding duel wielding wielding off hand offhand two weapons learn dual wield", a = "Dual Wield is a class skill, not a weapon trainer skill: rogues learn it at their class trainer at 10, warriors and hunters at theirs at 20. In WoW Forever shamans usually can't dual wield at all, since Enhancement is built around two-handed weapons. Beep!" },  -- e157
+    { k = "key keys workshop key gnomeregan back door backdoor side entrance electrocutioner", a = "Which key? If it's the Gnomeregan back door, the Workshop Key drops from Electrocutioner 6000 on the platform in the Launch Bay inside Gnomeregan. One player with it can open the door for the whole group. For another dungeon's key, ask me with its name. Beep!" },  -- e158
 }
 for _, e in ipairs(LEARNED) do table.insert(ns.UGGO_KB, e) end
 local SYN = {
@@ -165,4 +166,4 @@ local SYN = {
 }
 for w, t in pairs(SYN) do if ns.UGGO_SYNONYMS[w] == nil then ns.UGGO_SYNONYMS[w] = t end end
 -- for the credits on /ugly > Uggo and in the FAQ
-ns.UGGO_LEARNED_INFO = { answers = 148, extended = 0, questions = 97, agents = 1, ideasFrom = 4, sources = 119, updated = "2026-12-25" }
+ns.UGGO_LEARNED_INFO = { answers = 149, extended = 0, questions = 98, agents = 1, ideasFrom = 4, sources = 122, updated = "2026-12-25" }

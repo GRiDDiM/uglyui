@@ -160,7 +160,7 @@ end
 ---------------------------------------------------------------------------
 -- Profiles (account-wide, stored separately so "Reset all" never deletes them)
 ---------------------------------------------------------------------------
-local SKIP = { detect = true, savedCVars = true, highscores = true, setupDone = true, modules = true }
+local SKIP = { detect = true, savedCVars = true, highscores = true, setupDone = true, modules = true, holiday = true }
 
 local function DeepCopy(v)
     if type(v) ~= "table" then return v end
@@ -199,7 +199,8 @@ function ns.LoadProfile(name, quiet)
     if InCombatLockdown() then ns.P("can't load a profile in combat.") return end
     local db = ns.GetDB()
     local keep = { detect = db.detect, savedCVars = db.savedCVars, highscores = db.highscores, setupDone = db.setupDone,
-                   modules = db.modules }
+                   modules = db.modules, holiday = db.holiday }
+    if keep.holiday then keep.holiday.before = nil end   -- the profile brings its own look
     wipe(db)
     for k, v in pairs(snap) do db[k] = DeepCopy(v) end
     for k, v in pairs(keep) do db[k] = v end

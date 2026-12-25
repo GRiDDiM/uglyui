@@ -333,6 +333,52 @@ H.badge:SetTextColor(1, 0.82, 0)
 H.badge:SetText("!")
 H.badge:Hide()
 
+-- (in a do-block, with its functions on U: this file is at Lua's limit of 200 local variables)
+do
+    -- holiday outfits: a picture laid over his face (UglyUI/Holiday.lua says which day it is). There's a hole for his mouth.
+    local HOLIDAY_LOOK = { xmas = "UggoXmas", nye = "UggoNYE", newyear = "UggoNewYear" }
+    U.outfit, H.outfit = U.face:CreateTexture(nil, "ARTWORK", nil, 2), H:CreateTexture(nil, "ARTWORK", nil, 2)
+    function U.Dress()
+        local key = ns.HolidayKey and ns.HolidayKey("uggo")
+        local pic = key and HOLIDAY_LOOK[key]
+        for _, x in ipairs({ { U.outfit, U.face.tex, 84 }, { H.outfit, H.tex, 46 } }) do
+            local t, on, w = x[1], x[2], x[3] / 128
+            t:SetShown(pic and true or false)
+            if pic then
+                t:SetTexture(MEDIA .. pic)
+                t:ClearAllPoints()
+                t:SetPoint("TOPLEFT", on, "TOPLEFT", -20 * w, 24 * w)        -- the outfit is wider and taller than his face
+                t:SetPoint("BOTTOMRIGHT", on, "BOTTOMRIGHT", 20 * w, -16 * w)
+            end
+        end
+    end
+
+    -- his hello on holidays: one for each day. A holiday kept up all year uses the "any" line.
+    local HOLIDAY_HELLO = {
+        [1224] = "Beep boop, it's Christmas Eve, %s! I hung my stocking on a mailbox. It already has three auction receipts in it.",
+        [1225] = "Merry Christmas, %s! I got you a present: me. No returns, I lost the receipt.",
+        [1226] = "Happy day after Christmas, %s! The vendor won't take that ugly sweater back. I checked.",
+        [1227] = "Ho ho beep, %s! I'm still finding pine needles in my gears.",
+        [1228] = "Hey %s! I ate forty candy canes and now I crackle. More than usual.",
+        [1229] = "Jingle jingle, %s! That's either sleigh bells or my neck bolt.",
+        [1230] = "Last day for the beard, %s! It itches, and I don't even have skin.",
+        [1231] = "Happy New Year's Eve, %s! Top hat: on. Bow tie: on. Ready for midnight.",
+        [101]  = "Happy New Year, %s! My resolution: ten percent more beeps.",
+        xmas = "Ho ho ho, %s! Yes, I know what day it is. I like the hat.",
+        nye = "Happy almost New Year, %s! It's always almost New Year if you wait long enough.",
+        newyear = "Happy New Year, %s! There's still confetti in my vents.",
+    }
+    local HOLIDAY_DAYS = { xmas = { 1224, 1230 }, nye = { 1231, 1231 }, newyear = { 101, 101 } }
+    function U.HolidayHello()
+        local key = ns.HolidayKey and ns.HolidayKey("uggo")
+        local days = key and HOLIDAY_DAYS[key]
+        if not days then return nil end
+        local t = date("*t")
+        local d = t.month * 100 + t.day
+        return (d >= days[1] and d <= days[2] and HOLIDAY_HELLO[d] or HOLIDAY_HELLO[key]):format(UnitName("player") or "you")
+    end
+end
+
 ---------------------------------------------------------------------------
 -- Talking: one message at a time, typed out, mouth moving
 ---------------------------------------------------------------------------
@@ -2858,6 +2904,7 @@ function M.apply()
     local p = G.point
     if p and p[1] == "BOTTOMLEFT" and ((p[3] == 300 and p[4] == 210) or (p[3] == 62 and p[4] == 303)) then G.point = nil end
     ns.UggoPlace()
+    U.Dress()
     if not G.enabled or G.hidden then U:Hide() H:Hide() return end
     Paint()
     Layout()
@@ -2875,7 +2922,7 @@ function M.apply()
             if cur.full ~= "" or InCombatLockdown() then return end
             local ok, P = pcall(Picks)
             local top = ok and P and P[1]
-            local hi = ("Hey %s!"):format(UnitName("player") or "you")
+            local hi = U.HolidayHello() or ("Hey %s!"):format(UnitName("player") or "you")
             if top then
                 Say(hi .. " First thing: " .. top.t:gsub("^%u", string.lower), top.a, { keys = { top.k } })
             else
@@ -2883,6 +2930,17 @@ function M.apply()
             end
         end)
     end
+end
+
+-- midnight while you play: he changes outfits, and New Year's gets a shout
+if ns.HolidayWatch then
+    ns.HolidayWatch(function(new, old)
+        if not db then return end
+        U.Dress()
+        if new == "newyear" and old == "nye" and date("*t").hour == 0 and M.greeted and db.uggo.enabled and not db.uggo.hidden and db.uggo.chat ~= "quiet" then
+            Say(("HAPPY NEW YEAR, %s! Beep beep beep! Go find someone to /cheer at."):format(UnitName("player") or "you"), nil, { key = "newyear", every = 3600 })
+        end
+    end)
 end
 
 function M.resetPositions()

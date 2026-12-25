@@ -2,6 +2,11 @@
 
 Optional add-on for UglyUI (needs UglyUI 1.5.12-beta or newer; 1.5.15-beta for 3 followers), for WoW Forever.
 
+## 1.2.1-beta (2026-12-25)
+- **Holiday arenas** (needs UglyUI 1.5.20): pet battles move to the Winter Village at Christmas and the Midnight Party for New Year's. Bosses keep their own arenas. It only changes the backdrop.
+- **Baby Maxwell crawls now**, and sits down when you stop.
+- Your pets wear holiday hats while they follow you (that part comes with UglyUI 1.5.20).
+
 ## 1.2.0-beta (2026-12-16)
 - **3v3 team battles, like retail.** Pick a team of 3 (the first one leads). One pet fights at a time; your other two sit in portraits under your health bar. Click one to **swap** (it uses your turn). When a pet is knocked out you **pick who goes in next**, and you win when all three of theirs are down. Challenges send your team, and both of you need 1.2 to battle.
 - **Team picker** (`/upets team`, or **Battle team & practice** on /ugly > Pets): every pet with its family, stats and abilities. Practice against a random computer team, or a boss.

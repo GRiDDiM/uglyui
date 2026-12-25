@@ -1416,8 +1416,10 @@ end
 
 function ns.ResetAll()
     local mm, hs, sd, mods = db.minimap, db.highscores, db.setupDone, db.modules
+    local themeYear = type(db.holiday) == "table" and db.holiday.themeYear or nil   -- the Christmas theme still only switches on once
     wipe(db)
     db.highscores, db.setupDone, db.modules = hs, sd, mods
+    db.holiday = { themeYear = themeYear }
     CopyDefaults(DEFAULTS, db)
     for _, m in ipairs(ns.modules) do
         if m.defaults then

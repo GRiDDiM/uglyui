@@ -2,6 +2,12 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.20-beta (2026-12-25)
+- **Holiday decorations.** Snow from Christmas Eve through December 30, then confetti and fireworks for New Year's Eve and New Year's Day. They stay behind your windows and fade out in combat. Goes by your computer's date. New files, so restart the game fully after updating.
+- **New Holidays tab** on /ugly > Themes, separate from the themes: Auto, Off, or pick one holiday to keep up all year over any theme. Switches for the falling effects (and how much), screen edges, Uggo's outfits and pet hats. `/uholiday` does it from chat. Valentine's, Easter, 4th of July and Halloween only have screen edges for now.
+- **The Christmas theme switches on once each Christmas.** Change it and it stays changed. If you keep it, your old look comes back after New Year's Day, or right away with `/uholiday undo`. Turn this off on the Holidays tab. Minimal flair skips the theme and the snow.
+- **Pets wear hats:** Santa hats, top hats and party hats on your pets and on other players' pets. Uggo gets a beard and a bow tie too.
+
 ## 1.5.19-beta (2026-12-24)
 - **UglyUI is on Discord:** discord.gg/WZ5FwX98DS. Get help, report bugs, share ideas, find pet battles and talk to Uggo. `/ugly discord` (or **Join our Discord** on the Help / FAQ and About pages) shows the link to copy and your code for `/verify` there. The code changes every day and says nothing about you. New file, so restart the game fully after updating.
 - **Spotlight is now called Markers**, with three tabs: self, enemy and group. `/umark` opens it (`/uspot` still works).

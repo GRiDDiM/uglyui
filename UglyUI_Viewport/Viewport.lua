@@ -138,10 +138,11 @@ f:SetScript("OnUpdate", function(_, dt)
     for _, tex in ipairs(lines) do tex:SetVertexColor(r, g, b, math.min(1, lineA)) end
 
     local artA = V.boltAlpha * (V.pulse and (0.8 + 0.2 * math.sin(t * 1.6)) or 1)
-    local shadow = V.art == "shadow"
+    local art = ns.HolidayArt and ns.HolidayArt() or V.art
+    local shadow = art == "shadow"
     local ar, ag, ab = math.min(1, r + 0.25), math.min(1, g + 0.25), math.min(1, b + 0.25)
     if shadow then ar, ag, ab = r * 0.35, g * 0.25, b * 0.4 end   -- smoke darkens instead of glowing
-    if ns.ArtBaked(V.art) then ar, ag, ab = 1, 1, 1 end
+    if ns.ArtBaked(art) then ar, ag, ab = 1, 1, 1 end
     for _, list in ipairs({ bolts, strips, corners }) do
         for _, tex in ipairs(list) do
             local a2 = artA
@@ -194,7 +195,7 @@ end
 
 local function TapeRefresh()
     local V = db and db.viewport
-    local on = V and V.enabled and V.bolts and V.art == "market" and V.liveTicker
+    local on = V and V.enabled and V.bolts and V.art == "market" and V.liveTicker and not (ns.HolidayArt and ns.HolidayArt())
     tape:SetShown(on and true or false)
     if not on then return end
     local sz = V.boltSize or 1
@@ -238,7 +239,8 @@ function M.apply()
     for _, tex in ipairs(glows) do tex:SetShown(showGlow) end
     for _, tex in ipairs(lines) do tex:SetShown(showLine) end
 
-    local art = V.art or "lightning"
+    local holiday = ns.HolidayArt and ns.HolidayArt()   -- holiday decorations over any theme (UglyUI/Holiday.lua)
+    local art = holiday or V.art or "lightning"
     local hasArt = art ~= "none"
     local blend = ns.ArtBlend(art)
     local sz = V.boltSize
@@ -268,7 +270,7 @@ function M.apply()
     end
 
     for edge, s in ipairs(strips) do
-        local show = hasArt and V.bolts and art ~= "lightning"
+        local show = hasArt and (V.bolts or holiday) and art ~= "lightning"
         s:SetShown(show)
         if show then
             local vertical = edge > 2
@@ -294,7 +296,7 @@ function M.apply()
     end
 
     for i, c in ipairs(corners) do
-        c:SetShown(hasArt and V.corners)
+        c:SetShown(hasArt and (V.corners or holiday) and true or false)
         if hasArt then
             c:SetTexture(ns.ArtCorner(art))
             c:SetBlendMode(blend)

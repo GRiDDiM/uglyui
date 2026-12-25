@@ -149,7 +149,64 @@ for i = 1, MAX_FOLLOW do
         if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
     end
     FL[i] = { F = fr, T = tex, shadow = sh,
+              hat = fr:CreateTexture(nil, "ARTWORK", nil, 2), extra = fr:CreateTexture(nil, "ARTWORK", nil, 1),
               S = { fx = {}, fy = {}, fs = {}, n = nil, w = nil, vn = 0, vw = 0, walking = false, k = nil, h = 0, phase = 0, idle = 0, fade = 0, side = 1, sideHold = 0, wander = 30 + i * 7, why = "" } }
+end
+
+---------------------------------------------------------------------------
+-- holiday hats (UglyUI/Holiday.lua says which day it is, PetHats.lua where each pet's head is)
+---------------------------------------------------------------------------
+local PM = "Interface\\AddOns\\UglyUI_Pets\\media\\"
+local HATS = {   -- extra = Uggo only: sheet, how far below the crown and how big (shares of his cell)
+    xmas    = { hat = PM .. "hat_santa", extra = { PM .. "uggo_beard", -0.2547, 0.714 } },
+    nye     = { hat = PM .. "hat_top", extra = { PM .. "uggo_bowtie", -0.3023, 0.714 } },
+    newyear = { hat = PM .. "hat_party" },
+}
+local crowns = {}
+local function Crown(key, k, frame)   -- frame 0 = standing, 1-8 = walk frames
+    local h = ns.PET_HATS and ns.PET_HATS[key]
+    if not h then return nil end
+    local c = crowns[key]
+    if not c then
+        c = {}
+        for x, y in h.at:gmatch("(%x%x)(%x%x)") do c[#c + 1] = tonumber(x, 16) / 160 c[#c + 1] = tonumber(y, 16) / 160 end
+        crowns[key] = c
+    end
+    local i = (k * 9 + frame) * 2
+    return c[i + 1], c[i + 2], h.size
+end
+-- put the hat on a pet drawn in 'region' (size = its cell on screen). False when there's nothing to wear.
+function ns.PetsDress(hat, extra, pet, k, frame, region, size)
+    local key = ns.HolidayKey and ns.HolidayKey("pets")
+    local w = key and HATS[key]
+    -- (packs older than 1.2.1 have Baby Maxwell standing up; his hat is measured for the crawling one)
+    if not w or (pet.key == "maxwell" and pet.height > 0.9) then hat:Hide() extra:Hide() return false end
+    local cx, cy, hs = Crown(pet.key, k, frame)
+    if not cx then hat:Hide() extra:Hide() return false end
+    local l, r = k / ANG + 0.5 / 1024, (k + 1) / ANG - 0.5 / 1024
+    hat:SetTexture(w.hat)
+    hat:SetTexCoord(l, r, 0.5 / 64, 1 - 0.5 / 64)
+    hat:SetSize(hs * size, hs * size)
+    hat:ClearAllPoints()
+    hat:SetPoint("CENTER", region, "BOTTOMLEFT", cx * size, (cy + hs * 0.3) * size)
+    hat:Show()
+    local e = pet.key == "uggo" and w.extra
+    if e and extra then
+        extra:SetTexture(e[1])
+        extra:SetTexCoord(l, r, 0.5 / 64, 1 - 0.5 / 64)
+        extra:SetSize(e[3] * size, e[3] * size)
+        extra:ClearAllPoints()
+        extra:SetPoint("CENTER", region, "BOTTOMLEFT", cx * size, (cy + e[2]) * size)
+        extra:Show()
+    else extra:Hide() end
+    return true
+end
+for _, fl in ipairs(FL) do
+    for _, t in ipairs({ fl.hat, fl.extra }) do
+        if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+        if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+        t:Hide()
+    end
 end
 
 local function SetCell(fl, pet, walking, k, frame)
@@ -375,7 +432,7 @@ local function Smooth(st, x, dt, minCut, beta, maxLag)
     end
     return st.x
 end
-local function Off(fl) fl.T:SetAlpha(0) fl.shadow:SetAlpha(0) fl.S.fx, fl.S.fy, fl.S.fs = {}, {}, {} end
+local function Off(fl) fl.T:SetAlpha(0) fl.shadow:SetAlpha(0) fl.hat:Hide() fl.extra:Hide() fl.S.fx, fl.S.fy, fl.S.fs = {}, {}, {} end
 
 local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
     local P = fl.S
@@ -503,6 +560,8 @@ local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
     alpha = alpha * P.fade
     T:SetAlpha(alpha)
     shadow:SetAlpha(alpha)
+    fl.hat:SetAlpha(alpha)
+    fl.extra:SetAlpha(alpha)
 
     -- which picture: view angle from its heading vs the camera, walk frame from distance covered
     local rel = Wrap(P.h - cam)
@@ -515,10 +574,13 @@ local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
         -- quarter second keeps the walk pose instead of snapping to standing and back
         local cyc = (P.moved or 0) / math.max(0.05, pet.stride * o.size)
         P.phase = (P.phase + math.min(cyc, dt * 5)) % 1   -- 5 steps/s max: faster reads as shaking
-        SetCell(fl, pet, true, k, math.floor(P.phase * FR) % FR)
+        local frame = math.floor(P.phase * FR) % FR
+        SetCell(fl, pet, true, k, frame)
+        ns.PetsDress(fl.hat, fl.extra, pet, k, frame + 1, F, size)
     else
         P.phase = 0
         SetCell(fl, pet, false, k, 0)
+        ns.PetsDress(fl.hat, fl.extra, pet, k, 0, F, size)
     end
 
     if S.debug and idx == 1 then

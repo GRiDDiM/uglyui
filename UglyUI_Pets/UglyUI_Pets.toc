@@ -2,7 +2,7 @@
 ## Title: UglyUI |cff8cff6bPets|r
 ## Notes: Ugly Pets: a little pet that tags along behind you (Uggo, plus nine more with the Ugly Pets Pack). Shows other UglyUI players' pets too. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.19-beta
+## Version: 1.5.20-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Ability_Hunter_BeastCall
@@ -10,5 +10,6 @@
 ## Group: UglyUI
 
 PetsData.lua
+PetHats.lua
 Pets.lua
 Sync.lua

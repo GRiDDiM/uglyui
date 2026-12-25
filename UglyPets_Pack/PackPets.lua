@@ -3,8 +3,8 @@ local ns = UglyUI
 if not ns or not ns.PetsRegister then return end
 local M = "Interface\\AddOns\\UglyPets_Pack\\media\\"
 local PETS = {
-    { key = "maxwell", name = "Baby Maxwell", walk = M .. "maxwell_wow_walk", idle = M .. "maxwell_wow_idle", height = 1.0, cellScale = 1.2142, feet = 0.1053, shadow = 0.363, stride = 0.41,
-      aliases = { "baby", "max" }, desc = "A happy baby in his navy onesie, toddling after you." },
+    { key = "maxwell", name = "Baby Maxwell", walk = M .. "maxwell_wow_walk", idle = M .. "maxwell_wow_idle", height = 0.81, cellScale = 1.4704, feet = 0.1812, shadow = 0.435, stride = 0.27,
+      aliases = { "baby", "max" }, desc = "A happy baby in his navy onesie, crawling after you. Sits down for a rest when you stop." },
     { key = "biscuit", name = "Biscuit", walk = M .. "biscuit_wow_walk", idle = M .. "biscuit_wow_idle", height = 0.85, cellScale = 1.7378, feet = 0.1844, shadow = 0.381, stride = 0.45,
       aliases = { "corgi", "dog", "puppy" }, desc = "A corgi puppy with big ears and a tiny stub tail that never stops wagging." },
     { key = "gizmo", name = "Gizmo", walk = M .. "gizmo_walk", idle = M .. "gizmo_idle", height = 0.9, cellScale = 1.3989, feet = 0.12, shadow = 0.5, stride = 0.54,
