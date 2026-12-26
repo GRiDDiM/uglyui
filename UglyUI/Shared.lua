@@ -69,7 +69,7 @@ ns.MODULE_LIST = {
     { key = "sidebars", addon = "UglyUI_Sidebars",      name = "Sidebars", cat = "bars", data = "sidebars", default = true,
       icon = "Interface\\Icons\\INV_Misc_Book_11", desc = "Up to three extra action bars that work with any bar layout: how many buttons, vertical or horizontal, size, spacing and where they go. Off until you turn one on." },
     { key = "rotation", addon = "UglyUI_Rotation",      name = "Rotation helper", cat = "bars", data = "rotation", default = true,
-      icon = "Interface\\Icons\\INV_Misc_Book_07", desc = "What to press for your spec in each situation, what changes once you train, and macros that write and update themselves. Shaman and Rogue so far. /urot" },
+      icon = "Interface\\Icons\\INV_Misc_Book_07", desc = "What to press for your spec in each situation, what changes once you train, macros that write and update themselves, and one button that puts it all on your bars. /urot" },
     { key = "games",    addon = "UglyUI_Games",         name = "Games", cat = "look", data = "games", default = true,
       icon = "Interface\\Icons\\Spell_Fire_Volcano", desc = "Little games for raid breaks: Blackrock Lava Run and Teldrassil Treetops, starring your own character. /ugames" },
     { key = "panic",    addon = "UglyUI_Panic",         name = "PANIC bar", cat = "bars", data = "panic", default = true,
@@ -324,14 +324,14 @@ end)
 ---------------------------------------------------------------------------
 ns.VIEWPORT_STYLES = { "glow", "line", "both" }
 ns.VIEWPORT_COLORS = { "border", "class", "cyan", "purple", "shaman", "gold", "red", "green",
-                       "nature", "fire", "ice", "shadow", "light", "beige", "neon", "console", "lavender", "money", "puke", "xmas", "rose", "pastel", "usa", "pumpkin", "white" }
+                       "nature", "fire", "ice", "shadow", "light", "beige", "neon", "console", "lavender", "money", "puke", "xmas", "rose", "pastel", "usa", "pumpkin", "clover", "harvest", "white" }
 ns.EDGE_ART = { "none", "lightning", "nature", "fire", "ice", "shadow", "light", "neon", "console", "market", "ugly",
-                "xmas", "vday", "easter", "july", "halloween" }
+                "xmas", "vday", "patrick", "easter", "july", "halloween", "harvest" }
 -- art with its own colors baked in (drawn as is, not tinted with your color)
 local BAKED = { neon = true, console = true, market = true, ugly = true,
-                xmas = true, vday = true, easter = true, july = true, halloween = true }
+                xmas = true, vday = true, patrick = true, easter = true, july = true, halloween = true, harvest = true }
 
-local ONE_V = { Xmas = true, Vday = true, Easter = true, July = true, Halloween = true }
+local ONE_V = { Xmas = true, Vday = true, Easter = true, July = true, Halloween = true, Patrick = true, Harvest = true }
 
 -- texture paths for an art style: strip(variant, vertical), corner
 function ns.ArtTexture(art, variant, vertical)
@@ -700,7 +700,7 @@ ns.DUNGEON_ENTRANCES = {
     { "Excavation Site", "Wetlands", 47.9, 56.4, 24, 29, "dungeon", "excavation site excavation dig site", "Above Whelgar's Excavation Site." },
     { "Gnomeregan", "Dun Morogh", 30.5, 36.5, 25, 34, "dungeon", "gnomeregan gnomer", "Go in the big gnome city door and follow the tunnel to the portal." },
     { "Scarlet Monastery", "Tirisfal Glades", 83.0, 33.0, 26, 45, "dungeon", "scarlet monastery sm graveyard library armory cathedral", "Four wings: Graveyard, Library, Armory, Cathedral." },
-    { "City of Dalaran", "Alterac Mountains", 8.0, 61.2, 28, 33, "dungeon", "dalaran", "Needs its attunement questline (one key opens it for the group)." },
+    { "City of Dalaran", "Alterac Mountains", 8.0, 61.2, 28, 33, "dungeon", "dalaran", "One Dalaran Sewer Key opens the gate for the whole group." },
     { "Razorfen Downs", "The Barrens", 50.0, 92.5, 34, 44, "dungeon", "razorfen downs rfd downs", "Southern edge of the Barrens, by the Great Lift." },
     { "Uldaman", "Badlands", 43.5, 11.5, 35, 45, "dungeon", "uldaman uld", "Cave in the northern mountains of the Badlands." },
     { "The Drowned City", "Stranglethorn Vale", 21.4, 27.9, 35, 40, "dungeon", "drowned city drowned", "Underwater at Sunken Hollow, west of Grom'gol - dive down." },
@@ -739,6 +739,43 @@ function ns.ZoneMapID(name)
 end
 
 -- drop a map pin on an entrance and point the waypoint arrow at it; true when it worked
+-- The City of Dalaran's sewer key: what to do next for your character. Alliance start in Southshore, Horde in
+-- Tarren Mill; both end at the Image of Archmage Modera by the sewer gate, who hands over the key with
+-- "Heart of Disruption". Returns { have = true/nil, text =, who =, pin = { name, zone, x, y } }.
+local DALARAN = { key = 277507, heart = { 92458, 96984 } }
+function ns.DalaranStep()
+    local function log(id)
+        local ok, i = pcall(function() return C_QuestLog.GetLogIndexForQuestID(id) end)
+        return ok and i ~= nil and i > 0
+    end
+    local function done(id)
+        local ok, v = pcall(function() return C_QuestLog.IsQuestFlaggedCompleted(id) end)
+        return ok and v and true or false
+    end
+    local modera = { "Image of Archmage Modera", "Silverpine Forest", 68.6, 45.2 }
+    local have = false
+    local count = (C_Item and C_Item.GetItemCount) or GetItemCount
+    local ok, n = pcall(count, DALARAN.key, true)
+    if ok and (tonumber(n) or 0) > 0 then have = true end
+    for _, id in ipairs(DALARAN.heart) do if log(id) then have = true end end
+    if have then
+        return { have = true, who = "the sewer gate", pin = modera,
+            text = "You have the Dalaran Sewer Key! The gate is by the Image of Archmage Modera, on the lake shore at Dalaran's northwest wall." }
+    end
+    local gate = "the Image of Archmage Modera by the sewer gate at Dalaran's northwest wall (Silverpine Forest 68.6, 45.2) and take Heart of Disruption. She gives you the key with it"
+    local from = (UnitLevel("player") or 1) < 30 and " The first quest needs level 30." or ""
+    if UnitFactionGroup("player") == "Horde" then
+        if log(92434) or done(92434) then return { who = "Modera", pin = modera, text = "Next: talk to " .. gate .. "." } end
+        return { who = "the quest giver", pin = { "Magus Wordeen Voidglare", "Hillsbrad Foothills", 61.6, 20.9 },
+            text = "Start with Magus Wordeen Voidglare in Tarren Mill (Hillsbrad Foothills 61.6, 20.9): do Prison Break In, Key to the City, "
+                .. "Dalaran Patrols, then Blood in the Streets. After that talk to " .. gate .. "." .. from }
+    end
+    if log(92432) or done(92432) then return { who = "Modera", pin = modera, text = "Next: talk to " .. gate .. "." } end
+    return { who = "the quest giver", pin = { "Emissary Jacques", "Hillsbrad Foothills", 48.3, 60.1 },
+        text = "Start with Emissary Jacques in the Southshore town hall (Hillsbrad Foothills 48.3, 60.1) and take An Alarming Request. Then talk to "
+            .. gate .. "." .. from }
+end
+
 function ns.PinDungeon(e)
     local m = e and ns.ZoneMapID(e[2])
     if not (m and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return false end

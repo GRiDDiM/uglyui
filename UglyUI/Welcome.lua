@@ -261,7 +261,7 @@ Page("Tour: getting stronger", function(p)
         .. "you're ready for - and on every level up, |cffffd200Ding!|r tells your guild.\n"
         .. "|cffffd200Talents|r - all three trees in one window, with a glowing suggestion for your next point.\n"
         .. "|cffffd200Rotation helper|r (/urot) - what to press and in what order, and macros that write themselves "
-        .. "(Shaman and Rogue so far). |cffffd200Class helpers|r track your buffs, procs, totems or poisons for you.\n"
+        .. "for every class. |cffffd200Class helpers|r track your buffs, procs, totems or poisons for you.\n"
         .. "|cffffd200Goals|r - attunements, class quests, mounts, and how much gold you need for training and riding.",
         "GameFontHighlightSmall")
 end, "tour")
@@ -350,7 +350,7 @@ Page("Fill your bars?", function(p)
     local no = Card(p, 300, 52, "Interface\\Icons\\INV_Misc_PocketWatch_01", "I'll do it myself", "Drag spells from your spellbook (P) onto the bars.",
         function() choice.fillBars = false p.sync[1]() end)
     no:SetPoint("TOPLEFT", 312, -50)
-    Text(p, -118, "Shaman and Rogue get the rotation helper's order (your main attacks first). Every class gets its "
+    Text(p, -118, "You get the rotation helper's order (your main attacks first). After that come your other "
         .. "class spells before the rest. After you level up and learn new spells, |cffffd200Fill my bars|r on the General "
         .. "tab (/ugly) or |cffffd200/ufill|r adds the new ones to empty buttons.", "GameFontDisableSmall")
     p.sync[1] = function() yes.sel:SetShown(choice.fillBars) no.sel:SetShown(not choice.fillBars) end
@@ -437,7 +437,7 @@ end)
 Page("Your class helpers", function(p)
     if ns.HELPER_CLASS ~= "SHAMAN" and ns.HELPER_CLASS ~= "ROGUE" then
         Text(p, 0, "Helpers are little class tools - timers, trackers and reminders that watch your buffs, cooldowns and totems for you.\n\n"
-            .. "Shaman and Rogue helpers are in; helpers for your class are on the way. Nothing to set up here yet!")
+            .. "Your class gets a HUD with your next 4 casts, buffs and procs, reminders and a class bar, all set up already. Change them in /ugly > Helpers.")
         return
     end
     local items
@@ -446,7 +446,7 @@ Page("Your class helpers", function(p)
         items = {
             { "imbue", "Poison tracker", "Main/off hand poison time and charges. Pulses when one is missing. Click it to apply the poison from your bags." },
             { "procs", "Buffs, procs & Slice and Dice reminder", "Slice and Dice, Adrenaline Rush, Blade Flurry and more, plus a big reminder when Slice and Dice falls off in a fight." },
-            { "hud", "Combat HUD", "Energy bar, combo points and cooldowns for Kick, Evasion, Vanish and other key abilities." },
+            { "hud", "Combat HUD", "Energy bar, combo points and your next 4 casts: press the big icon, the rest is what comes after." },
         }
     else
         Text(p, 0, "Shaman helpers - small built-in trackers and reminders. Tick the ones you want:", "GameFontHighlightSmall")
@@ -454,7 +454,7 @@ Page("Your class helpers", function(p)
             { "totems", "Totem timers", "Your four totems with time left. Right-click one to dismiss it." },
             { "imbue", "Weapon imbue tracker", "Shows Flametongue/Windfury time left, pulses and warns when it drops. Click it to reapply." },
             { "procs", "Buffs, procs & shield reminder", "Flurry, Clearcasting and more, plus a big 'SHIELD DOWN' when Lightning Shield falls off." },
-            { "hud", "Combat HUD", "Mana bar plus cooldowns for your shocks, Stormstrike and other key spells." },
+            { "hud", "Combat HUD", "Mana bar plus your next 4 casts: press the big icon, the rest is what comes after." },
         }
     end
     local boxes = {}
@@ -589,7 +589,11 @@ local function FillSlots()
         end
     end
     if db.touch and db.touch.show and ns.TouchSlot then for g = 1, 20 do add(ns.TouchSlot(g)) end end
-    if db.showMouse then for j = 1, 12 do add(108 + j) end end
+    if db.showMouse then
+        for j, info in ipairs(ns.MOUSE_LAYOUT) do      -- only the sets you can see (Ctrl+Alt may be off)
+            if db.mouseSets[info.col] then add((db.mouseStart or 109) + j - 1) end
+        end
+    end
     local sb = db.sidebars and db.sidebars.bars
     if sb and ns.ModuleOn and ns.ModuleOn("sidebars") then
         local starts = { 145, 157, 169 }
@@ -613,6 +617,9 @@ local function Pickup(e)
     end
     return GetCursorInfo and GetCursorInfo() == "spell"
 end
+
+-- for the rotation helper's "put it on my bars"
+ns.FillSpellbook, ns.FillPickup, ns.FillSlots, ns.FillSpellName = Spellbook, Pickup, FillSlots, SpellName
 
 function ns.FillBars(verbose)
     if InCombatLockdown() then P("can't fill your bars in combat - try again after the fight.") return 0 end

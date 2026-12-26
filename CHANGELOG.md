@@ -2,6 +2,21 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.21-beta (2026-12-25)
+New files, so restart the game fully after updating.
+- **The combat HUD shows your next 4 casts.** The big icon is what to press now, the three after it are what's next, and it updates with every cast. A number means wait that many seconds. All nine classes, every spec. Healing specs get it while solo and keep the cooldown icons in a group. Switch back under Helpers > your spec > Icons.
+- **Buffs you just keep on** (Lightning Shield, weapon imbues, armor, shouts) no longer take up a spot in those icons.
+- **The rotation helper (`/urot`) covers all nine classes** and has a new button, **Put this rotation on my bars**. It shows you the plan first, puts the spells best first on the bar you play with, moves what was there to free buttons, and has an Undo (`/urot undo`).
+- **Macros without Shift, Ctrl or Alt:** a switch in the macro maker, on by itself if you use the mouse or controller bar.
+- **Class bar** (totems, stances, forms, seals): 50% bigger and centered just above the XP bar, unless you moved it yourself.
+- **The Racials & cooldowns row is off now**, because the PANIC bar does the same job. It stays on if you don't use the PANIC bar. You can tick it back on under Helpers > General.
+- **City of Dalaran key** on the Goals window (`/uattune`): where to start for your faction and what's next. Click the row to pin the next stop.
+- **Gear scores** wait until your items and talents have fully loaded, so an upgrade shouldn't turn into a downgrade a minute later. Item tooltips now show what they compare: "vs [your item]" and the stat differences.
+- **Nine more holidays, so the whole year is covered:** Valentine's, St. Patrick's Day, Easter, April Fools, May Day, 4th of July, Talk Like a Pirate Day, Halloween and Thanksgiving. Each has its own things in the air and a hat for every pet. `/uholiday halloween` shows one any time, `/uholiday auto` goes back to the calendar.
+- **New St. Patrick's Day and Thanksgiving themes.** Holiday themes switch on once each, like the Christmas one, and your old look comes back when it's over.
+- **April Fools is harmless:** your pets moonwalk, and nothing about your bars, targets or numbers changes. There's a switch on /ugly > Themes > Holidays.
+- "Fill my bars" no longer puts spells on mouse buttons you've hidden, and windows opened from the settings come up in front of them.
+
 ## 1.5.20-beta (2026-12-25)
 - **Holiday decorations.** Snow from Christmas Eve through December 30, then confetti and fireworks for New Year's Eve and New Year's Day. They stay behind your windows and fade out in combat. Goes by your computer's date. New files, so restart the game fully after updating.
 - **New Holidays tab** on /ugly > Themes, separate from the themes: Auto, Off, or pick one holiday to keep up all year over any theme. Switches for the falling effects (and how much), screen edges, Uggo's outfits and pet hats. `/uholiday` does it from chat. Valentine's, Easter, 4th of July and Halloween only have screen edges for now.

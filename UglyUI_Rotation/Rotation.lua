@@ -16,6 +16,7 @@ local M = {
         situation = nil,      -- last situation looked at
         autoUpdate = true,    -- rewrite our macros when you learn spells
         openMacros = true,    -- open WoW's macro window alongside
+        plainMacros = nil,    -- macros without Shift / Ctrl / Alt (nil: on when your bars use those keys themselves)
     },
 }
 ns.RegisterModule(M)
@@ -166,7 +167,8 @@ local function TalentSpec()
     -- the Talents module reads WoW Forever's newer talent system (the old per-tree count is always 0 there)
     if ns.TalentTreesSpent then
         for _, tr in ipairs(ns.TalentTreesSpent()) do
-            if DATA.specs[tr.name] and tr.spent > most then best, most = tr.name, tr.spent end
+            local name = (ns.ROTATION_SPECNAMES or {})[tr.name] or tr.name
+            if DATA.specs[name] and tr.spent > most then best, most = name, tr.spent end
         end
         if best then return best end
     end
@@ -278,6 +280,58 @@ local function Fill(snap, body, afterTraining)
 end
 ns.RotationFill = Fill
 
+-- Bars that live on the mouse wheel or a controller already use Shift / Ctrl / Alt, so "[mod:shift]" in a macro
+-- can't be reached there. Plain macros leave those halves out; the spells get their own buttons instead.
+local function PlainOn()
+    local v = db and db.rotation.plainMacros
+    if v == nil then return db and (db.showMouse or db.showPad) and true or false end
+    return v
+end
+local function PlainBody(body)
+    local out = {}
+    for line in (body .. "\n"):gmatch("(.-)\n") do
+        local cmd, args = line:match("^(/cast)%s+(.*)$")
+        if cmd and args:find("[mod", 1, true) then
+            local keep = {}
+            for seg in args:gmatch("[^;]+") do
+                seg = strtrim(seg)
+                if not seg:find("^%[[^%]]*mod") then keep[#keep + 1] = seg end
+            end
+            line = #keep > 0 and (cmd .. " " .. table.concat(keep, "; ")) or nil
+        end
+        if line then out[#out + 1] = line end
+    end
+    return table.concat(out, "\n")
+end
+local function Body(m) return PlainOn() and PlainBody(m.body) or m.body end
+local function Desc(m)
+    if not PlainOn() then return m.desc end
+    return strtrim((m.desc:gsub("%s*%(Shift = [^%)]*%)", ""):gsub("%s*Shift = [^%.]*%.", "")))
+end
+-- the spells the plain version of a macro leaves out: { "Flame Shock", ... }
+local function LeftOut(snap, macros)
+    local seen, out = {}, {}
+    for _, m in ipairs(macros or {}) do
+        if m.only ~= "mods" then
+            for alts in m.body:gmatch("%[[^%]]*mod[^%]]*%]%s*{(.-)}") do
+                local names = {}
+                for a in alts:gmatch("[^|]+") do names[#names + 1] = a:match("^(.-)%(") or a end
+                local s = Pick(snap, names, false)
+                if s and not seen[s] then seen[s] = true out[#out + 1] = s end
+            end
+        end
+    end
+    return out
+end
+-- the macros on offer for a spec, for the way you play
+local function MacroList(spec)
+    local out, plain = {}, PlainOn()
+    for _, m in ipairs(DATA.macros[spec] or {}) do
+        if not m.only or (m.only == "plain") == plain then out[#out + 1] = m end
+    end
+    return out
+end
+
 local function MacroName(m) return ("U " .. m.name):sub(1, 16) end
 
 local function SaveMacro(m, body, quiet)
@@ -301,15 +355,14 @@ local function SaveMacro(m, body, quiet)
 end
 
 -- rewrite any of our macros you already made (after learning spells, changing spec, swapping weapons)
-local function RefreshMacros()
-    if not (db and db.rotation.autoUpdate and DATA) or InCombatLockdown() then return end
+local function RefreshMacros(force)
+    if not (db and (db.rotation.autoUpdate or force) and DATA) or InCombatLockdown() then return end
     local spec = ActiveSpec()
-    local list = DATA.macros[spec]
-    if not list then return end
+    local list = MacroList(spec)
     local snap = Snapshot()
     for _, m in ipairs(list) do
         local idx = GetMacroIndexByName(MacroName(m))
-        if idx and idx > 0 then SaveMacro(m, Fill(snap, m.body, false), true) end
+        if idx and idx > 0 then SaveMacro(m, Fill(snap, Body(m), false), true) end
     end
 end
 
@@ -317,7 +370,7 @@ end
 -- Window (same look as the other UglyUI windows: dark panel, theme-colored edge and buttons)
 ---------------------------------------------------------------------------
 local W = CreateFrame("Frame", "UglyUIRotation", UIParent)
-W:SetSize(720, 560)
+W:SetSize(720, 610)
 W:SetPoint("CENTER", 230, 30)   -- leaves room for WoW's macro window on the left
 W:SetFrameStrata("HIGH")
 W:SetToplevel(true)
@@ -400,7 +453,7 @@ end
 local divider = W:CreateTexture(nil, "ARTWORK")
 divider:SetColorTexture(1, 1, 1, 0.08)
 divider:SetPoint("TOPLEFT", 402, -88)
-divider:SetSize(1, 430)
+divider:SetSize(1, 480)
 
 -- left column: what to press
 local listHead = W:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -418,6 +471,11 @@ local trainLine = W:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 trainLine:SetPoint("BOTTOMLEFT", 14, 14)
 trainLine:SetWidth(380)
 trainLine:SetJustifyH("LEFT")
+
+local barBtn = Btn(W, 210, 22, "Put this rotation on my bars...")
+barBtn:SetPoint("BOTTOMLEFT", 14, 58)
+local undoBtn = Btn(W, 90, 22, "Undo that")
+undoBtn:SetPoint("LEFT", barBtn, "RIGHT", 6, 0)
 
 -- right column: macros
 local RX = 416
@@ -438,11 +496,11 @@ for i = 1, 4 do
     r.desc:SetJustifyH("LEFT")
     r.desc:SetMaxLines(2)
     r.make = Btn(r, 90, 18, "Make", function(self) local m = self:GetParent().m
-        if m then SaveMacro(m, Fill(Snapshot(), m.body, false)) previewFor = m Refresh() end end)
+        if m then SaveMacro(m, Fill(Snapshot(), Body(m), false)) previewFor = m Refresh() end end)
     r.make:SetPoint("BOTTOMLEFT", 0, 0)
     r.place = Btn(r, 90, 18, "Pick up", function(self) local m = self:GetParent().m
         if not m or InCombatLockdown() then return end
-        local idx = SaveMacro(m, Fill(Snapshot(), m.body, false), true)
+        local idx = SaveMacro(m, Fill(Snapshot(), Body(m), false), true)
         if idx then PickupMacro(idx) end
         Refresh()
     end)
@@ -457,7 +515,7 @@ end
 -- preview box: the macro's text right here (now, and after training when it changes)
 local box = CreateFrame("Frame", nil, W)
 box:SetPoint("TOPLEFT", RX, -378)
-box:SetSize(292, 132)
+box:SetSize(292, 156)
 box.bg = box:CreateTexture(nil, "BACKGROUND")
 box.bg:SetAllPoints()
 box.bg:SetColorTexture(0, 0, 0, 0.45)
@@ -486,10 +544,12 @@ local function Check(label, key, x, y)
     cb.t:SetText(label)
     cb:SetHitRectInsets(0, -170, -2, -2)
     cb:SetScript("OnClick", function(self) db.rotation[key] = self:GetChecked() and true or false
-        if key == "autoUpdate" then RefreshMacros() end end)
+        if key == "autoUpdate" then RefreshMacros() end
+        if key == "plainMacros" then RefreshMacros(true) Refresh() end end)
     cb.key = key
     return cb
 end
+local plainCB = Check("No Shift / Ctrl / Alt in my macros", "plainMacros", RX, 48)
 local autoCB = Check("Keep my macros up to date", "autoUpdate", RX, 30)
 local openCB = Check("Open WoW's macro window with this", "openMacros", RX, 12)
 
@@ -507,10 +567,14 @@ local function Preview(snap)
     local m = previewFor
     if not m then
         box.text:SetText("|cff888888Click Show on a macro to see it here. Make saves it as a character macro, "
-            .. "Pick up puts it on your cursor so you can drop it on any bar.|r")
+            .. "Pick up puts it on your cursor so you can drop it on any bar.|r"
+            .. ((PlainOn() and curSit) and (function()
+                local left = LeftOut(snap, DATA.macros[(ActiveSpec())])
+                return #left > 0 and ("\n\n|cffffd200Give these their own button|r (they were on Shift): " .. table.concat(left, ", ") .. ".") or ""
+            end)() or ""))
         return
     end
-    local now, after = Fill(snap, m.body, false), Fill(snap, m.body, true)
+    local now, after = Fill(snap, Body(m), false), Fill(snap, Body(m), true)
     local t = ("|cffffd200%s|r\n%s"):format(MacroName(m), now or "|cff888888(nothing you know fits it yet)|r")
     if after and after ~= now then t = t .. "\n\n|cffffd200After training:|r\n" .. after end
     box.text:SetText(t)
@@ -521,18 +585,21 @@ function Refresh()
     db = ns.GetDB()
     autoCB:SetChecked(db.rotation.autoUpdate)
     openCB:SetChecked(db.rotation.openMacros)
+    plainCB:SetChecked(PlainOn())
     if not DATA then
         title:SetText("Rotation helper")
         sub:SetText("")
-        list:SetText("Rotations for your class are on the way - Shaman and Rogue are in so far.")
+        list:SetText("No rotation for your class yet.")
         for _, row in ipairs(rows) do row:Hide() end
         for _, bt in ipairs(sitBtns) do bt:Hide() end
         specBtn:Hide()
+        barBtn:Hide() undoBtn:Hide()
         trainLine:SetText("")
         box:Hide()
         Paint()
         return
     end
+    undoBtn:SetShown(db.rotation.undo ~= nil)
     local spec, why = ActiveSpec()
     local sits = DATA.specs[spec]
     local snap = Snapshot()
@@ -549,8 +616,17 @@ function Refresh()
         if s then bt.key = s.key bt:SetText(s.name) end
     end
     -- the priority list: now, and what changes after training
-    local lines = {}
-    for n, step in ipairs(sit.steps) do
+    local lines, buffs, n = {}, {}, 0
+    for _, step in ipairs(sit.steps) do
+        if step.buff then
+            local alts = type(step[1]) == "table" and step[1] or { step[1] }
+            local s = Pick(snap, alts, false)
+            buffs[#buffs + 1] = s and (COLORS.known .. s .. "|r") or (COLORS.later .. (Pick(snap, alts, true) or alts[1]) .. "|r")
+        end
+    end
+    if #buffs > 0 then lines[1] = "|cffffd200Always on:|r " .. table.concat(buffs, ", ") .. "\n" end
+    for _, step in ipairs(sit.steps) do if not step.buff then
+        n = n + 1
         local alts = type(step[1]) == "table" and step[1] or { step[1] }
         local nowS = Pick(snap, alts, false)
         local afterS = Pick(snap, alts, true)
@@ -567,7 +643,7 @@ function Refresh()
             upgrade = (" |cffffd200-> %s after training (%s)|r"):format(afterS, Money(snap.train[afterS] and snap.train[afterS].cost))
         end
         lines[#lines + 1] = ("%d. %s%s|r%s%s\n     |cffaaaaaa%s|r"):format(n, COLORS[st] or "", show, tag, upgrade, step[2])
-    end
+    end end
     list:SetText(table.concat(lines, "\n"))
     if snap.scanned then
         trainLine:SetText(snap.count > 0
@@ -577,7 +653,7 @@ function Refresh()
         trainLine:SetText("Open your class trainer once to see what's waiting there and what it costs.")
     end
     -- macros
-    local macros = DATA.macros[spec] or {}
+    local macros = MacroList(spec)
     local inList = false
     for i, row in ipairs(rows) do
         local m = macros[i]
@@ -585,11 +661,11 @@ function Refresh()
         row:SetShown(m ~= nil)
         if m then
             if m == previewFor then inList = true end
-            local body = Fill(snap, m.body, false)
+            local body = Fill(snap, Body(m), false)
             local idx = GetMacroIndexByName(MacroName(m))
             local have = idx and idx > 0
             row.name:SetText(MacroName(m) .. (have and "  |cff55ff55made|r" or ""))
-            row.desc:SetText(m.desc .. (body and "" or "  |cff777777Nothing you know fits it yet.|r"))
+            row.desc:SetText(Desc(m) .. (body and "" or "  |cff777777Nothing you know fits it yet.|r"))
             row.make:SetText(have and "Update" or "Make")
             row.make:SetEnabled(body ~= nil)
             row.place:SetEnabled(body ~= nil)
@@ -600,6 +676,297 @@ function Refresh()
     Preview(snap)
     Paint()
 end
+
+---------------------------------------------------------------------------
+-- Put the rotation on your bars: the spells of the rotation, best first, on the buttons you play with (mouse,
+-- controller, touch or standard bar). Shows the plan first, moves what was there to free buttons, and can undo.
+---------------------------------------------------------------------------
+local plan          -- the plan on screen
+local PlanWin
+do
+    local function Name(id) return ns.FillSpellName and ns.FillSpellName(id) end
+    -- the buttons of the control scheme in use, easiest to reach first: { { slot =, label = }, ... }, scheme name
+    local function Buttons()
+        local out = {}
+        local function add(slot, label) out[#out + 1] = { slot = slot, label = label } end
+        local function Pad()
+            local set = db.set or 1
+            for page = 1, 4 do
+                local on = page == 1 or (page == 2 and db.padLayers.lt) or (page == 3 and db.padLayers.rt) or (page == 4 and db.padLayers.both)
+                if on then
+                    for _, i in ipairs({ 7, 5, 6, 1, 2, 3, 4 }) do      -- X Y B, then the D-pad (A stays jump)
+                        add(ns.PadSlot(set, page, i), ns.PAGE_NAMES[page] .. ns.PAD_LAYOUT[i].name)
+                    end
+                end
+            end
+            return out, "controller bar"
+        end
+        if db.showPad and ns.PadSlot and (not db.showMouse or (ns.GamepadOn and ns.GamepadOn())) then return Pad() end
+        if db.showMouse then
+            for _, base in ipairs({ 0, 3, 6, 9 }) do                    -- wheel up, wheel down, then the click
+                for _, j in ipairs({ 1, 3, 2 }) do
+                    local info, key = ns.MOUSE_LAYOUT[base + j], db.mouseKeys[base + j]
+                    if info and db.mouseSets[info.col] and key and key ~= "" then add((db.mouseStart or 109) + base + j - 1, info.name) end
+                end
+            end
+            if #out > 0 then return out, "mouse bar" end
+        end
+        if db.showPad and ns.PadSlot then return Pad() end
+        if db.touch and db.touch.show and ns.TouchSlot then
+            for i = 1, math.min(10, db.touch.perSide or 6) do
+                add(ns.TouchSlot(10 + i), "Right " .. i)
+                add(ns.TouchSlot(i), "Left " .. i)
+            end
+            return out, "touch buttons"
+        end
+        -- standard bars (ours or the game's): the main bar, on the page your stance shows
+        local off = GetBonusBarOffset and tonumber((ns.Known(GetBonusBarOffset()))) or 0
+        local start = off > 0 and (6 + off - 1) * 12 or 0
+        for i = 1, 12 do add(start + i, "Main bar " .. i) end
+        return out, off > 0 and "main bar (the stance or form you're in now)" or "main bar"
+    end
+
+    -- the rotation's spells you know: this tab's first, then the other tabs'
+    local function Wanted(max)
+        local spec = ActiveSpec()
+        local snap, seen, out = Snapshot(), {}, {}
+        local function take(sit)
+            for _, step in ipairs(sit.steps) do
+                if not step.buff and step.bar ~= false and #out < max then
+                    local s = Pick(snap, type(step[1]) == "table" and step[1] or { step[1] }, false)
+                    if s and not seen[s] then seen[s] = true out[#out + 1] = s end
+                end
+            end
+        end
+        for _, sit in ipairs(DATA.specs[spec]) do if sit.key == curSit then take(sit) end end
+        for _, sit in ipairs(DATA.specs[spec]) do if sit.key ~= curSit then take(sit) end end
+        return out
+    end
+
+    -- what's on a button: { kind, name, id, index } (nil = empty). back = we can put it back from scratch
+    local function On(slot)
+        if not HasAction(slot) then return nil end
+        local kind, id = GetActionInfo(slot)
+        local e = { kind = kind or "?", id = id }
+        if kind == "spell" then e.name = Name(id) e.back = e.name ~= nil
+        elseif kind == "macro" then
+            e.name = GetActionText and GetActionText(slot)
+            local idx = e.name and e.name ~= "" and GetMacroIndexByName(e.name)
+            e.index = idx and idx > 0 and idx or nil
+            e.back = e.index ~= nil
+        elseif kind == "item" then
+            e.name = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(id)
+            e.back = true
+        end
+        e.name = e.name or kind or "something"
+        return e
+    end
+    local function Hold(e)      -- get a copy of it on the cursor
+        ClearCursor()
+        if e.kind == "spell" then
+            local _, book = ns.FillSpellbook()
+            if book[e.name] then return ns.FillPickup(book[e.name]) end
+            if C_Spell and C_Spell.PickupSpell and e.id then pcall(C_Spell.PickupSpell, e.id) end
+        elseif e.kind == "macro" then
+            local idx = GetMacroIndexByName(e.name)
+            if idx and idx > 0 then PickupMacro(idx) end
+        elseif e.kind == "item" then
+            local f = (C_Item and C_Item.PickupItem) or PickupItem
+            pcall(f, e.id)
+        end
+        return GetCursorInfo() ~= nil
+    end
+    local function Same(a, b) return a and b and a.kind == b.kind and a.name == b.name end
+
+    -- mode "all": arrange them best first. mode "add": leave everything, use free buttons only.
+    local function MakePlan(mode)
+        local all, scheme = Buttons()
+        local btns, now, mine, stay = {}, {}, {}, {}
+        for _, b in ipairs(all) do      -- mounts, pets, flyouts and the like can't be put back by an undo: they stay put
+            local e = On(b.slot)
+            if mode == "add" or not e or e.back then btns[#btns + 1] = b else stay[#stay + 1] = b.label end
+        end
+        for _, b in ipairs(btns) do now[b.slot] = On(b.slot) or false mine[b.slot] = true end
+        local p = { mode = mode, scheme = scheme, put = {}, move = {}, gone = {}, left = {}, stay = stay }
+        local want = Wanted(#btns)
+        p.want = want
+        local wanted = {}
+        for _, s in ipairs(want) do wanted[s] = true end
+        if mode == "add" then
+            local have = {}
+            for _, b in ipairs(btns) do local e = now[b.slot] if e and e.kind == "spell" then have[e.name] = true end end
+            local k = 1
+            for _, s in ipairs(want) do
+                if not have[s] then
+                    while btns[k] and now[btns[k].slot] do k = k + 1 end
+                    if btns[k] then p.put[#p.put + 1] = { slot = btns[k].slot, label = btns[k].label, spell = s } k = k + 1
+                    else p.left[#p.left + 1] = s end
+                end
+            end
+            return p
+        end
+        -- free buttons for what has to move: other bars you can see, then this one's leftovers
+        local free = {}
+        for _, slot in ipairs(ns.FillSlots and ns.FillSlots() or {}) do
+            if not mine[slot] and not HasAction(slot) then free[#free + 1] = slot end
+        end
+        local seen = {}
+        for _, slot in ipairs(ns.FillSlots and ns.FillSlots() or {}) do seen[#seen + 1] = slot end
+        for _, b in ipairs(btns) do seen[#seen + 1] = b.slot end
+        local function Elsewhere(e, taken)      -- already on another button you can see, so nothing is lost
+            for _, s in ipairs(seen) do
+                if not taken[s] and Same(On(s), e) then return true end
+            end
+        end
+        local targets = {}
+        for i = 1, #want do targets[btns[i].slot] = true end
+        -- buttons of this scheme that held a rotation spell which now sits elsewhere, and empty ones
+        for i = #want + 1, #btns do
+            local e = now[btns[i].slot]
+            if not e then table.insert(free, 1, btns[i].slot)
+            elseif e.kind == "spell" and wanted[e.name] then
+                table.insert(free, 1, btns[i].slot)
+                p.clear = p.clear or {}
+                p.clear[btns[i].slot] = true
+            end
+        end
+        local k, f = 1, 1
+        for _, s in ipairs(want) do
+            if btns[k] then
+                local e = now[btns[k].slot]
+                if e and not (e.kind == "spell" and wanted[e.name]) and not Elsewhere(e, targets) then
+                    if free[f] then
+                        p.move[#p.move + 1] = { from = btns[k].slot, to = free[f], what = e.name }
+                        f = f + 1
+                    else p.gone[#p.gone + 1] = e.name end
+                end
+                p.put[#p.put + 1] = { slot = btns[k].slot, label = btns[k].label, spell = s,
+                                      same = now[btns[k].slot] and now[btns[k].slot].kind == "spell" and now[btns[k].slot].name == s }
+                k = k + 1
+            else p.left[#p.left + 1] = s end
+        end
+        return p
+    end
+
+    local function DoPlan(p)
+        if InCombatLockdown() then ns.P("can't change your bars in combat - try again after the fight.") return end
+        local undo = { slots = {} }
+        local function Remember(slot) if undo.slots[slot] == nil then undo.slots[slot] = On(slot) or false end end
+        for _, m in ipairs(p.move) do Remember(m.from) Remember(m.to) end
+        for _, x in ipairs(p.put) do Remember(x.slot) end
+        for slot in pairs(p.clear or {}) do Remember(slot) end
+        for slot in pairs(p.clear or {}) do PickupAction(slot) ClearCursor() end
+        undo.moves = {}
+        for _, m in ipairs(p.move) do
+            ClearCursor()
+            PickupAction(m.from)
+            PlaceAction(m.to)
+            ClearCursor()
+            undo.moves[#undo.moves + 1] = { from = m.from, to = m.to }
+        end
+        local done, failed = 0, {}
+        for _, x in ipairs(p.put) do
+            if not x.same then
+                if Hold({ kind = "spell", name = x.spell }) then
+                    PlaceAction(x.slot)
+                    ClearCursor()
+                    done = done + 1
+                else failed[#failed + 1] = x.spell end
+            end
+        end
+        ClearCursor()
+        undo.after = {}
+        for slot in pairs(undo.slots) do undo.after[slot] = On(slot) or false end
+        db.rotation.undo = undo
+        ns.P(("rotation on your %s: %d button%s set.%s%s"):format(p.scheme, done, done == 1 and "" or "s",
+            #p.move > 0 and (" Moved %d other thing%s to free buttons."):format(#p.move, #p.move == 1 and "" or "s") or "",
+            " Changed your mind? Undo is in the rotation window (/urot)."))
+        if #failed > 0 then ns.P("couldn't pick up: " .. table.concat(failed, ", ") .. ".") end
+    end
+
+    function ns.RotationUndo()
+        local u = db and db.rotation.undo
+        if not u then ns.P("nothing to undo.") return end
+        if InCombatLockdown() then ns.P("can't change your bars in combat - try again after the fight.") return end
+        -- buttons you changed yourself since then are left alone
+        local function Mine(slot) local a, b = u.after[slot], On(slot) return (not a and not b) or Same(a, b) end
+        local ok = {}
+        for slot in pairs(u.slots) do ok[slot] = Mine(slot) end
+        local back = {}
+        for i = #u.moves, 1, -1 do
+            local m = u.moves[i]
+            if ok[m.from] and ok[m.to] then
+                ClearCursor()
+                PickupAction(m.to)
+                PlaceAction(m.from)      -- (what was on it lands on the cursor and is dropped)
+                ClearCursor()
+                back[m.from] = true
+            end
+        end
+        for slot, e in pairs(u.slots) do
+            if ok[slot] and not back[slot] then
+                if e then if not Same(On(slot), e) and Hold(e) then PlaceAction(slot) ClearCursor() end
+                elseif HasAction(slot) then PickupAction(slot) ClearCursor() end
+            end
+        end
+        ClearCursor()
+        db.rotation.undo = nil
+        ns.P("put your buttons back the way they were.")
+    end
+
+    -- the plan, over the left column
+    PlanWin = CreateFrame("Frame", nil, W)
+    PlanWin:SetPoint("TOPLEFT", 4, -84)
+    PlanWin:SetPoint("BOTTOMRIGHT", W, "BOTTOMLEFT", 400, 6)
+    PlanWin:SetFrameLevel(W:GetFrameLevel() + 20)
+    PlanWin:EnableMouse(true)
+    PlanWin.bg = PlanWin:CreateTexture(nil, "BACKGROUND")
+    PlanWin.bg:SetAllPoints()
+    PlanWin.bg:SetColorTexture(0.05, 0.05, 0.075, 1)
+    PlanWin.text = PlanWin:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    PlanWin.text:SetPoint("TOPLEFT", 10, -8)
+    PlanWin.text:SetWidth(376)
+    PlanWin.text:SetJustifyH("LEFT")
+    PlanWin.text:SetSpacing(3)
+    PlanWin:Hide()
+    local go, all, add, no
+    function ns.RotationPlan(mode)
+        if not DATA then return end
+        if not (ns.FillSpellbook and ns.FillPickup) then return end
+        plan = MakePlan(mode)
+        local t = { ("|cffffd200%s|r on your |cffffd200%s|r"):format(mode == "all" and "Best first" or "Only what's missing", plan.scheme), "" }
+        for _, x in ipairs(plan.put) do
+            t[#t + 1] = ("%s:  |cff55ff55%s|r%s"):format(x.label, x.spell, x.same and " |cff777777(already there)|r" or "")
+        end
+        if #plan.put == 0 then t[#t + 1] = #plan.left > 0 and "No free buttons there. Try Best first, or free one up." or "It's all on there already." end
+        local small = {}
+        if #plan.move > 0 then
+            local n = {}
+            for i = 1, math.min(5, #plan.move) do n[i] = plan.move[i].what end
+            small[#small + 1] = "Moves to free buttons: " .. table.concat(n, ", ") .. (#plan.move > 5 and (" and %d more"):format(#plan.move - 5) or "") .. "."
+        end
+        if #plan.gone > 0 then small[#small + 1] = "|cffff9966Comes off your bars (no free buttons left): " .. table.concat(plan.gone, ", ") .. ".|r" end
+        if #plan.left > 0 then small[#small + 1] = "Doesn't fit: " .. table.concat(plan.left, ", ") .. "." end
+        if #plan.stay > 0 then small[#small + 1] = "Left alone (a mount, pet or similar is on it): " .. table.concat(plan.stay, ", ") .. "." end
+        small[#small + 1] = "Buffs you keep on aren't included. You can undo this."
+        t[#t + 1] = ""
+        t[#t + 1] = "|cffaaaaaa" .. table.concat(small, "\n") .. "|r"
+        PlanWin.text:SetText(table.concat(t, "\n"))
+        go:SetEnabled(#plan.put > 0)
+        PlanWin:Show()
+        Paint()
+    end
+    go = Btn(PlanWin, 86, 22, "Do it", function() DoPlan(plan) PlanWin:Hide() Refresh() end)
+    go:SetPoint("BOTTOMLEFT", 10, 8)
+    all = Btn(PlanWin, 86, 22, "Best first", function() ns.RotationPlan("all") end, function() return plan and plan.mode == "all" end)
+    all:SetPoint("LEFT", go, "RIGHT", 6, 0)
+    add = Btn(PlanWin, 100, 22, "Only missing", function() ns.RotationPlan("add") end, function() return plan and plan.mode == "add" end)
+    add:SetPoint("LEFT", all, "RIGHT", 6, 0)
+    no = Btn(PlanWin, 76, 22, "Cancel", function() PlanWin:Hide() end)
+    no:SetPoint("LEFT", add, "RIGHT", 6, 0)
+end
+barBtn:SetScript("OnClick", function() ns.RotationPlan("all") end)
+undoBtn:SetScript("OnClick", function() ns.RotationUndo() Refresh() end)
 
 -- WoW's own macro window, opened beside this one on your character macros
 local openedMacroUI = false
@@ -621,6 +988,7 @@ end
 
 W:SetScript("OnShow", function()
     db = ns.GetDB()
+    PlanWin:Hide()
     Refresh()
     OpenMacroUI()
 end)
@@ -632,7 +1000,9 @@ W:SetScript("OnHide", function()
 end)
 
 function ns.ShowRotation()
-    if W:IsShown() then W:Hide() else W:Show() end
+    if W:IsShown() and not (ns.BehindConfig and ns.BehindConfig(W)) then W:Hide() return end
+    W:Show()
+    if ns.ToFront then ns.ToFront(W) end     -- in front of the settings, when you open it from there
 end
 
 ---------------------------------------------------------------------------
@@ -665,4 +1035,8 @@ end
 
 SLASH_UGLYUIROTATION1 = "/urot"
 SLASH_UGLYUIROTATION2 = "/rotation"
-SlashCmdList.UGLYUIROTATION = function() ns.ShowRotation() end
+SlashCmdList.UGLYUIROTATION = function(msg)
+    msg = msg and strtrim(msg):lower() or ""
+    if msg == "undo" then db = ns.GetDB() ns.RotationUndo() return end
+    ns.ShowRotation()
+end

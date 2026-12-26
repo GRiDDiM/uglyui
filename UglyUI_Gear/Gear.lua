@@ -180,7 +180,21 @@ local function BagTooltipLines(bag, slot)
     return ScanTipLines()
 end
 
+-- Right after logging in (or the first time you see an item) the game hands out half-loaded items: the "Equip:"
+-- lines come in a moment later. So an item's stats only count as final once two looks a moment apart agree.
 local statCache = {}
+local settling = {}      -- [link] = { sig, at }: seen, not final yet
+local LoadedAt = GetTime()
+local function Settle(link, out)
+    local sig = {}
+    for k, v in pairs(out) do sig[#sig + 1] = k .. "=" .. v end
+    table.sort(sig)
+    sig = table.concat(sig, ",")
+    local now, was = GetTime(), settling[link]
+    if was and was.sig == sig then return now - was.at >= 1.5 end
+    settling[link] = { sig = sig, at = now }
+    return false
+end
 local function Stats(link)
     if statCache[link] then return statCache[link] end
     local out = {}
@@ -201,7 +215,7 @@ local function Stats(link)
         end
     end
     -- only cache once the item's data has loaded
-    if GII(link) then statCache[link] = out end
+    if GII(link) and Settle(link, out) then statCache[link] = out end
     return out
 end
 
@@ -279,7 +293,25 @@ end
 -- Returns status, percent, newScore, oldScore, slot
 --   status: "upgrade", "downgrade", "same", "later" (upgrade but your level is too low),
 --           "unusable", or nil (not gear / not loaded yet)
-function ns.GearCompare(link)
+-- Other modules get nil while the stats or your talents are still loading (they look again a moment later);
+-- anyway = true answers with what's known so far (tooltips).
+local again
+local function LookAgain()
+    if again then return end
+    again = true
+    C_Timer.After(1.7, function()
+        again = false
+        if ns.GearArrows then ns.GearArrows() end
+        if ns.CraftRefresh then pcall(ns.CraftRefresh) end
+    end)
+end
+local function Final(link)
+    if type(link) == "number" then link = select(2, GII(link)) end
+    if not link then return false end
+    Stats(link)
+    return statCache[link] ~= nil
+end
+function ns.GearCompare(link, anyway)
     if not (db and db.gear and link and GII) then return nil end
     local _, _, _, _, minLevel, _, _, _, loc = GII(link)
     local slots = loc and EQUIP_SLOTS[loc]
@@ -297,6 +329,17 @@ function ns.GearCompare(link)
         if not old or sc < old then old, slot = sc, s end
     end
     old = old or 0
+    if not anyway then
+        local sure = Final(link)
+        for _, s in ipairs(slots) do
+            local worn = GetInventoryItemLink("player", s)
+            if worn and not Final(worn) then sure = false end
+        end
+        if loc == "INVTYPE_2HWEAPON" and GetInventoryItemLink("player", 17) and not Final(GetInventoryItemLink("player", 17)) then sure = false end
+        -- (talents count for shamans; give up waiting for them after a while)
+        if CLASS == "SHAMAN" and ns.TalentsReady and GetTime() - LoadedAt < 60 and not ns.TalentsReady() then sure = false end
+        if not sure then LookAgain() return nil, "loading" end
+    end
     local pct
     if old > 0 then pct = (new - old) / old * 100 elseif new > 0 then pct = 100 else pct = 0 end
     local status
@@ -406,11 +449,13 @@ end
 ---------------------------------------------------------------------------
 local COLORS = { upgrade = "|cff33ff33", downgrade = "|cffff4444", same = "|cffaaaaaa", later = "|cffffd200", unusable = "|cff888888" }
 
+local SHORT = { STR = "Str", AGI = "Agi", STA = "Sta", INT = "Int", SPI = "Spi", CRIT = "crit", HIT = "hit", HEAL = "healing",
+    SP = "spell power", ARMOR = "armor", AP = "AP", MP5 = "mana/5" }
 local function AddTooltipLine(tip)
     if not (db and db.gear.enabled and db.gear.tooltip) or not tip or not tip.GetItem then return end
     local _, link = tip:GetItem()
     if not link then return end
-    local status, pct, new, old = ns.GearCompare(link)
+    local status, pct, new, old, slot = ns.GearCompare(link, true)
     if not status then return end
     local spec = Mine().spec
     local text
@@ -423,6 +468,21 @@ local function AddTooltipLine(tip)
     else text = "About the same as what you wear" end
     tip:AddDoubleLine("|cff33ccffUglyUI|r " .. COLORS[status] .. text .. "|r",
         ("|cff888888score %.0f vs %.0f|r"):format(new or 0, old or 0))
+    -- why: what you'd gain and lose against the piece it's compared with, biggest first, in points
+    local worn = slot and GetInventoryItemLink("player", slot)
+    if worn and status ~= "unusable" and worn ~= link then
+        local a, b, w, diff = Stats(link), Stats(worn), Mine().w, {}
+        for _, st in ipairs(ns.GEAR_STATS) do
+            local k = st[1]
+            local d = (a[k] or 0) - (b[k] or 0)
+            local pts = d * ((w[k] or 0) + (k == "INT" and TalentBonus(w) or 0))
+            if math.abs(pts) >= 0.5 then diff[#diff + 1] = { pts = pts, t = ("%s%+.4g %s|r"):format(d > 0 and "|cff66dd66" or "|cffdd6666", math.floor(d * 10 + 0.5) / 10, SHORT[k] or k) } end
+        end
+        table.sort(diff, function(x, y) return math.abs(x.pts) > math.abs(y.pts) end)
+        local t = {}
+        for i = 1, math.min(5, #diff) do t[i] = diff[i].t end
+        tip:AddLine("|cff888888vs|r " .. worn .. (#t > 0 and ("|cff888888:|r " .. table.concat(t, "  ")) or ""), 1, 1, 1, true)
+    end
     tip:Show()
 end
 
@@ -557,7 +617,7 @@ local function BestQuestReward()
     for i = 1, n do
         local link = GetQuestItemLink and GetQuestItemLink("choice", i)
         if link then
-            local status, pct = ns.GearCompare(link)
+            local status, pct = ns.GearCompare(link, true)
             if status == "upgrade" and (not bestPct or pct > bestPct) then best, bestPct = i, pct end
             local sell = (select(11, GII(link))) or 0
             if sell > moneyVal then money, moneyVal = i, sell end
@@ -1472,6 +1532,12 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if questMark then questMark:Hide() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         SoonArrows()
+    elseif event == "SPELL_TEXT_UPDATE" then
+        -- an "Equip:" line just loaded: whatever was read before may have missed it
+        if not ev.textSoon then
+            ev.textSoon = true
+            C_Timer.After(0.5, function() ev.textSoon = nil wipe(statCache) SoonArrows() end)
+        end
     elseif event == "ADDON_LOADED" then
         HookBags()
         if CharacterFrame and not charHooked then ns.Guard("Gear", SkinCharacter) end
@@ -1537,7 +1603,7 @@ function M.init()
         if set then EquipSet(set) else ns.P(("no gear set called \"%s\"."):format(msg)) end
     end
     for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "QUEST_COMPLETE",
-                         "QUEST_FINISHED", "GET_ITEM_INFO_RECEIVED", "ADDON_LOADED", "PLAYER_ENTERING_WORLD" }) do
+                         "QUEST_FINISHED", "GET_ITEM_INFO_RECEIVED", "SPELL_TEXT_UPDATE", "ADDON_LOADED", "PLAYER_ENTERING_WORLD" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
     HookTooltips()

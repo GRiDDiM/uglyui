@@ -547,7 +547,9 @@ local function BankReason(bag, slot, id, link)
         return nil
     end
     if (classID == 2 or classID == 4) and equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_BAG" then
-        local status = ns.GearCompare and link and ns.GearCompare(link)
+        local status, wait
+        if ns.GearCompare and link then status, wait = ns.GearCompare(link) end
+        if wait == "loading" then return nil end     -- decided once its stats are in
         local minLevel = GII and select(5, GII(link or id)) or 0
         if R.later and (status == "later" or (tonumber(minLevel) or 0) > (UnitLevel("player") or 1)) then
             return "gear for a later level"

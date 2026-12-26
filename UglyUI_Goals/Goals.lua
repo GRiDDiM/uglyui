@@ -106,6 +106,7 @@ end
 -- "done", "started" or "todo", plus a quest from the chain that's in your log (for "next:")
 local function Status(e)
     for _, id in ipairs(e.finals or {}) do if QuestDone(id) then return "done" end end
+    for _, id in ipairs(e.gives or {}) do if InLog(id) then return "done" end end
     for _, id in ipairs(e.items or {}) do
         local ok, n = pcall(GetCount, id, true)
         if ok and (tonumber(n) or 0) > 0 then return "done" end
@@ -580,10 +581,20 @@ local function Row(i)
             end
         end
         local st = StartText(e)
-        if st and self.status ~= "done" then GameTooltip:AddLine(st, 0.6, 0.85, 1, true) end
+        local s = e.step and ns[e.step] and ns[e.step]()
+        if s then
+            GameTooltip:AddLine(s.text, 0.6, 0.85, 1, true)
+            if s.pin then GameTooltip:AddLine("Click to pin " .. s.pin[1] .. " on your map.", 1, 0.82, 0, true) end
+        elseif st and self.status ~= "done" then GameTooltip:AddLine(st, 0.6, 0.85, 1, true) end
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(self)
+        local s = self.e and self.e.step and ns[self.e.step] and ns[self.e.step]()
+        if s and s.pin and ns.PinDungeon and ns.PinDungeon(s.pin) then
+            ns.P(("pinned %s: %s, %.1f, %.1f."):format(s.pin[1], s.pin[2], s.pin[3], s.pin[4]))
+        end
+    end)
     rows[i] = r
     return r
 end

@@ -5,7 +5,7 @@
 --
 -- Per spec:
 --   Buffs & procs    - your buffs and procs with stacks and time left (procs make a sound)
---   Combat HUD       - mana / rage / energy bar (+ combo points) and cooldowns for key abilities
+--   Combat HUD       - mana / rage / energy bar (+ combo points) and your next 4 casts, or key cooldowns
 --   Target debuffs   - your debuffs and DoTs on your target with time left; missing ones dimmed in a fight
 --   Ready alerts     - big icon when a "use it now" ability lights up (Overpower, Revenge, Execute, Riposte...)
 --   Reminders        - SHIELD DOWN, NO SEAL, NO ASPECT, BATTLE SHOUT... for the buffs your spec keeps up
@@ -350,18 +350,20 @@ local M = {
         scale   = 1,        -- size of every helper
         totems  = { scale = 1, elementColors = true, showEmpty = false, point = { "BOTTOM", "BOTTOM", -250, 130 } },
         imbue   = { scale = 1, warnSecs = 60, sound = false, point = { "BOTTOM", "BOTTOM", 250, 130 } },
-        kit     = { scale = 1, point = { "BOTTOM", "BOTTOM", 250, 130 } },
+        kit     = { scale = 1.5, point = { "BOTTOM", "BOTTOM", 0, 84 } },   -- see PlaceKit
+        totemScale = 1.5,
+        totemSpot = true,   -- Blizzard's totem bar above the XP bar (unless you moved it in Edit Mode)
         procs   = { scale = 1, warnPoint = { "CENTER", "CENTER", 0, -150 },   -- the helper alerts (SHIELD DOWN...)
                     point = { "BOTTOM", "BOTTOM", 0, 500 } },
-        hud     = { scale = 1, showMana = true, showCombo = true, width = 220, point = { "BOTTOM", "BOTTOM", 0, 425 } },
+        hud     = { scale = 1, showMana = true, showCombo = true, icons = "Next casts", width = 220, point = { "BOTTOM", "BOTTOM", 0, 425 } },
         debuffs = { scale = 1, point = { "BOTTOM", "BOTTOM", 0, 560 } },
         ready   = { scale = 1, point = { "CENTER", "CENTER", 0, -95 } },
-        cds     = { scale = 1, point = { "BOTTOM", "BOTTOM", -250, 185 } },
+        cds     = { scale = 1, point = { "BOTTOM", "BOTTOM", 0, 84 } },   -- see PlaceCds
         general = {
             interrupt = true, alertSound = true,
             lowHealth = true, lowHealthAt = 30,
             lowMana = true, lowManaAt = 15, drink = true, drinkAt = 40,
-            racial = true, trinkets = true, potions = true,
+            racial = false, trinkets = false, potions = false,   -- off: the PANIC bar has these
             durability = true, durabilityAt = 20,
             groupBuff = true, reagents = true, reagentList = "", pet = true, food = false,
             wolfIndoors = false,   -- Ghost Wolf reminder indoors too (on its own when you have a Ghost Wolf talent)
@@ -1194,6 +1196,746 @@ local function UpdateReady()
 end
 
 ---------------------------------------------------------------------------
+-- Next casts: works out your next 4 casts from what's on cooldown, what's ticking on the target, combo
+-- points, health and how many are on you. It plays your priority list forward in time, so icon 2 is what
+-- comes after icon 1. The game hides cooldowns and enemy debuffs from addons in fights, so your own casts
+-- are remembered too; the game's answer is used whenever it can be read.
+---------------------------------------------------------------------------
+local Q = { cast = {}, len = {}, dotTill = {}, stack = {}, till = {}, cp = 0, sndTill = 0 }
+do
+    local SHOCK = { ["Earth Shock"] = true, ["Flame Shock"] = true, ["Frost Shock"] = true }
+    local GUESS = { ["Earth Shock"] = 6, ["Flame Shock"] = 6, ["Frost Shock"] = 6, ["Stormstrike"] = 8, ["Chain Lightning"] = 6,
+        ["Fire Nova Totem"] = 15, ["Fire Nova"] = 15, ["Elemental Mastery"] = 180, ["Lava Burst"] = 8, ["Kick"] = 10,
+        ["Lightning Mastery"] = 180, ["Evasion"] = 300, ["Blade Flurry"] = 120, ["Riposte"] = 6, ["Cold Blood"] = 180,
+        ["Shank"] = 10, ["Ghostly Strike"] = 20,
+        ["Charge"] = 15, ["Overpower"] = 5, ["Mortal Strike"] = 6, ["Bloodthirst"] = 6, ["Whirlwind"] = 8, ["Slam"] = 15,
+        ["Sweeping Strikes"] = 30, ["Shield Slam"] = 6, ["Revenge"] = 5, ["Thunder Clap"] = 6,
+        ["Arcane Shot"] = 6, ["Summon Hawk"] = 6, ["Aimed Shot"] = 6, ["Multi-Shot"] = 10, ["Sniper Shot"] = 15, ["Bestial Wrath"] = 120,
+        ["Rapid Fire"] = 300, ["Raptor Strike"] = 6, ["Mongoose Bite"] = 5, ["Strider Kick"] = 8,
+        ["Fire Blast"] = 8, ["Ice Lance"] = 8, ["Arcane Wrath"] = 8, ["Frost Nova"] = 25, ["Cone of Cold"] = 10, ["Blast Wave"] = 45,
+        ["Mind Blast"] = 8, ["Devouring Plague"] = 30, ["Shadow Word: Death"] = 12, ["Penance"] = 10, ["Holy Fire"] = 10,
+        ["Conflagrate"] = 10, ["Shadowburn"] = 15, ["Chaos Bolt"] = 12,
+        ["Judgement"] = 10, ["Holy Strike"] = 6, ["Crusader Strike"] = 6, ["Consecration"] = 8, ["Holy Shock"] = 15,
+        ["Holy Shield"] = 10, ["Avenger's Shield"] = 30, ["Hammer of Wrath"] = 6, ["Exorcism"] = 15,
+        ["Shifting Power"] = 10, ["Primal Bite"] = 6, ["Mangle (Bear)"] = 6 }
+    -- spells that share a cooldown with another one
+    local SHARE = { ["Arcane Shot"] = "Summon Hawk", ["Summon Hawk"] = "Arcane Shot", ["Fire Blast"] = "Ice Lance", ["Ice Lance"] = "Fire Blast" }
+    -- how long your debuffs stay on a target (the game's own answer is used when it can be read)
+    local DOTS = { ["Rend"] = 15, ["Serpent Sting"] = 15, ["Corruption"] = 18, ["Bane of Agony"] = 24, ["Curse of Agony"] = 24,
+        ["Immolate"] = 15, ["Siphon Life"] = 30, ["Shadow Word: Pain"] = 18, ["Vampiric Touch"] = 15, ["Holy Fire"] = 10,
+        ["Moonfire"] = 12, ["Insect Swarm"] = 12, ["Rake"] = 9, ["Rip"] = 12, ["Lacerate"] = 15, ["Scorch"] = 30,
+        ["Faerie Fire"] = 40, ["Faerie Fire (Feral)"] = 40, ["Demoralizing Roar"] = 30 }
+    -- spells that build up: name = { most stacks, seconds they last }
+    local STACKS = { ["Arcane Blast"] = { 4, 18 }, ["Lacerate"] = { 5, 15 }, ["Scorch"] = { 5, 30 } }
+    local SOON = 0.3
+    local FS, MAGMA = 12, 20    -- how long Flame Shock and Magma Totem last
+
+    local function Num(v) v = Known(v) return type(v) == "number" and v or nil end
+    local function Pct(unit)
+        local c, m = Num(UnitHealth(unit)), Num(UnitHealthMax(unit))
+        return c and m and m > 0 and c / m or nil
+    end
+    -- seconds until a spell's own cooldown is over (0 = ready)
+    local function CDLeft(name)
+        local now = GetTime()
+        local st, d = SpellCD(name)
+        if not ns.IsSecret(st) and not ns.IsSecret(d) and type(st) == "number" and type(d) == "number" then
+            if d <= 1.6 or st <= 0 then return 0 end
+            Q.len[name] = d
+            return math.max(0, st + d - now)
+        end
+        local len = Q.len[name] or GUESS[name]
+        local last = Q.cast[name]
+        local twin = SHARE[name] and Q.cast[SHARE[name]]
+        if twin and (not last or twin > last) then last = twin end
+        if SHOCK[name] then
+            for sh in pairs(SHOCK) do if Q.cast[sh] and (not last or Q.cast[sh] > last) then last = Q.cast[sh] end end
+        end
+        return (last and len) and math.max(0, last + len - now) or 0
+    end
+    local function AuraLeft(unit, name, filter)
+        if not (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return 0 end
+        local ok, a = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, name, filter)
+        if not ok or ns.IsSecret(a) or type(a) ~= "table" then return 0 end
+        local e = Num(a.expirationTime)
+        return e and e > 0 and math.max(0, e - GetTime()) or 0
+    end
+    local function Casting()    -- the target is casting something you can interrupt
+        if not Attackable() then return false end
+        local ok, name, _, _, _, _, _, _, locked = pcall(UnitCastingInfo, "target")
+        if not ok then return false end
+        if not ns.IsSecret(name) and name == nil then
+            ok, name, _, _, _, _, _, locked = pcall(UnitChannelInfo, "target")
+            if not ok then return false end
+        end
+        if ns.IsSecret(name) or ns.IsSecret(locked) then return false end
+        return name ~= nil and not locked
+    end
+    -- in reach of your melee attacks (false when the game won't say)
+    function Q.Near()
+        local v
+        if C_Spell and C_Spell.IsSpellInRange then
+            local ok, x = pcall(C_Spell.IsSpellInRange, "Raptor Strike", "target")
+            v = ok and x
+        elseif IsSpellInRange then v = IsSpellInRange("Raptor Strike", "target") end
+        return not ns.IsSecret(v) and (v == true or v == 1)
+    end
+    local function Enemies()
+        if not (C_NamePlate and C_NamePlate.GetNamePlates) then return 0 end
+        local n = 0
+        for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+            local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+            if u and ns.Truthy(UnitCanAttack("player", u)) and not ns.Truthy(UnitIsDeadOrGhost(u)) and ns.Truthy(UnitAffectingCombat(u)) then
+                local threat = UnitThreatSituation and UnitThreatSituation("player", u)
+                if (not ns.IsSecret(threat) and threat ~= nil) or ns.Truthy(UnitIsUnit(u .. "target", "player")) then n = n + 1 end
+            end
+        end
+        return n
+    end
+    local function MagmaLeft()
+        local tracked = Q.cast["Magma Totem"] and math.max(0, Q.cast["Magma Totem"] + MAGMA - GetTime()) or 0
+        if not GetTotemInfo then return tracked end
+        local ok, have, name, st, d = pcall(GetTotemInfo, 1)
+        if not ok or ns.IsSecret(have) or ns.IsSecret(name) or not Num(st) or not Num(d) then return tracked end
+        if not have or type(name) ~= "string" or not name:find("Magma", 1, true) then return 0 end
+        return math.max(0, st + d - GetTime())
+    end
+    local function FireLeft()       -- any other fire totem
+        local tracked = Q.cast["Searing Totem"] and math.max(0, Q.cast["Searing Totem"] + 30 - GetTime()) or 0
+        if not GetTotemInfo then return tracked end
+        local ok, have, _, st, d = pcall(GetTotemInfo, 1)
+        if not ok or ns.IsSecret(have) or not Num(st) or not Num(d) then return tracked end
+        return have and math.max(0, st + d - GetTime()) or 0
+    end
+    local function First(...)
+        for i = 1, select("#", ...) do local n = select(i, ...) if Knows(n) then return n end end
+    end
+
+    -- s = the fight as we imagine it at s.t seconds from now
+    local function Rdy(s, name)
+        if not name or not Knows(name) then return false end
+        if not s.cd[name] then s.cd[name] = CDLeft(name) end
+        return s.cd[name] <= s.t + SOON
+    end
+    local function Up(s, dot) return (s.dot[dot] or 0) > s.t + (dot == "fs" and 1 or SOON) end   -- (Flame Shock's last second is close enough)
+
+    local function Shaman(s, i)
+        local ele = active == "Elemental"
+        if i == 1 and s.hp and s.hp < 0.35 then
+            local heal = First("Lesser Healing Wave", "Healing Wave")
+            if heal then return heal, "you're low - heal up" end
+        end
+        if i == 1 and s.casting and Rdy(s, "Earth Shock") then return "Earth Shock", "interrupt the cast" end
+        if not s.combat and not s.pulled then
+            if Knows("Lightning Bolt") then return "Lightning Bolt", "pull with it" end
+        end
+        if (s.maelstrom or 0) >= 5 and Knows("Lightning Bolt") then return "Lightning Bolt", "5 Maelstrom stacks - it's instant" end
+        if s.n >= 3 then
+            if Knows("Magma Totem") and not Up(s, "magma") then return "Magma Totem", s.n .. " enemies on you - drop it in the middle" end
+            local nova = First("Fire Nova Totem", "Fire Nova")
+            if Rdy(s, nova) and (nova == "Fire Nova Totem" or Up(s, "fire") or Up(s, "magma")) then return nova, s.n .. " enemies - burst them" end
+            if Rdy(s, "Chain Lightning") then return "Chain Lightning", s.n .. " enemies" end
+        end
+        if not ele and Rdy(s, "Stormstrike") then return "Stormstrike", "off cooldown - your big hit" end
+        if Knows("Flame Shock") and not Up(s, "fs") and (not s.thp or s.thp > 0.4) then
+            if Rdy(s, "Flame Shock") then return "Flame Shock", "not on your target yet" end
+        elseif not ele or (s.thp and s.thp < 0.25) then
+            if Rdy(s, "Earth Shock") then
+                return "Earth Shock", (s.thp and s.thp < 0.25) and "finish it off" or "shock on cooldown"
+            end
+        end
+        if ele then
+            if Up(s, "fs") and Rdy(s, "Lava Burst") then return "Lava Burst", "Flame Shock is ticking" end
+            if (s.n >= 2 or s.group or s.em) and Rdy(s, "Chain Lightning") then
+                local em = First("Lightning Mastery", "Elemental Mastery")
+                if not s.em and s.group and Rdy(s, em) then return em, "start your burst" end
+                return "Chain Lightning", s.n >= 2 and ("hits " .. s.n) or "off cooldown"
+            end
+            if Knows("Lightning Bolt") then return "Lightning Bolt", "filler" end
+        elseif Knows("Searing Totem") and not Up(s, "fire") and not Up(s, "magma") and (not s.thp or s.thp > 0.5) then
+            return "Searing Totem", "free damage while you swing"
+        end
+    end
+
+    local function Rogue(s, i)
+        if i == 1 and s.hp and s.hp < 0.35 and Rdy(s, "Evasion") then return "Evasion", "you're getting hit hard" end
+        if i == 1 and s.casting and Rdy(s, "Kick") then return "Kick", "interrupt the cast" end
+        if s.stealth then
+            local open = (s.dagger and First("Ambush")) or First("Cheap Shot", "Garrote")
+            if open then return open, "open from Stealth" end
+        end
+        if i == 1 and s.riposte and Rdy(s, "Riposte") then return "Riposte", "you parried - free hit" end
+        if Rdy(s, "Shank") and s.cp < 5 then return "Shank", "gives energy back" end
+        if s.n >= 2 and Rdy(s, "Blade Flurry") then return "Blade Flurry", s.n .. " enemies" end
+        if s.cp >= 3 and s.thp and s.thp < 0.2 and Knows("Eviscerate") then return "Eviscerate", "finish it" end
+        if s.cp >= 2 and Knows("Slice and Dice") and not Up(s, "snd") then return "Slice and Dice", "keep it up" end
+        if s.cp >= 5 and Knows("Eviscerate") then
+            if active == "Assassination" and not s.cb and Rdy(s, "Cold Blood") then return "Cold Blood", "makes the finisher crit" end
+            return "Eviscerate", "5 combo points - spend them"
+        end
+        if active == "Subtlety" and Rdy(s, "Ghostly Strike") then return "Ghostly Strike", "off cooldown" end
+        local build = First("Hemorrhage", "Mutilate") or (active == "Assassination" and s.dagger and First("Backstab"))
+            or First("Sinister Strike", "Backstab")
+        if build then return build, "build combo points" end
+    end
+
+    -- The other classes: priority lists, top line first. Fields:
+    --   [1] spell, or a list (the first one you know)      why = the short reason Uggo gives
+    --   pre = only before the fight       buff = keep it on you (true = its own name, or a list of buffs that count)
+    --   dot = keep it on the target       react = only when it lights up     proc / procs = a buff (and stacks) it waits for
+    --   lo / hi = target health below / above       n / one = at least n enemies / fewer than n
+    --   cp = combo points at least        stacks = until it's stacked this high    after = only while this debuff ticks
+    --   melee / far = in or out of melee range      power = your energy or rage below this      group = only in a group
+    local FROSTARMOR = { "Ice Armor", "Frost Armor", "Mage Armor", "Molten Armor" }
+    local SEALS = { "Seal of *" }
+    local MAGE_PRE = {
+        { { "Ice Armor", "Frost Armor" }, buff = FROSTARMOR, pre = true, why = "put your armor up" },
+        { "Arcane Intellect", buff = { "Arcane Intellect", "Arcane Brilliance" }, pre = true, why = "buff up first" },
+    }
+    local LOCK_PRE = { { { "Fel Armor", "Demon Armor", "Demon Skin" }, buff = { "Fel Armor", "Demon Armor", "Demon Skin" }, pre = true, why = "put your armor up" } }
+    local BALANCE = {
+        { { "Moonkin Form" }, buff = true, pre = true, why = "shift before the pull" },
+        { "Thorns", buff = true, pre = true, why = "keep it up" },
+        { "Wrath", pre = true, why = "pull with it" },
+        { "Hurricane", n = 4, why = "lots of enemies" },
+        { "Insect Swarm", dot = true, hi = 0.3, why = "keep it ticking" },
+        { "Moonfire", dot = true, hi = 0.2, why = "keep it ticking" },
+        { "Starfire", proc = { "Eclipse", "Eclipse (Lunar)" }, why = "Eclipse is up" },
+        { { "Wrath", "Starfire" }, why = "filler" },
+    }
+    local HOLYPRIEST = {
+        { "Inner Fire", buff = true, pre = true, why = "keep it up" },
+        { "Smite", pre = true, why = "pull with it" },
+        { "Shadow Word: Pain", dot = true, hi = 0.4, why = "keep it ticking" },
+        { "Penance", why = "off cooldown" },
+        { "Holy Fire", why = "off cooldown" },
+        { "Mind Blast", why = "off cooldown" },
+        { "Smite", why = "filler" },
+    }
+    local LISTS = {
+        WARRIOR = {
+            Arms = {
+                { "Battle Shout", buff = { "Battle Shout", "Commanding Shout" }, why = "keep it up" },
+                { "Charge", pre = true, why = "charge in" },
+                { "Victory Rush", react = true, why = "free hit after a kill" },
+                { "Execute", lo = 0.2, react = true, why = "finish it off" },
+                { "Overpower", react = true, why = "it dodged - free hit" },
+                { "Sweeping Strikes", n = 2, why = "hits a second enemy" },
+                { "Mortal Strike", why = "off cooldown - your big hit" },
+                { "Thunder Clap", n = 3, why = "several enemies" },
+                { "Rend", dot = true, hi = 0.4, why = "let it bleed" },
+                { "Slam", why = "off cooldown" },
+                { "Cleave", n = 2, spare = true, why = "spare rage" },
+                { "Heroic Strike", spare = true, why = "spare rage" },
+            },
+            Fury = {
+                { "Battle Shout", buff = { "Battle Shout", "Commanding Shout" }, why = "keep it up" },
+                { "Charge", pre = true, why = "charge in" },
+                { "Victory Rush", react = true, why = "free hit after a kill" },
+                { "Execute", lo = 0.2, react = true, why = "finish it off" },
+                { "Whirlwind", n = 2, why = "hits them all" },
+                { "Bloodthirst", why = "off cooldown - your big hit" },
+                { "Whirlwind", why = "off cooldown" },
+                { "Overpower", react = true, why = "it dodged - free hit" },
+                { "Rend", dot = true, hi = 0.5, unless = "Bloodthirst", why = "let it bleed" },
+                { "Cleave", n = 2, spare = true, why = "spare rage" },
+                { "Heroic Strike", spare = true, why = "spare rage" },
+            },
+            Protection = {
+                { "Battle Shout", buff = { "Battle Shout", "Commanding Shout" }, why = "keep it up" },
+                { "Charge", pre = true, why = "charge in" },
+                { "Victory Rush", react = true, why = "free hit after a kill" },
+                { "Thunder Clap", n = 2, why = "grabs them all" },
+                { "Shield Slam", why = "off cooldown" },
+                { "Revenge", react = true, why = "you blocked - free hit" },
+                { "Rend", dot = true, hi = 0.4, why = "let it bleed" },
+                { "Thunder Clap", why = "off cooldown" },
+                { "Cleave", n = 2, spare = true, why = "spare rage" },
+                { "Heroic Strike", spare = true, why = "spare rage" },
+            },
+        },
+        HUNTER = {
+            ["Beast Mastery"] = {
+                { "Aspect of the Hawk", buff = { "Aspect of *" }, pre = true, why = "put an aspect up" },
+                { "Serpent Sting", dot = true, hi = 0.3, why = "keep it ticking" },
+                { "Bestial Wrath", hi = 0.4, why = "let the pet loose" },
+                { "Rapid Fire", hi = 0.6, group = true, why = "faster shots" },
+                { "Mongoose Bite", react = true, melee = true, why = "you dodged - free hit" },
+                { "Raptor Strike", melee = true, why = "it's on top of you" },
+                { "Multi-Shot", n = 2, why = "hits several" },
+                { { "Summon Hawk", "Arcane Shot" }, why = "off cooldown" },
+                { "Aimed Shot", why = "off cooldown" },
+                { "Multi-Shot", why = "off cooldown" },
+                { "Steady Shot", why = "filler" },
+            },
+            Marksmanship = {
+                { "Aspect of the Hawk", buff = { "Aspect of *" }, pre = true, why = "put an aspect up" },
+                { "Trueshot Aura", buff = true, pre = true, why = "put it up" },
+                { "Serpent Sting", dot = true, hi = 0.3, why = "keep it ticking" },
+                { "Rapid Fire", hi = 0.6, group = true, why = "faster shots" },
+                { "Mongoose Bite", react = true, melee = true, why = "you dodged - free hit" },
+                { "Raptor Strike", melee = true, why = "it's on top of you" },
+                { "Multi-Shot", n = 2, why = "hits several" },
+                { "Sniper Shot", why = "off cooldown - your big hit" },
+                { "Arcane Shot", why = "off cooldown" },
+                { "Aimed Shot", why = "off cooldown" },
+                { "Multi-Shot", why = "off cooldown" },
+                { "Steady Shot", why = "filler" },
+            },
+            Survival = {
+                { { "Aspect of the Beast", "Aspect of the Hawk" }, buff = { "Aspect of *" }, pre = true, why = "put an aspect up" },
+                { "Serpent Sting", dot = true, hi = 0.3, why = "keep it ticking" },
+                { "Mongoose Bite", react = true, melee = true, why = "you dodged - free hit" },
+                { "Raptor Strike", melee = true, why = "off cooldown" },
+                { "Strider Kick", melee = true, why = "off cooldown" },
+                { "Multi-Shot", n = 2, far = true, why = "hits several" },
+                { "Arcane Shot", far = true, why = "off cooldown" },
+                { "Aimed Shot", far = true, why = "off cooldown" },
+            },
+        },
+        MAGE = {
+            Arcane = {
+                MAGE_PRE[1], MAGE_PRE[2],
+                { "Arcane Explosion", n = 4, why = "lots of enemies" },
+                { "Arcane Missiles", proc = { "Missile Barrage" }, why = "Missile Barrage - it's free" },
+                { "Arcane Wrath", full = "Arcane Blast", why = "you're at full stacks" },
+                { "Fire Blast", full = "Arcane Blast", why = "while the stacks run out" },
+                { "Frostbolt", full = "Arcane Blast", why = "while the stacks run out" },
+                { "Arcane Blast", stacks = 4, why = "build it up" },
+                { { "Frostbolt", "Fireball" }, why = "filler" },
+            },
+            Fire = {
+                MAGE_PRE[1], MAGE_PRE[2],
+                { "Pyroblast", pre = true, why = "open with it" },
+                { "Pyroblast", proc = { "Heating Up", "Hot Streak" }, procs = 3, why = "Heating Up is stacked" },
+                { "Arcane Missiles", proc = { "Missile Barrage" }, why = "Missile Barrage - it's free" },
+                { "Blast Wave", n = 3, why = "several enemies" },
+                { "Flamestrike", n = 4, why = "lots of enemies" },
+                { "Scorch", stacks = 5, talent = "Improved Scorch", group = true, why = "stack the fire debuff" },
+                { "Fire Blast", why = "off cooldown" },
+                { "Fireball", why = "filler" },
+            },
+            Frost = {
+                MAGE_PRE[1], MAGE_PRE[2],
+                { "Ice Lance", proc = { "Fingers of Frost" }, why = "it counts as frozen" },
+                { "Arcane Missiles", proc = { "Missile Barrage" }, why = "Missile Barrage - it's free" },
+                { "Frost Nova", n = 3, why = "freeze them" },
+                { "Cone of Cold", n = 3, why = "several enemies" },
+                { "Arcane Explosion", n = 4, why = "lots of enemies" },
+                { "Fire Blast", lo = 0.2, why = "finish it off" },
+                { { "Frostbolt", "Fireball" }, why = "filler" },
+            },
+        },
+        DRUID = {
+            cat = {
+                { "Faerie Fire (Feral)", dot = true, hi = 0.5, why = "less armor on them" },
+                { "Rip", dot = true, cp = 4, hi = 0.4, why = "let it bleed" },
+                { "Ferocious Bite", cp = 4, why = "spend your combo points" },
+                { "Shifting Power", power = 50, why = "you're low on energy" },
+                { "Rake", dot = true, hi = 0.3, why = "let it bleed" },
+                { { "Mangle (Cat)", "Claw" }, why = "build combo points" },
+            },
+            bear = {
+                { "Faerie Fire (Feral)", dot = true, hi = 0.5, why = "less armor on them" },
+                { "Demoralizing Roar", dot = true, n = 2, why = "they hit softer" },
+                { "Swipe", n = 3, why = "hits them all" },
+                { { "Primal Bite", "Mangle (Bear)" }, why = "off cooldown" },
+                { "Lacerate", stacks = 5, hi = 0.3, why = "stack the bleed" },
+                { "Swipe", n = 2, why = "hits them all" },
+                { "Maul", spare = true, why = "spare rage" },
+            },
+            Balance = BALANCE, Restoration = BALANCE,
+            Feral = { { "Thorns", buff = true, pre = true, why = "keep it up" }, { { "Cat Form", "Bear Form", "Dire Bear Form" }, why = "shift to fight" }, unpack(BALANCE, 3) },
+        },
+        PRIEST = {
+            Shadow = {
+                { "Inner Fire", buff = true, pre = true, why = "keep it up" },
+                { "Shadowform", buff = true, pre = true, why = "shift before the pull" },
+                { "Shadow Word: Death", lo = 0.1, why = "finish it off" },
+                { "Vampiric Touch", dot = true, hi = 0.4, why = "keep it ticking" },
+                { "Shadow Word: Pain", dot = true, hi = 0.3, why = "keep it ticking" },
+                { "Mind Blast", why = "off cooldown" },
+                { "Devouring Plague", hi = 0.4, why = "off cooldown" },
+                { { "Mind Flay", "Smite" }, why = "filler" },
+            },
+            Discipline = HOLYPRIEST, Holy = HOLYPRIEST,
+        },
+        WARLOCK = {
+            Affliction = {
+                LOCK_PRE[1],
+                { "Rain of Fire", n = 4, why = "lots of enemies" },
+                { { "Bane of Agony", "Curse of Agony" }, dot = true, hi = 0.4, why = "keep it ticking" },
+                { "Corruption", dot = true, hi = 0.3, why = "keep it ticking" },
+                { "Siphon Life", dot = true, hi = 0.6, why = "keep it ticking" },
+                { "Immolate", dot = true, hi = 0.6, why = "keep it burning" },
+                { "Drain Life", hurt = 0.6, why = "heals you too" },
+                { { "Wrack", "Drain Life", "Shadow Bolt" }, why = "filler" },
+            },
+            Demonology = {
+                LOCK_PRE[1],
+                { "Rain of Fire", n = 4, why = "lots of enemies" },
+                { "Corruption", dot = true, hi = 0.4, why = "keep it ticking" },
+                { { "Bane of Agony", "Curse of Agony" }, dot = true, hi = 0.5, why = "keep it ticking" },
+                { "Immolate", dot = true, hi = 0.5, why = "keep it burning" },
+                { "Drain Life", hurt = 0.7, why = "heals you too" },
+                { { "Shadow Bolt", "Drain Life" }, why = "filler" },
+            },
+            Destruction = {
+                LOCK_PRE[1],
+                { "Rain of Fire", n = 4, why = "lots of enemies" },
+                { "Shadowburn", lo = 0.15, why = "finish it off" },
+                { "Conflagrate", after = "Immolate", eats = true, why = "Immolate is on - set it off" },
+                { "Immolate", dot = true, hi = 0.2, why = "keep it burning" },
+                { "Chaos Bolt", why = "off cooldown" },
+                { { "Bane of Agony", "Curse of Agony" }, dot = true, hi = 0.7, why = "keep it ticking" },
+                { { "Incinerate", "Shadow Bolt" }, why = "filler" },
+            },
+        },
+        PALADIN = {
+            Retribution = {
+                { { "Seal of Command", "Seal of Righteousness" }, buff = SEALS, why = "you need a seal" },
+                { "Hammer of Wrath", lo = 0.2, react = true, why = "finish it off" },
+                { "Judgement", why = "off cooldown" },
+                { "Crusader Strike", why = "off cooldown" },
+                { "Holy Strike", why = "off cooldown" },
+                { "Divine Storm", why = "off cooldown" },
+                { "Consecration", n = 2, why = "several enemies" },
+                { "Exorcism", react = true, why = "works on this one" },
+            },
+            Protection = {
+                { { "Seal of Fury", "Seal of Righteousness" }, buff = SEALS, why = "you need a seal" },
+                { "Avenger's Shield", pre = true, why = "pull with it" },
+                { "Judgement", why = "off cooldown" },
+                { "Consecration", why = "holds them on you" },
+                { "Holy Shield", why = "off cooldown" },
+                { "Holy Strike", why = "off cooldown" },
+                { "Hammer of Wrath", lo = 0.2, react = true, why = "finish it off" },
+            },
+            Holy = {
+                { "Seal of Righteousness", buff = SEALS, why = "you need a seal" },
+                { "Holy Shock", why = "off cooldown" },
+                { "Judgement", why = "off cooldown" },
+                { "Holy Strike", why = "off cooldown" },
+                { "Consecration", n = 2, why = "several enemies" },
+                { "Exorcism", react = true, why = "works on this one" },
+            },
+        },
+    }
+
+    -- is one of these buffs on you? In a fight the game may hide them: then what was seen or cast before counts,
+    -- and when there's nothing to go on it says yes, so it never nags about a buff you do have.
+    local BUFFSECS = { ["Battle Shout"] = 120, ["Commanding Shout"] = 120 }
+    local function Has(s, names)
+        if s.got[names[1]] then return true end
+        if HasAny(Q.buffs or {}, names) then
+            for _, n in ipairs(names) do
+                local b = Q.buffs[n]
+                if b then Q.till[names[1]] = (Num(b.exp) or 0) > 0 and b.exp or GetTime() + 1800 end
+            end
+            return true
+        end
+        if not InCombatLockdown() then Q.till[names[1]] = nil return false end
+        if names == SEALS and Knows("Judgement") and C_Spell and C_Spell.IsSpellUsable then
+            local ok, can, poor = pcall(C_Spell.IsSpellUsable, "Judgement")     -- (it needs a seal)
+            if ok and not ns.IsSecret(can) and not ns.IsSecret(poor) then return (can or poor) and true or false end
+        end
+        for _, n in ipairs(names) do
+            local at = Q.cast[n]
+            if at and at + (BUFFSECS[n] or 1800) > GetTime() then return true end
+        end
+        local till = Q.till[names[1]]
+        return not till or till > GetTime()
+    end
+    local function Proc(names, need)
+        for _, n in ipairs(names) do
+            local b = Q.buffs and Q.buffs[n]
+            if b and (Num(b.count) or 1) >= (need or 1) then return n end
+        end
+    end
+    local function Stacked(s, name)
+        local st = s.stack[name]
+        if not st then
+            local t = Q.stack[name]
+            st = { n = t and t.till > GetTime() and t.n or 0, till = t and t.till - GetTime() or 0 }
+            s.stack[name] = st
+        end
+        return st.till > s.t and st.n or 0
+    end
+    local function DotLeft(s, name)
+        if not s.dot[name] then
+            local t = Q.dotTill[name]
+            s.dot[name] = math.max(t and t - GetTime() or 0, AuraLeft("target", name, "HARMFUL|PLAYER"))
+        end
+        return s.dot[name] - s.t
+    end
+    local OWNBUFF = {}
+    local function ByList(s, i)
+        local lists = LISTS[CLASS]
+        local list = lists[active]
+        if CLASS == "DRUID" and s.power == 3 then list = lists.cat elseif CLASS == "DRUID" and s.power == 1 then list = lists.bear end
+        for _, e in ipairs(list or {}) do
+            local spell = e[1]
+            if type(spell) == "table" then spell = First(unpack(spell)) end
+            local ok = spell and Knows(spell)
+                and not (e.pre and (s.combat or s.pulled))
+                and not (e.n and s.n < e.n)
+                and not (e.lo and (s.thp or 1) > e.lo and not (e.react and not s.thp))   -- (health hidden: "castable" tells)
+                and not (e.hi and s.thp and s.thp < e.hi)
+                and not (e.cp and s.cp < e.cp)
+                and not (e.group and not s.group)
+                and not (e.melee and not s.melee) and not (e.far and s.melee)
+                and not (e.hurt and (not s.hp or s.hp > e.hurt))
+                and not (e.power and (i > 1 or not s.energy or s.energy >= e.power))
+                and not (e.unless and Knows(e.unless))
+                and not (e.talent and not (ns.TalentRank and (ns.TalentRank(e.talent) or 0) > 0))
+                and not (e.react and (i > 1 or s.reacted or not Usable(spell)))
+                and not (e.spare and (s.spared or (i == 1 and not Usable(spell))))
+                and not (e.full and Stacked(s, e.full) < STACKS[e.full][1])
+                and not (e.stacks and Stacked(s, spell) >= e.stacks and (not DOTS[spell] or DotLeft(s, spell) > 3))
+                and not (e.after and DotLeft(s, e.after) <= SOON)
+            if ok and e.eats and not (ns.TalentRank and (ns.TalentRank("Shadow and Flame") or 0) >= 5) then ok = DotLeft(s, e.after) < 4 end
+            if ok and e.proc then ok = not s.procUsed and Proc(e.proc, e.procs) ~= nil end
+            -- buffs you just keep on aren't part of the queue (see Q.Missing) - except seals, your Judgement needs one
+            if e.buff and e.buff ~= SEALS then ok = false end
+            if ok and e.buff then
+                local names = e.buff
+                if names == true then OWNBUFF[spell] = OWNBUFF[spell] or { spell } names = OWNBUFF[spell] end
+                ok = not Has(s, names)
+                if ok and Rdy(s, spell) then s.pick = names return spell, e.why end
+            elseif ok and not (e.dot and DotLeft(s, spell) > 1) and Rdy(s, spell) then
+                s.pick = e
+                return spell, e.why
+            end
+        end
+    end
+    local function ApplyList(s, name, start)
+        local e = s.pick
+        s.pick = nil
+        if type(e) == "table" and type(e[1]) == "string" and e.why == nil then s.got[e[1]] = true return end   -- a buff
+        if SHARE[name] then s.cd[SHARE[name]] = s.cd[name] end
+        if DOTS[name] then s.dot[name] = start + DOTS[name] end
+        if STACKS[name] then
+            local have = Stacked(s, name)
+            s.stack[name] = { n = math.min(STACKS[name][1], have + 1), till = start + STACKS[name][2] }
+        end
+        if e and e.proc then s.procUsed = true end
+        if e and e.eats then s.dot[e.after] = 0 end
+        if e and e.react then s.reacted = true end
+        if e and e.spare then s.spared = true end
+        if name == "Cat Form" then s.power = 3 elseif name:find("Bear Form") then s.power = 1 end
+        if name == "Rip" or name == "Ferocious Bite" then s.cp = 0
+        elseif name == "Claw" or name == "Shred" or name == "Rake" or name == "Mangle (Cat)" then s.cp = math.min(5, s.cp + 1) end
+    end
+
+    local RULES = { SHAMAN = Shaman, ROGUE = Rogue }
+    for class in pairs(LISTS) do RULES[class] = ByList end
+    -- healers pick their own heals: they get the queue while they're on their own, the cooldowns in a group
+    local HEALS = { Restoration = true, Holy = true, Discipline = true }
+    function Q.Has() return RULES[CLASS] ~= nil end
+    -- nothing on the list fits (low level, or all of it is far off): the plain attack at the bottom of the list
+    function Q.Filler()
+        if IS_SHAMAN then return First("Lightning Bolt") end
+        local list = LISTS[CLASS] and LISTS[CLASS][active]
+        for k = #(list or {}), 1, -1 do
+            local e = list[k]
+            if not (e.pre or e.buff or e.dot or e.react or e.proc or e.lo or e.n or e.full or e.after) then
+                local n = type(e[1]) == "table" and First(unpack(e[1])) or First(e[1])
+                if n and not GUESS[n] then return n end
+            end
+        end
+    end
+    function Q.On()
+        return db.helpers.hud.icons ~= "Cooldowns" and Q.Has() and not (HEALS[active] and IsInGroup and IsInGroup()) or false
+    end
+
+    local OFFGCD = { ["Judgement"] = true, ["Bestial Wrath"] = true, ["Rapid Fire"] = true, ["Sweeping Strikes"] = true }
+    local function CastSecs(name)
+        local gcd = IS_ROGUE and 1 or 1.5
+        if C_Spell and C_Spell.GetSpellInfo then
+            local ok, i = pcall(C_Spell.GetSpellInfo, name)
+            local ms = ok and type(i) == "table" and Num(i.castTime)
+            if ms then return math.max(gcd, ms / 1000) end
+        end
+        return gcd
+    end
+    -- play a cast forward
+    local function Apply(s, name)
+        local start = s.t
+        s.t = s.t + ((name == "Elemental Mastery" or name == "Lightning Mastery" or name == "Cold Blood" or OFFGCD[name]) and 0.1 or CastSecs(name))
+        s.pulled = s.pulled or name ~= "Lightning Shield"
+        if name == "Lightning Shield" then s.shield = true end
+        local len = Q.len[name] or GUESS[name]
+        if SHOCK[name] then
+            for sh in pairs(SHOCK) do s.cd[sh] = start + (len or 6) end
+        elseif len then s.cd[name] = start + len end
+        if name == "Flame Shock" then s.dot.fs = start + FS end
+        if name == "Magma Totem" then s.dot.magma = start + MAGMA s.dot.fire = nil end
+        if name == "Searing Totem" then s.dot.fire = start + 30 end
+        if name == "Lightning Bolt" then s.maelstrom = 0 end
+        if name == "Elemental Mastery" or name == "Lightning Mastery" then s.em = true elseif name == "Chain Lightning" then s.em = nil end
+        if LISTS[CLASS] then
+            ApplyList(s, name, start)
+        elseif IS_ROGUE then
+            if name == "Slice and Dice" then s.dot.snd = start + 6 + 3 * s.cp s.cp = 0
+            elseif name == "Eviscerate" then s.cp, s.cb = 0, nil
+            elseif name == "Cold Blood" then s.cb = true
+            elseif name == "Cheap Shot" then s.cp, s.stealth = math.min(5, s.cp + 2), nil
+            elseif name == "Mutilate" then s.cp = math.min(5, s.cp + 2)
+            elseif name == "Sinister Strike" or name == "Hemorrhage" or name == "Backstab" or name == "Riposte"
+                or name == "Ambush" or name == "Garrote" or name == "Ghostly Strike" then
+                if name ~= "Riposte" then s.cp = math.min(5, s.cp + 1) end
+                s.stealth = nil
+            end
+        end
+    end
+
+    -- { { spell, why, at = seconds from now, held = true when you have to wait for it } ... }
+    function Q.Next(count)
+        local rule = RULES[CLASS]
+        local now = GetTime()
+        local s = { t = 0, cd = {}, dot = {}, n = Enemies(), hp = Pct("player"), casting = Casting(),
+                    combat = ns.Truthy(UnitAffectingCombat("player")), group = IsInGroup and IsInGroup() }
+        if Attackable() then s.thp = Pct("target") end
+        if IS_SHAMAN then
+            s.dot.fs = math.max(Q.fsAt and Q.fsAt + FS - now or 0, AuraLeft("target", "Flame Shock", "HARMFUL|PLAYER"))
+            s.dot.magma = MagmaLeft()
+            s.dot.fire = FireLeft()
+            local mw = Q.buffs and Q.buffs["Maelstrom Weapon"]
+            s.maelstrom = mw and Num(mw.count) or 0
+            s.shield = HasAny(Q.buffs or {}, { "Lightning Shield", "Water Shield", "Earth Shield" })
+                or (Q.cast["Lightning Shield"] and now - Q.cast["Lightning Shield"] < 5) or false
+        else
+            s.got, s.stack = {}, {}
+            s.power = Num(UnitPowerType("player")) or 0
+            s.energy = Num(UnitPower("player", s.power))
+            s.melee = CLASS == "HUNTER" and Attackable() and Knows("Raptor Strike") and Q.Near()
+            local cp = Num(UnitPower("player", (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4)) or Num(GetComboPoints and GetComboPoints("player", "target"))
+            if cp then Q.cp = cp if cp > 0 then Q.lastCP = cp end end
+            s.cp = Q.cp
+            s.dot.snd = math.max(Q.sndTill - now, AuraLeft("player", "Slice and Dice", "HELPFUL"))
+            s.stealth = IsStealthed and ns.Truthy(IsStealthed())
+            s.riposte = Knows("Riposte") and Usable("Riposte")
+            s.dagger = Q.dagger
+        end
+        local out = {}
+        for i = 1, count do
+            local spell, why, held
+            for _ = 1, 12 do
+                spell, why = rule(s, i)
+                if spell then break end
+                -- nothing to press yet: jump to the next thing that comes off cooldown or runs out
+                local at
+                for _, list in ipairs({ s.cd, s.dot }) do
+                    for k, v in pairs(list) do
+                        if k == "fs" then v = v - 0.7 end
+                        if v > s.t + SOON and (not at or v < at) then at = v end
+                    end
+                end
+                if not at or at - s.t > 30 then break end
+                s.t, held = at, true
+            end
+            if not spell then
+                spell, why, held = Q.Filler(), "filler", nil
+                if not spell then break end
+            end
+            out[i] = { spell = spell, why = why, at = s.t, held = held }
+            Apply(s, spell)
+        end
+        return out
+    end
+    -- buffs you keep on that aren't on you right now (out of combat; Uggo reminds you): list of spell names
+    local IMBUES = { "Windfury Weapon", "Flametongue Weapon", "Rockbiter Weapon" }
+    function Q.Missing()
+        local out = {}
+        if InCombatLockdown() or not db then return out end
+        local on = Scan("player", "HELPFUL")
+        if IS_SHAMAN then
+            if Knows("Lightning Shield") and not HasAny(on, { "Lightning Shield", "Water Shield", "Earth Shield" }) then out[1] = "Lightning Shield" end
+            if GetWeaponEnchantInfo and GetInventoryItemLink("player", 16) then
+                local mh = GetWeaponEnchantInfo()
+                local mine = Spec().imbueMH
+                local imbue = (mine and mine ~= "" and Knows(mine) and mine) or First(unpack(IMBUES))
+                if imbue and not ns.IsSecret(mh) and not mh then out[#out + 1] = imbue end
+            end
+            return out
+        end
+        for _, e in ipairs(LISTS[CLASS] and LISTS[CLASS][active] or {}) do
+            -- (Battle Shout only lasts two minutes and costs rage: not worth a reminder between fights)
+            if e.buff and e.buff ~= SEALS and e.pre then
+                local spell = type(e[1]) == "table" and First(unpack(e[1])) or First(e[1])
+                if spell and not HasAny(on, e.buff == true and { spell } or e.buff) then out[#out + 1] = spell end
+            end
+        end
+        return out
+    end
+    function ns.HelperMissingBuffs()
+        local ok, list = pcall(Q.Missing)
+        return ok and list or {}
+    end
+
+    -- Uggo's combat calls use the same answer, so the two never disagree
+    function ns.HelperQueue() return db and Q.On() and Spec().hud and true or false end
+    function ns.HelperNext()
+        if not (db and Q.On() and Spec().hud and Attackable()) then return end
+        local ok, list = pcall(Q.Next, 1)
+        return ok and list[1] or nil
+    end
+
+    local function NameOf(id)
+        id = Num(id)
+        if not id then return end
+        local ok, n
+        if C_Spell and C_Spell.GetSpellName then ok, n = pcall(C_Spell.GetSpellName, id)
+        elseif GetSpellInfo then ok, n = pcall(GetSpellInfo, id) end
+        if ok and not ns.IsSecret(n) and type(n) == "string" then return n end
+    end
+    local ear = CreateFrame("Frame")
+    if RULES[CLASS] then
+        pcall(ear.RegisterUnitEvent, ear, "UNIT_SPELLCAST_SENT", "player")
+        pcall(ear.RegisterUnitEvent, ear, "UNIT_SPELLCAST_SUCCEEDED", "player")
+        pcall(ear.RegisterEvent, ear, "PLAYER_TARGET_CHANGED")
+        pcall(ear.RegisterEvent, ear, "PLAYER_REGEN_ENABLED")
+    end
+    ear:SetScript("OnEvent", function(_, e, unit, a, b, c)
+        if e == "PLAYER_TARGET_CHANGED" then
+            Q.fsAt, Q.cp = nil, 0
+            wipe(Q.dotTill)
+            Q.stack["Lacerate"], Q.stack["Scorch"] = nil, nil
+            Q.dirty = true
+            return
+        end
+        if e == "PLAYER_REGEN_ENABLED" then Q.dirty = true return end
+        if unit ~= "player" then return end
+        if e == "UNIT_SPELLCAST_SENT" then      -- unit, target, castGUID, spellID
+            Q.sent, Q.sentAt = NameOf(c), GetTime()
+            return
+        end
+        local now = GetTime()                   -- unit, castGUID, spellID
+        local name = NameOf(b) or (Q.sent and now - (Q.sentAt or 0) < 5 and Q.sent)
+        if not name then return end
+        Q.cast[name] = now
+        if DOTS[name] then Q.dotTill[name] = now + DOTS[name] end
+        if name == "Conflagrate" and not (ns.TalentRank and (ns.TalentRank("Shadow and Flame") or 0) >= 5) then Q.dotTill["Immolate"] = nil end
+        if STACKS[name] then
+            local t = Q.stack[name]
+            Q.stack[name] = { n = math.min(STACKS[name][1], (t and t.till > now and t.n or 0) + 1), till = now + STACKS[name][2] }
+        end
+        if name == "Flame Shock" then Q.fsAt = now
+        elseif name == "Slice and Dice" then Q.sndTill = now + 6 + 3 * math.max(1, Q.lastCP or 1) Q.cp = 0
+        elseif name == "Eviscerate" then Q.cp = 0
+        elseif name == "Cheap Shot" then Q.cp = math.min(5, Q.cp + 2)
+        elseif name == "Mutilate" then Q.cp = math.min(5, Q.cp + 2)
+        elseif name == "Ferocious Bite" or name == "Rip" then Q.cp = 0
+        elseif name == "Sinister Strike" or name == "Hemorrhage" or name == "Backstab" or name == "Ambush" or name == "Garrote"
+            or name == "Ghostly Strike" or name == "Claw" or name == "Shred" or name == "Rake" or name == "Mangle (Cat)" then
+            Q.cp = math.min(5, Q.cp + 1)
+        end
+        if Q.cp > 0 then Q.lastCP = Q.cp end
+        Q.dirty = true
+    end)
+end
+
+---------------------------------------------------------------------------
 -- Combat HUD: mana / rage / energy + combo points + key cooldowns
 ---------------------------------------------------------------------------
 local hud = Holder("UglyUIHUD", "Combat HUD", "hud")
@@ -1231,6 +1973,16 @@ local function LayoutHud()
         if id and Knows(n) then hudList[#hudList + 1] = { name, icon, id } end
     end
     local size = 32
+    local queue = Q.On()
+    Q.laidOut = queue
+    if queue then
+        local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        local id = GetInventoryItemID and GetInventoryItemID("player", 16)
+        local ok, _, _, _, _, _, class, sub = pcall(inst or error, id)
+        Q.dagger = id and ok and class == 2 and sub == 15 or false
+        hudList = {}
+        for i = 1, 4 do hudList[i] = { false } end
+    end
     local w = math.max(H.width, #hudList * (size + 6))
     local comboOn = HAS_COMBO and H.showCombo
     local iconTop = comboOn and -26 or -16
@@ -1265,12 +2017,24 @@ local function LayoutHud()
             f:EnableMouse(false)
             hudIcons[i] = f
         end
-        StyleIcon(f, size)
-        f.spell = info[1]
-        f.icon:SetTexture(info[2])
+        StyleIcon(f, (queue and i == 1) and 42 or size)
+        f.spell = info[1] or nil
         f:ClearAllPoints()
-        f:SetPoint("TOP", hud, "TOP", (i - (#hudList + 1) / 2) * (size + 6), iconTop)
-        f:Show()
+        f.cd:Clear()
+        f.cdStart = nil
+        f.text:SetText("")
+        if queue then
+            -- the big one on the left is next, then what follows it
+            f.icon:SetTexture(nil)
+            f:SetPoint("LEFT", hud, "TOP", i == 1 and -78 or (-78 + 50 + (i - 2) * (size + 6)), iconTop - 21)
+            f:Hide()
+        else
+            f.icon:SetTexture(info[2])
+            f.icon:SetDesaturated(false)
+            f:SetAlpha(1)
+            f:SetPoint("TOP", hud, "TOP", (i - (#hudList + 1) / 2) * (size + 6), iconTop)
+            f:Show()
+        end
     end
     for i = #hudList + 1, #hudIcons do hudIcons[i]:Hide() end
 end
@@ -1295,6 +2059,29 @@ local function UpdateHud()
     end
     local now = GetTime()
     local target = Attackable()
+    if Q.On() ~= Q.laidOut then LayoutHud() end
+    if Q.On() then
+        local list = Q.Next(4)
+        local live = target or ns.Truthy(UnitAffectingCombat("player"))
+        for i = 1, 4 do
+            local f, e = hudIcons[i], list[i]
+            if f then
+                f:SetShown(e ~= nil)
+                if e then
+                    if f.spell ~= e.spell then
+                        f.spell = e.spell
+                        f.icon:SetTexture((select(2, SpellInfo(e.spell))))
+                    end
+                    local wait = e.held and e.at > 0.3
+                    f.icon:SetDesaturated(i == 1 and wait and true or false)
+                    f.text:SetText(wait and live and Remaining(e.at) or "")
+                    f:SetAlpha(live and (i == 1 and 1 or 0.85) or 0.4)
+                    f.glow:SetAlpha((i == 1 and live and not wait) and (0.2 + 0.15 * math.sin(now * 5)) or 0)
+                end
+            end
+        end
+        return
+    end
     for i = 1, #hudList do
         local f = hudIcons[i]
         local s, d = SpellCD(f.spell)
@@ -1373,6 +2160,8 @@ local function BuildCds()
         if not b then
             b = Icon(cdBar, size, true, "UglyUICooldown" .. i)
             b:RegisterForClicks("AnyUp")
+            b.text:ClearAllPoints()
+            b.text:SetPoint("CENTER", b, "CENTER", 0, 0)   -- on the icon: there's no room under it
             b:SetScript("OnEnter", function(self)
                 local x = self.entry
                 if not x then return end
@@ -1399,7 +2188,7 @@ local function BuildCds()
         b:Show()
     end
     for i = #cdEntries + 1, #cdButtons do cdButtons[i]:Hide() end
-    cdBar:SetSize(math.max(1, #cdEntries) * (size + gap), 50)
+    cdBar:SetSize(math.max(1, #cdEntries) * (size + gap), size)
 end
 
 local function UpdateCds()
@@ -1698,8 +2487,9 @@ local acc = 0
 root:SetScript("OnUpdate", function(_, dt)
     if not db then return end
     acc = acc + dt
-    if acc < 0.1 then return end
+    if acc < 0.1 and not Q.dirty then return end   -- (a cast updates it right away)
     acc = 0
+    Q.dirty = nil
     local S = Spec()
     local buffs = Scan("player", "HELPFUL")
     if IS_SHAMAN and S.totems then ns.Guard("Totem timers", UpdateTotems) end
@@ -1708,6 +2498,7 @@ root:SetScript("OnUpdate", function(_, dt)
     if S.procs then ns.Guard("Buffs & procs", UpdateProcs, buffs) end
     if S.debuffs then ns.Guard("Target debuffs", UpdateDebuffs) end
     if S.ready then ns.Guard("Ready alerts", UpdateReady) end
+    Q.buffs = buffs
     if S.hud then ns.Guard("Combat HUD", UpdateHud) end
     if #cdEntries > 0 then ns.Guard("Racials & cooldowns", UpdateCds) end
     ns.Guard("Helper alerts", UpdateAlerts, buffs)
@@ -1718,6 +2509,146 @@ local function Place(f, cfg)
     f:ClearAllPoints()
     local p = cfg.point
     f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+end
+
+-- The spot centered just above the XP bar: your class bar (stances, forms, seals... or Blizzard's totem bar)
+-- lives there until you drag it somewhere. If action bars are in the way it squeezes in under them, goes on
+-- top of them, or slides left beside them. The racials & cooldowns row, when it's on, goes next to it.
+local CDS_OLD, KIT_OLD = { "BOTTOM", "BOTTOM", -250, 185 }, { "BOTTOM", "BOTTOM", 250, 130 }   -- defaults before 1.5.21
+local AVOID = { "UglyUIXPBar", "UglyUIHeader", "UglyUIMouseBar", "UglyUISidebar1", "UglyUISidebar2", "UglyUISidebar3",
+    "UglyUIStdMain", "UglyUIStdbottomLeft", "UglyUIStdbottomRight", "UglyUITotems", "UglyUIImbue",
+    "UglyUIClassKit", "UglyUITotemBar", "UglyUICooldowns",
+    "MainMenuBar", "MainActionBar", "MultiBarBottomLeft", "MultiBarBottomRight", "StanceBar", "PetActionBar",
+    "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
+local function SamePoint(a, b)
+    return type(a) == "table" and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+end
+-- a visible frame's edges in UIParent's units (nil when hidden or not laid out yet)
+local function Edges(name)
+    local f = _G[name]
+    if not (f and f.IsVisible and f:IsVisible() and f.GetRect) then return end
+    local ok, l, b, w, h = pcall(f.GetRect, f)
+    if not ok or type(l) ~= "number" or type(h) ~= "number" or ns.IsSecret(l) or ns.IsSecret(h) then return end
+    local s = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return l * s, b * s, (l + w) * s, (b + h) * s
+end
+-- where a row of this size fits: x (from the middle of the screen), y (from the bottom). skip = frames to ignore
+local function Spot(width, height, gap, skip)
+    local mid, half = UIParent:GetWidth() / 2, width / 2
+    local y = 76 + gap
+    local xl, _, xr, xt = Edges("UglyUIXPBar")
+    if xl and xl < mid and xr > mid and xt < 200 then y = xt + gap end
+    -- the top and left edge of whatever is in the way at that height (bars have a few empty pixels around them)
+    local function Blocked(at)
+        local top, left
+        for _, name in ipairs(AVOID) do
+            local l, b, r, t
+            if not skip[name] then l, b, r, t = Edges(name) end
+            if l and l < mid + half and r > mid - half and b + 6 < at + height and t > at then
+                top, left = math.max(top or 0, t), math.min(left or l, l)
+            end
+        end
+        return top, left
+    end
+    local top, left = Blocked(y)
+    if not top then return 0, y end
+    if gap >= 6 and not Blocked(y - 6) then return 0, y - 6 end
+    if not xl and not Blocked(56) then return 0, 56 end     -- no XP bar: there's room lower down
+    local at, up = top + 8, nil
+    for _ = 1, 10 do
+        up = Blocked(at)
+        if not up then break end
+        at = up + 8
+    end
+    if not up and at <= 200 then return 0, at end
+    local x = left - 8 - half - mid
+    if mid + x - half < 0 then x = 0 end
+    return x, y
+end
+local function PlaceSpot(f, cfg, def, gap, skip)
+    Place(f, cfg)
+    if not SamePoint(cfg.point, def) then return end   -- you moved it
+    local scale = (cfg.scale or 1) * (db.helpers.scale or 1)
+    local x, y = Spot(f:GetWidth() * scale, f:GetHeight() * scale, gap, skip)
+    f:ClearAllPoints()
+    f:SetPoint("BOTTOM", UIParent, "BOTTOM", x / scale, y / scale)
+end
+local function PlaceKit()
+    local cfg, def = db.helpers.kit, M.defaults.kit.point
+    if SamePoint(cfg.point, KIT_OLD) then
+        cfg.point = CopyTable(def)
+        if cfg.scale == 1 then cfg.scale = M.defaults.kit.scale end
+    end
+    PlaceSpot(kitBar, cfg, def, 2, { UglyUIClassKit = true, UglyUICooldowns = true })
+end
+-- Blizzard's own totem bar (Call of the Elements, your four totems, Totemic Recall). The game re-stacks its bars
+-- all the time, also in fights when addons can't move anything, so its frame isn't moved at all: the buttons go
+-- into a holder of ours. The holder is a child of the game's bar (shows and hides with it) but has its own spot.
+-- If you moved the bar yourself in Edit Mode, the holder simply sits on it.
+local PlaceBarsSoon
+local totemHold
+local function PlaceTotemBar()
+    local f = _G.MultiCastActionBarFrame
+    if not (IS_SHAMAN and f and f.IsInDefaultPosition) or InCombatLockdown() then return end
+    if not totemHold then
+        totemHold = CreateFrame("Frame", "UglyUITotemBar", f)
+        totemHold:SetSize(230, 38)
+        totemHold:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+        for _, n in ipairs({ "MultiCastSummonSpellButton", "MultiCastSlotButton1", "MultiCastSlotButton2", "MultiCastSlotButton3",
+            "MultiCastSlotButton4", "MultiCastActionPage1", "MultiCastActionPage2", "MultiCastActionPage3",
+            "MultiCastRecallSpellButton", "MultiCastFlyoutFrame" }) do
+            local c = _G[n]
+            if c then
+                -- what hung on the game's bar hangs on ours, the rest hangs on each other
+                local pt, rel, rp, x, y = c:GetPoint(1)
+                local lvl = c:GetFrameLevel()
+                c:SetParent(totemHold)
+                c:SetFrameLevel(lvl)
+                if pt and (rel == f or rel == nil) then
+                    c:ClearAllPoints()
+                    c:SetPoint(pt, totemHold, rp, x, y)
+                end
+            end
+        end
+        f:EnableMouse(false)     -- (the empty frame it leaves behind shouldn't catch clicks)
+        f:HookScript("OnShow", function() PlaceBarsSoon() end)
+    end
+    local em = _G.EditModeManagerFrame
+    totemHold:ClearAllPoints()
+    if db.helpers.totemSpot == false or (em and (em.editModeActive or em:IsShown())) or not f:IsInDefaultPosition() then
+        totemHold:SetScale(1)
+        totemHold:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+        return
+    end
+    local n = Known(f.numActiveSlots) or 4
+    for _, b in ipairs({ "MultiCastSummonSpellButton", "MultiCastRecallSpellButton" }) do
+        if _G[b] and _G[b]:IsShown() then n = n + 1 end
+    end
+    totemHold:SetWidth(math.max(1, n) * 38 - 2)
+    -- your size, whatever the game's own scale for its bar is
+    local want = db.helpers.totemScale or 1.5
+    totemHold:SetScale(want / (f:GetEffectiveScale() / UIParent:GetEffectiveScale()))
+    local x, y = Spot(totemHold:GetWidth() * want, 38 * want, 8, { UglyUITotemBar = true, UglyUICooldowns = true, UglyUITotems = true })
+    totemHold:SetPoint("BOTTOM", UIParent, "BOTTOM", x / want, y / want)
+end
+local function PlaceCds()
+    local cfg, def = db.helpers.cds, M.defaults.cds.point
+    if SamePoint(cfg.point, CDS_OLD) then cfg.point = CopyTable(def) end
+    PlaceSpot(cdBar, cfg, def, 8, { UglyUICooldowns = true })
+end
+local function PlaceBars()
+    if HAS_KIT then PlaceKit() end
+    PlaceTotemBar()
+    PlaceCds()
+end
+local barsSoon
+function PlaceBarsSoon()   -- again once every other bar has been laid out
+    if barsSoon then return end
+    barsSoon = true
+    C_Timer.After(0.1, function()
+        barsSoon = false
+        if db and not InCombatLockdown() then ns.Guard("Class bar", PlaceBars) end
+    end)
 end
 
 -- older settings (one set for the whole class) carry over into every spec once
@@ -1747,6 +2678,14 @@ local applied = false
 function M.apply()
     db = ns.GetDB()
     if not applied then applied = true Migrate() end
+    if not db.helpers.cdsRetired then
+        -- 1.5.21: the racials / trinkets / potions row is off unless you turn it back on - the PANIC bar does that job
+        db.helpers.cdsRetired = true
+        if not (type(db.panic) == "table" and db.panic.enabled == false) then
+            local g = db.helpers.general
+            g.racial, g.trinkets, g.potions = false, false, false
+        end
+    end
     PickSpec()
     wipe(knownCache)
     local H = db.helpers
@@ -1779,7 +2718,6 @@ function M.apply()
     ImbueTargets()
 
     kitBar:SetShown(HAS_KIT and S.kit and true or false)
-    Place(kitBar, H.kit)
     BuildKit()
 
     procBar:SetShown(S.procs and true or false)
@@ -1799,16 +2737,17 @@ function M.apply()
     Place(hud, H.hud)
     LayoutHud()
 
-    Place(cdBar, H.cds)
     BuildCds()
     cdBar:SetShown(#cdEntries > 0)
+    PlaceBars()
+    PlaceBarsSoon()
 end
 
 function M.resetPositions()
     db = ns.GetDB()
     for _, k in ipairs({ "totems", "imbue", "kit", "procs", "hud", "debuffs", "ready", "cds" }) do
         db.helpers[k].point = CopyTable(M.defaults[k].point)
-        db.helpers[k].scale = 1
+        db.helpers[k].scale = M.defaults[k].scale
     end
     db.helpers.procs.warnPoint = CopyTable(M.defaults.procs.warnPoint)
 end
@@ -1852,7 +2791,7 @@ function ns.HelperPage(tab)
         end
         add("L", "check", "Sound with big alerts", "helpers.general.alertSound",
             "A warning sound for INTERRUPT and for LOW HEALTH in a fight. Reminders like SHIELD DOWN stay quiet. Also needs 'Warnings' ticked on the Sound & Voice tab.")
-        add("L", "head", "Racials & cooldowns")
+        add("L", "head", "Racials & cooldowns (off: the PANIC bar has these)")
         add("L", "check", "Racial abilities", "helpers.general.racial", "Your race's abilities with their cooldowns. Click one to use it.")
         add("L", "check", "On-use trinkets", "helpers.general.trinkets", "Trinkets you can click, with their cooldowns.")
         add("L", "check", "Healthstones & potions", "helpers.general.potions", "Your best healthstone and potions in your bags, with cooldowns and counts.")
@@ -1896,10 +2835,17 @@ function ns.HelperPage(tab)
     add("L", "check", "Show buffs & procs", base .. "procs", "Icons for these buffs while they're on you, with stacks and time left. Procs make a sound.")
     add("L", "text", "Buffs to show (comma separated)", base .. "auras", "Buff names, separated by commas. Press Enter to apply.")
     add("L", "head", "Combat HUD")
-    add("L", "check", "Show combat HUD", base .. "hud", "Mana / rage / energy bar and cooldowns for the abilities below. Ones you haven't learned are skipped.")
+    add("L", "check", "Show combat HUD", base .. "hud", Q.Has(tab)
+        and "Mana / rage / energy bar and your next 4 casts: the big icon on the left is what to press now, then what comes after it. Updates with every cast."
+        or "Mana / rage / energy bar and cooldowns for the abilities below. Ones you haven't learned are skipped.")
+    if Q.Has(tab) then
+        add("L", "choice", "Icons", "helpers.hud.icons", { "Next casts", "Cooldowns" },
+            "Next casts: what to press now and the 3 casts after it. A number means wait that many seconds. Healing specs get this while solo and the cooldowns in a group. "
+            .. "Cooldowns: a fixed row with the abilities below.")
+    end
     add("L", "check", "Power bar", "helpers.hud.showMana", "The mana / rage / energy bar on the HUD (all specs).")
     if HAS_COMBO then add("L", "check", "Combo points", "helpers.hud.showCombo", "Combo point pips under the power bar (all specs).") end
-    add("L", "text", "Cooldowns to show", base .. "hudSpells", "Ability names, separated by commas. Press Enter to apply.")
+    add("L", "text", Q.Has(tab) and "Cooldowns to show (Icons: Cooldowns)" or "Cooldowns to show", base .. "hudSpells", "Ability names, separated by commas. Press Enter to apply.")
     add("L", "head", "Ready alerts")
     add("L", "check", "Show ready alerts", base .. "ready", "A big glowing icon when one of these can be used on your target right now.")
     add("L", "check", "Sound when one lights up", base .. "readySound", "Plays the proc sound.")
@@ -1925,6 +2871,9 @@ function ns.HelperPage(tab)
     end
     if IS_SHAMAN then
         add("R", "head", "Totems & imbues")
+        add("R", "check", "Totem bar above the XP bar", "helpers.totemSpot", "Puts the game's totem bar centered just above the XP bar. "
+            .. "If you move it yourself in Edit Mode it stays where you put it.")
+        add("R", "step", "Totem bar size", "helpers.totemScale", 0.1, 0.5, 3, "%.1f", "How big the game's totem bar is while it sits above the XP bar.")
         add("R", "check", "Totem timers", base .. "totems", "Your four totems with time left. Right-click one to dismiss it.")
         add("R", "check", "Weapon imbue tracker", base .. "imbue", "Imbue time left; pulses when missing or low. Click it to cast your imbue.")
         add("R", "choice", "Main hand", base .. "imbueMH", ns.IMBUES, "Imbue cast when you click the main-hand icon.")
@@ -1938,6 +2887,7 @@ function ns.HelperPage(tab)
         add("R", "head", KIT_LABEL[CLASS] or "Class kit")
         add("R", "check", "Show " .. (KIT_LABEL[CLASS] or "class kit"):lower() .. " bar", base .. "kit",
             "One clickable bar with what your class keeps up: time left, dim and pulsing when missing. Click a button to cast or use it.")
+        add("R", "step", "Bar size", "helpers.kit.scale", 0.1, 0.5, 3, "%.1f", "How big its buttons are.")
         for _, slot in ipairs(MY_KIT) do
             if slot.choices and #slot.choices > 1 and (not slot.specs or slot.specs[tab]) then
                 add("R", "choice", slot.label, base .. "kit_" .. slot.key, slot.choices,

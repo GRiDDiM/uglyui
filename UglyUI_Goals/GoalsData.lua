@@ -3,12 +3,15 @@
 --   finals = any of these quests done means it's done (Forever often has a copy of a chain per race)
 --   chain  = every quest in it (one done or in your log = started)
 --   items  = having one of these also counts (keys, totems)      spells = knowing one of these counts
+--   gives  = quests that hand over the key when you take them (having one in your log counts)
+--   step   = name of an ns function that says what to do next, with a spot to pin
 --   heads  = where it starts: { questID, quest, level, race mask (nil = any), giver, zone }
 
 local ns = UglyUI
 if not ns then return end
 
 ns.GOALS = {
+    { key="dalaran", title="City of Dalaran (Dalaran Sewer Key)", cat="raid", lvl=30, finals={92458,96984}, chain={92432,544,545,92434}, gives={92458,96984}, items={277507}, step="DalaranStep", heads={{92432,"An Alarming Request",30,4294967373,"Emissary Jacques in Southshore","Hillsbrad Foothills"},{544,"Prison Break In",30,8589934770,"Magus Wordeen Voidglare in Tarren Mill","Hillsbrad Foothills"}} },
     { key="brd", title="Blackrock Depths (Shadowforge Key)", cat="raid", lvl=48, finals={3802}, chain={3801,3802}, items={11000}, heads={{3801,"Dark Iron Legacy",48,nil,"Franclorn Forgewright","Burning Steppes"}} },
     { key="scholo", title="Scholomance (Skeleton Key)", cat="raid", lvl=55, finals={5505,5511}, chain={838,964,5092,5096,5097,5098,5505,5511,5514,5533,5537,5538,5801,5802,5803,5804}, items={13704}, heads={{5092,"Clear the Way",50,4294967373,"Commander Ashlam Valorfist","Western Plaguelands"},{5096,"Scarlet Diversions",50,8589934770,"High Executor Derrington","Tirisfal Glades"}} },
     { key="dm", title="Dire Maul (Crescent Key)", cat="raid", lvl=55, items={18249}, hint="drops from Pusillin, who runs through Dire Maul East" },

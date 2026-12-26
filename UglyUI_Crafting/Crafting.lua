@@ -2068,7 +2068,8 @@ end
 local function MaybeUpgrade(id, link)
     -- with the Gear module on, use real stat scores for your spec
     if ns.GearCompare then
-        local status = ns.GearCompare(link or id)
+        local status, wait = ns.GearCompare(link or id)
+        if wait == "loading" then return true end      -- stats still loading: keep it for now
         if status then return status == "upgrade" or status == "later" end
     end
     local loc = GII and select(9, GII(link or id))
@@ -2281,7 +2282,9 @@ sellBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 local pendingRefresh = false
-local function SoonRefresh()
+local SoonRefresh
+function ns.CraftRefresh() if W:IsShown() or LP:IsShown() then SoonRefresh() end end   -- the Gear module: stats finished loading
+function SoonRefresh()
     if pendingRefresh then return end
     pendingRefresh = true
     C_Timer.After(0.3, function()

@@ -161,6 +161,15 @@ local HATS = {   -- extra = Uggo only: sheet, how far below the crown and how bi
     xmas    = { hat = PM .. "hat_santa", extra = { PM .. "uggo_beard", -0.2547, 0.714 } },
     nye     = { hat = PM .. "hat_top", extra = { PM .. "uggo_bowtie", -0.3023, 0.714 } },
     newyear = { hat = PM .. "hat_party" },
+    vday    = { hat = PM .. "hat_hearts", extra = { PM .. "uggo_bowtie", -0.3023, 0.714 } },
+    easter  = { hat = PM .. "hat_bunny", extra = { PM .. "uggo_bowtie2", -0.3023, 0.714 } },
+    patrick = { hat = PM .. "hat_clover", extra = { PM .. "uggo_bowtie3", -0.3023, 0.714 } },
+    fools   = { hat = PM .. "hat_jester" },
+    may     = { hat = PM .. "hat_flowers" },
+    july    = { hat = PM .. "hat_july", extra = { PM .. "uggo_bowtie", -0.3023, 0.714 } },
+    pirate  = { hat = PM .. "hat_pirate" },
+    halloween = { hat = PM .. "hat_witch" },
+    turkey  = { hat = PM .. "hat_pilgrim" },
 }
 local crowns = {}
 local function Crown(key, k, frame)   -- frame 0 = standing, 1-8 = walk frames
@@ -575,6 +584,7 @@ local function Step(fl, idx, o, pet, dt, face, speed, pn, pw, cam, f, want, why)
         local cyc = (P.moved or 0) / math.max(0.05, pet.stride * o.size)
         P.phase = (P.phase + math.min(cyc, dt * 5)) % 1   -- 5 steps/s max: faster reads as shaking
         local frame = math.floor(P.phase * FR) % FR
+        if ns.HolidayJokes and ns.HolidayJokes("pets") then k = (k + ANG / 2) % ANG end   -- April Fools: they moonwalk
         SetCell(fl, pet, true, k, frame)
         ns.PetsDress(fl.hat, fl.extra, pet, k, frame + 1, F, size)
     else

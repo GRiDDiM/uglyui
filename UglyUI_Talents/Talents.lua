@@ -68,6 +68,7 @@ local trees = {}        -- [tab] = { name, spent, bg, talents = { [i] = t } }
 local byName = {}       -- talent name -> t
 local byPos = {}        -- "tab:tier:col" -> t
 
+local unnamed = false  -- some talents had no name yet the last time we looked (right after logging in)
 local mode            -- "traits" (WoW Forever: Retail's talent system with the classic trees) or "classic"
 local cfgID, treeID   -- traits: the active loadout and its tree
 
@@ -158,6 +159,7 @@ local function ReadTraits()
     local okN, nodeIDs = pcall(C_Traits.GetTreeNodes, treeID)
     if not okN or type(nodeIDs) ~= "table" then return false end
     local nodes = {}
+    unnamed = false
     for _, nid in ipairs(nodeIDs) do
         local ok, n = pcall(C_Traits.GetNodeInfo, cfgID, nid)
         if ok and type(n) == "table" and n.ID and n.ID ~= 0 and n.isVisible ~= false and n.posX and n.posY then
@@ -175,7 +177,8 @@ local function ReadTraits()
                     end
                 end
             end
-            if name then
+            if not name or name == "" then unnamed = true end   -- its spell hasn't loaded yet
+            if name and name ~= "" then
                 nodes[#nodes + 1] = { node = n, entry = entry, spell = spell, name = name, icon = icon }
             end
         end
@@ -269,15 +272,24 @@ end
 
 -- your rank in a talent, by name (0 if you don't have it). Used by the Gear module so talents like
 -- Mental Dexterity (Intellect -> attack power) count in gear scores. Cached for a few seconds.
-local rankCache, rankAt = {}, -100
+local rankCache, rankAt, ranksOK = {}, -100, false
+local function ReadRanks()
+    if GetTime() - rankAt <= (ranksOK and 5 or 1) then return end
+    rankAt = GetTime()
+    local ok, read = pcall(Read)
+    if not (ok and read) then return end          -- nothing to read yet: keep what we knew
+    if not unnamed then wipe(rankCache) end       -- (a half-loaded list only adds to it)
+    for n, t in pairs(byName) do rankCache[n] = t.rank or 0 end
+    ranksOK = not unnamed
+end
 function ns.TalentRank(name)
-    if GetTime() - rankAt > 5 then
-        rankAt = GetTime()
-        wipe(rankCache)
-        Read()
-        for n, t in pairs(byName) do rankCache[n] = t.rank or 0 end
-    end
+    ReadRanks()
     return rankCache[name] or 0
+end
+-- false until your talents have been read completely (the first seconds after logging in)
+function ns.TalentsReady()
+    ReadRanks()
+    return ranksOK
 end
 local function ForgetRanks() rankAt = -100 end
 

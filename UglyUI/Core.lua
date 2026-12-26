@@ -71,7 +71,7 @@ ns.BUTTON_SHAPES = { "circle", "rounded", "square", "hexagon", "octagon", "diamo
 ns.WHEEL_STYLES  = { "oval", "arrow", "pill", "rounded", "diamond", "hexagon" }
 ns.UNDERLAYS     = { "none", "discs", "shadow", "glow", "panel" }
 ns.BORDER_COLORS = { "silver", "gold", "bronze", "class", "shaman", "cyan", "purple",
-                     "nature", "fire", "ice", "shadow", "light", "beige", "neon", "console", "lavender", "money", "puke", "xmas", "rose", "pastel", "usa", "pumpkin", "black", "white" }
+                     "nature", "fire", "ice", "shadow", "light", "beige", "neon", "console", "lavender", "money", "puke", "xmas", "rose", "pastel", "usa", "pumpkin", "clover", "harvest", "black", "white" }
 local COLORS = {
     silver = { 0.55, 0.58, 0.66 }, gold   = { 0.85, 0.68, 0.20 }, bronze = { 0.62, 0.43, 0.25 },
     shaman = { 0.00, 0.44, 0.87 }, cyan   = { 0.10, 0.85, 1.00 }, purple = { 0.62, 0.30, 1.00 },
@@ -83,6 +83,7 @@ local COLORS = {
     money  = { 0.25, 0.90, 0.45 }, puke   = { 0.62, 0.70, 0.08 },
     xmas   = { 0.90, 0.16, 0.20 }, rose   = { 1.00, 0.35, 0.62 }, pastel = { 0.55, 0.90, 0.78 },
     usa    = { 0.30, 0.50, 1.00 }, pumpkin = { 1.00, 0.50, 0.05 },
+    clover = { 0.20, 0.80, 0.35 }, harvest = { 0.90, 0.55, 0.16 },
 }
 ns.COLORS = COLORS
 
@@ -1416,10 +1417,10 @@ end
 
 function ns.ResetAll()
     local mm, hs, sd, mods = db.minimap, db.highscores, db.setupDone, db.modules
-    local themeYear = type(db.holiday) == "table" and db.holiday.themeYear or nil   -- the Christmas theme still only switches on once
+    local hol = type(db.holiday) == "table" and db.holiday or {}   -- a holiday's theme still only switches on once
     wipe(db)
     db.highscores, db.setupDone, db.modules = hs, sd, mods
-    db.holiday = { themeYear = themeYear }
+    db.holiday = { themeYear = hol.themeYear, themed = hol.themed }
     CopyDefaults(DEFAULTS, db)
     for _, m in ipairs(ns.modules) do
         if m.defaults then

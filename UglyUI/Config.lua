@@ -614,7 +614,7 @@ PAGES[#PAGES + 1] = { "General", function(p)
     bindBtn.Refresh = function(self) self:SetText(cfg.bindActive and "Done binding" or "Keybind mode") end
     widgets[#widgets + 1] = bindBtn
     PushButton(p, R, -232, 206, "Fill my bars", function() if ns.FillBars then ns.FillBars(true) end end, "Fill my bars",
-        "Puts the spells you know on the empty buttons of the bars you use, most useful first (Shaman and Rogue in the rotation "
+        "Puts the spells you know on the empty buttons of the bars you use, most useful first (in the rotation "
         .. "helper's order). Nothing already on a button is moved. Run it after you learn new spells. Also /ufill.")
     Note(p, L, -262, "Drag spells and macros onto the bars (unlock the bars, or hold Alt). Mouse bar = action slots "
         .. "109-120. Controller bar and touchpad share the same slots as Blizzard's controller UI, so all three show the same spells.")
@@ -680,30 +680,31 @@ PAGES[#PAGES + 1] = { "Themes", function(page)
 
     Heading(h, L, -8, "Holiday decorations")
     Choice(h, L, -28, 300, "Holiday", "holiday.mode", ns.HOLIDAY_MODES,
-        "Auto: decorations come and go with the calendar. Off: none, ever. Or pick a holiday to keep it up all the time, over any theme. "
-        .. "Valentine's, Easter, 4th of July and Halloween only have screen edges so far; the rest is added as each one comes around.")
+        "Auto: decorations come and go with the calendar. Off: none, ever. Or pick a holiday to keep it up all the time, over any theme.")
     local now = h:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     now:SetPoint("TOPLEFT", L + 310, -34)
     widgets[#widgets + 1] = { Refresh = function()
         local k = ns.HolidayKey and ns.HolidayKey()
         now:SetText(DB().holiday.mode == "Auto" and (k and "|cff55ff55on now|r" or "nothing today") or "")
     end }
-    Checkbox(h, L, -64, "Falling snow, confetti and fireworks", "holiday.falling", "Snow at Christmas, confetti and fireworks for New Year's. "
+    Checkbox(h, L, -64, "Falling snow, confetti, bats...", "holiday.falling", "Snow at Christmas, confetti and fireworks for New Year's and the 4th of July, hearts, clovers, blossoms, bats and candy, autumn leaves. "
         .. "It stays behind your windows. With Minimal flair, Auto leaves this off.")
-    Slider(h, L, -94, "How much", "holiday.amount", 0.1, 0.2, 2, "%.1f", "More or fewer flakes and confetti.")
+    Slider(h, L, -94, "How much", "holiday.amount", 0.1, 0.2, 2, "%.1f", "More or fewer things in the air.")
     Checkbox(h, L, -134, "Keep it falling in combat", "holiday.inCombat", "Off: it fades out when a fight starts and comes back after.")
     Checkbox(h, L, -158, "Holiday screen edges", "holiday.edges", "When you pick a holiday yourself, its art goes around the screen instead of your theme's. "
         .. "On Auto your theme keeps its own edges. Needs the Screen edge art module.")
     Checkbox(h, L, -182, "Uggo dresses up", "holiday.uggo", "An outfit and a hello for each day. Needs Ugly Uggo AI.")
     Checkbox(h, L, -206, "Pets dress up", "holiday.pets", "Hats on every pet, and a holiday arena for pet battles. The arena needs the Ugly Pets Pack.")
-    Heading(h, L, -244, "Christmas theme")
-    Checkbox(h, L, -262, "Switch to it once each Christmas", "holiday.theme", "On Auto, the Christmas theme goes on one time each December. Change it and it stays "
-        .. "changed. If you leave it, your old look comes back after New Year's Day.")
-    local undo = PushButton(h, L, -292, 206, "Put my old look back", function()
+    Checkbox(h, L, -230, "April Fools jokes", "holiday.jokes", "On April 1st Uggo hangs upside down until you click his face, and your pets moonwalk. "
+        .. "Looks only: nothing pops up in a fight, and nothing about your bars, targets or numbers changes.")
+    Heading(h, L, -268, "Holiday themes")
+    Checkbox(h, L, -286, "Switch to the holiday's theme, once", "holiday.theme", "On Auto, the Christmas, Valentine's, St. Patrick's, Easter, 4th of July, Halloween and Thanksgiving themes each go on one time when their holiday starts. Change it and it stays "
+        .. "changed. If you leave it, your old look comes back when the holiday is over (after New Year's Day for Christmas).")
+    local undo = PushButton(h, L, -316, 206, "Put my old look back", function()
         ns.P(ns.HolidayRestore() and "your old look is back." or "nothing to undo: you're on a look you picked yourself.")
-    end, "Old look", "Undoes the automatic switch to the Christmas theme. Also |cffffd200/uholiday undo|r.")
+    end, "Old look", "Undoes the automatic switch to a holiday theme. Also |cffffd200/uholiday undo|r.")
     widgets[#widgets + 1] = { Refresh = function() undo:SetAlpha(ns.HolidayHasOldLook() and 1 or 0.4) end }
-    Note(h, L, -328, "Decorations are separate from themes: keep Halloween up all year on the Ice theme if you like. "
+    Note(h, L, -352, "Decorations are separate from themes: keep Halloween up all year on the Ice theme if you like. "
         .. "|cffffd200/uholiday halloween|r does the same from chat, |cffffd200/uholiday auto|r goes back to the calendar.")
 
     Heading(p, L, -6, "Theme presets")
@@ -938,7 +939,9 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
         .. "(kill this, collect that, talk to someone), where it is, who to hand it in to (when he has notes) and if it looks skippable - handy with auto-accept on.")
     Checkbox(p, L, -240, "Combat calls", "uggo.combatCalls", "In a fight his bubble shows what to press next (with the spell's icon), "
         .. "when to switch to AoE (counts the enemies on you), interrupts, cooldowns that are ready and debuffs that fell off. "
-        .. "Shaman and Rogue for now. Anything the game hides in combat is skipped, never guessed.")
+        .. "Uses the same list as the combat HUD's next-casts icons. Anything the game hides in combat is skipped, never guessed.")
+    Checkbox(p, R, -290, "Buff reminders", "uggo.buffNudge", "Out of combat he tells you once when a buff you keep on has run out "
+        .. "(Lightning Shield, your weapon imbue, armor spells...). Not in towns, and never in a fight.")
     Checkbox(p, L, -264, "Log questions he can't answer", "uggo.logMissed", "He writes down questions he couldn't answer (and what you "
         .. "teach him), plus facts about quests he has no notes on, in their own small file - no character names. |cffffd200/uggo missed|r shows the list, |cffffd200/uggo share|r says where the file is.")
     Checkbox(p, L, -288, "Ask me to help train him", "uggo.trainHint", "When he can't answer, he asks you to pass the log on "
@@ -954,8 +957,8 @@ PAGES[#PAGES + 1] = { "Uggo", function(p)
     Heading(p, R, -90, "Using him")
     Note(p, R, -108, "Click his face (or What now?) for the next thing to do: hand in a quest, spend a talent point, "
         .. "sell junk, the best zone for XP...\n\nType a question in the box and press Enter: \"how do I repair\", "
-        .. "\"what are combo points\", \"where do I turn in\".\n\nRight-click his face or the _ to shrink him to a head - "
-        .. "it bounces when he has something to say. Drag his face to move him (|cffffd200/uggo home|r puts him back above chat). x hides him (/uggo brings him back).")
+        .. "\"what are combo points\", \"where do I turn in\".\n\nRight-click his face to shrink him to a head, "
+        .. "drag it to move him (|cffffd200/uggo home|r puts him back). x hides him, |cffffd200/uggo|r brings him back.")
     NoteL(p, L, -384, "Uggo works offline - WoW addons can't go on the internet - so he answers from a built-in list "
         .. "and says so when he doesn't know. " .. UggoCredits() .. " Teach him your own answers: "
         .. "|cffffd200/uggo teach where is the mailbox = next to the inn|r (|cffffd200/uggo taught|r lists them, |cffffd200/uggo forget|r drops one).")
@@ -1174,7 +1177,7 @@ PAGES[#PAGES + 1] = { "Rotation", function(p)
     Heading(p, L, -6, "Rotation helper")
     Note(p, L, -24, "Looks at your spec, level, the spells you know and what your trainer has waiting, and shows what to press "
         .. "when leveling, in a group and against lots of enemies - plus how it changes once you train. It writes the macros "
-        .. "for it too. Shaman and Rogue so far. Also |cffffd200/urot|r.")
+        .. "for it too, and can put the whole rotation on your bars. All classes. Also |cffffd200/urot|r.")
     PushButton(p, L, -76, 206, "Open the rotation helper", function() if ns.ShowRotation then ns.ShowRotation() end end,
         "Open", "Your rotation, what to train, and your macros.")
     Checkbox(p, L, -108, "Keep my macros up to date", "rotation.autoUpdate",
@@ -3004,10 +3007,11 @@ local HELP = table.concat({
     " ",
     "|cff4fe8ffFEATURES|r",
     Q("Themes") .. "Themes tab: one click restyles colors, shapes, underlays, the screen-edge art and the XP bar. Tweak anything after on the other tabs.",
-    Q("Holidays") .. "Themes page, Holidays tab: snow, confetti, outfits for Uggo and your pets by the calendar, or one holiday kept up all year over any theme. |cffffd200/uholiday|r",
+    Q("Holidays") .. "Themes page, Holidays tab: snow, confetti, hearts, outfits for Uggo and your pets by the calendar, or one holiday kept up all year over any theme. |cffffd200/uholiday|r",
     Q("Combat ticker") .. "A scrolling strip of what you actually cast, tagged with the button or wheel input that fired it - great for checking macros.",
     Q("Macro sequences") .. "Macros tab: drag spells into the little bar, tick options, read the plan and warnings underneath, then 'Put on a button'. Share sequences as strings.",
-    Q("Class helpers") .. "Helpers tab: totem timers (right-click to dismiss), weapon imbue tracker (click to reapply), buffs & procs with a shield reminder, and a combat HUD.",
+    Q("Class helpers") .. "Helpers tab: totem timers (right-click to dismiss), weapon imbue tracker (click to reapply), buffs & procs with a shield reminder, and a combat HUD. "
+        .. "Its icons are your next 4 casts: the big one on the left is what to press now.",
     Q("Fanfare") .. "Victory summaries, level-up toasts, crit banners, combos, a high score, retro sounds and an optional announcer voice. /ugly fanfare shows a sample.",
     Q("Profiles") .. "Profiles tab: save and load whole setups, give each character its own, and share setups as copy-paste strings.",
     Q("Modules") .. "Modules tab (/ugly modules): every feature below the core is its own module. Off means it doesn't load at all, so UglyUI stays light. Each module is a small UglyUI_ folder next to UglyUI in your AddOns folder - keep them all installed and just switch them here.",
@@ -3126,7 +3130,7 @@ local UGGO_FAQ = table.concat({
         .. "try other words, or teach him your own answer.",
     Q("Teach him") .. "|cffffd200/uggo teach where is the mailbox = next to the inn|r. Your answers always beat his. "
         .. "|cffffd200/uggo taught|r lists them, |cffffd200/uggo forget|r drops one.",
-    Q("Combat calls") .. "Shaman and Rogue for now: in a fight his bubble shows what to press next, when to switch to AoE, interrupts and buffs that fell off. "
+    Q("Combat calls") .. "In a fight his bubble shows what to press next, when to switch to AoE, interrupts and buffs that fell off. "
         .. "Switch it off on /ugly > Uggo > Combat calls.",
     Q("He told me something wrong") .. "WoW Forever changes things, and his answers are checked but not perfect. Teach him the right answer, "
         .. "and tell us on Discord (|cffffd200/ugly discord|r) or in the CurseForge comments so the next update fixes it for everyone.",
@@ -3721,9 +3725,15 @@ local function BuildConfig()
             f:SetFrameStrata("FULLSCREEN_DIALOG")
             f:Raise()
         end
+        cfg.Lift = function(f) seen[f] = true pcall(Lift, f) end
+        -- (some of the game's frames won't answer addons: they count as hidden, and don't stop the others)
+        local function Shown(f)
+            local ok, yes = pcall(function() return not (f.IsForbidden and f:IsForbidden()) and ns.Truthy(f:IsShown()) end)
+            return ok and yes or false
+        end
         local function Snapshot()
             wipe(seen)
-            for _, f in ipairs({ UIParent:GetChildren() }) do if f:IsShown() then seen[f] = true end end
+            for _, f in ipairs({ UIParent:GetChildren() }) do if Shown(f) then seen[f] = true end end
         end
         cfg:HookScript("OnShow", Snapshot)
         -- settings closed: windows that are still open go back to their own layer
@@ -3739,14 +3749,14 @@ local function BuildConfig()
             t = 0
             if InCombatLockdown() then return end
             for _, f in ipairs({ UIParent:GetChildren() }) do
-                local shown = f:IsShown()
+                local shown = Shown(f)
                 if shown and not seen[f] then pcall(Lift, f) end
                 seen[f] = shown or nil
             end
         end)
     end
 
-    cfg:SetScript("OnHide", function()
+    cfg:HookScript("OnHide", function()   -- (hook: a plain SetScript would throw away the one above)
         ns.ExitBindMode()
         -- closing settings puts the bars back to locked (leaves move mode)
         if not DB().locked then
@@ -3934,6 +3944,15 @@ end
 
 function ns.RefreshConfigTabs()
     if cfg and cfg.LayoutTabs then cfg.LayoutTabs() ns.RefreshConfig() end
+end
+
+-- put a window in front of the settings right away (does nothing when they're closed)
+function ns.ToFront(f)
+    if cfg and cfg:IsShown() and cfg.Lift and not InCombatLockdown() then cfg.Lift(f) end
+end
+-- is this window open but sitting behind the settings?
+function ns.BehindConfig(f)
+    return cfg and cfg:IsShown() and f:IsShown() and f:GetFrameStrata() ~= "FULLSCREEN_DIALOG" or false
 end
 
 function ns.OpenConfigTab(name)

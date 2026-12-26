@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.21-beta", lines = {
+        "|cffffd200Your next 4 casts|r - the combat HUD icons now show what to press and what comes after it, for every class and spec. A number means wait that many seconds.",
+        "|cffffd200Put this rotation on my bars|r - a new button in the rotation helper (|cffffd200/urot|r). It shows the plan first and has an Undo. There's also a switch for macros without Shift, Ctrl or Alt.",
+        "The |cffffd200class bar|r (totems, stances, forms, seals) is bigger and sits just above the XP bar. The Racials & cooldowns row is off, since the PANIC bar does that job. Tick it back on under Helpers > General.",
+        "|cffffd200City of Dalaran key|r on |cffffd200/uattune|r: where to start and what's next. Click the row to pin it.",
+        "|cffffd200Nine more holidays|r, from Valentine's to Thanksgiving, with hats for every pet. Try |cffffd200/uholiday halloween|r, then |cffffd200/uholiday auto|r.",
+    } },
     { version = "1.5.20-beta", lines = {
         "|cffffd200Happy holidays!|r Snow for Christmas, confetti and fireworks for New Year's. All of it is on the new |cffffd200Holidays|r tab in /ugly > Themes, or |cffffd200/uholiday|r.",
         "The |cffffd200Christmas theme|r goes on once. Change it and it stays changed, or |cffffd200/uholiday undo|r brings your old look back. Otherwise that happens by itself after New Year's.",

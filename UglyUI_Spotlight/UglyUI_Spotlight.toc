@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffMarkers|r
 ## Notes: Markers on your own character, your target and your group, so you can find everyone when the screen gets busy. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.20-beta
+## Version: 1.5.21-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Ability_Hunter_SniperShot
