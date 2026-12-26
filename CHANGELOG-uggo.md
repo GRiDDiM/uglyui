@@ -1,5 +1,8 @@
 # Ugly Uggo AI changelog
 
+## 1.0.6-beta
+- **3 more quests in his notes**, 339 in all, for a trip to the Badlands and Arathi Highlands: Theldurin the Lost, The Lost Fragments and Summoning the Princess (the last step of the Myzrael chain). He knows where each one starts, where to hand it in and how to do it.
+
 ## 1.0.5-beta
 New files, so restart the game fully after updating. Goes with UglyUI 1.5.21.
 - **An outfit and a hello for every holiday, all year** (needs UglyUI 1.5.21): Valentine's, St. Patrick's Day, Easter, April Fools, May Day, 4th of July, Talk Like a Pirate Day, Halloween and Thanksgiving. Each day of a holiday has its own hello.
