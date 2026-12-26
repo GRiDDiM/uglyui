@@ -2,6 +2,9 @@
 
 Optional add-on for UglyUI (needs UglyUI 1.5.12-beta or newer; 1.5.15-beta for 3 followers), for WoW Forever.
 
+## 1.2.2-beta (2026-12-25)
+- **Nine more holiday arenas** (needs UglyUI 1.5.21): The Rose Garden (Valentine's), The Rainbow's End (St. Patrick's Day), The Egg Meadow (Easter), The Topsy-Turvy Circus (April Fools), The Maypole Green (May Day), The Firework Pier (4th of July), The Plundered Deck (Talk Like a Pirate Day), The Haunted Patch (Halloween) and The Harvest Feast (Thanksgiving). Backdrops only, and bosses keep their own arenas.
+
 ## 1.2.1-beta (2026-12-25)
 - **Holiday arenas** (needs UglyUI 1.5.20): pet battles move to the Winter Village at Christmas and the Midnight Party for New Year's. Bosses keep their own arenas. It only changes the backdrop.
 - **Baby Maxwell crawls now**, and sits down when you stop.

@@ -1403,6 +1403,15 @@ local HOLIDAY_ARENA = {
     xmas    = { "The Winter Village", HM .. "arena_holiday_xmas" },
     nye     = { "The Midnight Party", HM .. "arena_holiday_newyear" },
     newyear = { "The Midnight Party", HM .. "arena_holiday_newyear" },
+    vday    = { "The Rose Garden", HM .. "arena_holiday_vday" },
+    easter  = { "The Egg Meadow", HM .. "arena_holiday_easter" },
+    patrick = { "The Rainbow's End", HM .. "arena_holiday_patrick" },
+    fools   = { "The Topsy-Turvy Circus", HM .. "arena_holiday_fools" },
+    may     = { "The Maypole Green", HM .. "arena_holiday_may" },
+    july    = { "The Firework Pier", HM .. "arena_holiday_july" },
+    pirate  = { "The Plundered Deck", HM .. "arena_holiday_pirate" },
+    halloween = { "The Haunted Patch", HM .. "arena_holiday_halloween" },
+    turkey  = { "The Harvest Feast", HM .. "arena_holiday_turkey" },
 }
 
 local function Start(mode, keyA, keyB, seed, mySide, opp, boss)
