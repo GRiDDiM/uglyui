@@ -1,5 +1,15 @@
 # Ugly Uggo AI changelog
 
+## 1.0.5-beta
+New files, so restart the game fully after updating. Goes with UglyUI 1.5.21.
+- **An outfit and a hello for every holiday, all year** (needs UglyUI 1.5.21): Valentine's, St. Patrick's Day, Easter, April Fools, May Day, 4th of July, Talk Like a Pirate Day, Halloween and Thanksgiving. Each day of a holiday has its own hello.
+- **April Fools jokes that stay out of your way:** he hangs upside down until you click his face, and tells up to three silly stories that own up right away. Never in a fight, a group or a dungeon. Switch them off on /ugly > Themes > Holidays.
+- **His combat calls match the combat HUD** and now cover all nine classes.
+- **Buff reminders:** out of combat he tells you once when a shield, weapon imbue, armor or shout you keep on has run out. There's a switch on /ugly > Uggo.
+- **City of Dalaran key:** ask him about Dalaran and he says where to start for your faction and what's next, with a button to pin it.
+- **27 more quests in his notes**, 336 in all, including Heart of Disruption, Starving Arcane, Past Due and more of The Legend of Stalvan. He also knows Old Fire-Eye and the Rod of Helcular now.
+- His bubble fades after 10 seconds instead of 15 (`/uggo fade` sets your own time). His login hello stays up longer, and mail news waits until you've read it.
+
 ## 1.0.4-beta
 - Fixed Uggo's Christmas outfit: one mustache instead of two, and the Santa hat sits straight on his head.
 

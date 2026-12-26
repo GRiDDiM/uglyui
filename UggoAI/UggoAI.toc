@@ -2,7 +2,7 @@
 ## Title: Ugly |cffb36bffUggo|r AI
 ## Notes: Uggo, UglyUI's little helper bot: what to do next, answers to WoW Forever questions in plain words, first-time tips and live combat calls. Needs UglyUI.
 ## Author: Ugly Shammy
-## Version: 1.0.4-beta
+## Version: 1.0.5-beta
 ## Dependencies: UglyUI
 ## OptionalDeps: UglyUI_Quests
 ## LoadOnDemand: 1

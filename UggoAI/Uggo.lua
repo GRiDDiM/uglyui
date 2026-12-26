@@ -29,14 +29,15 @@ local M = {
         point     = nil,        -- nil: sits right on top of the chat window; set once you drag him
         dungeons  = true,       -- tell me when a dungeon opens up at my level, and about attunements
         told      = {},         -- [dungeon or tip] = true: already said
-        combatCalls = true,     -- in combat: what to press next, AoE, cooldowns, debuffs (Shaman, Rogue)
+        buffNudge = true,       -- out of combat: say when a buff you keep on (shield, weapon imbue, armor...) has run out
+        combatCalls = true,     -- in combat: what to press next, AoE, cooldowns, debuffs
         newQuests = true,       -- explain each quest you pick up: what it wants, where, skippable or not
         logMissed = true,       -- write down questions he can't answer (UggoTrainingDB, its own small file)
         trainHint = true,       -- ask players to send that file to Ugly Shammy on CurseForge now and then
         shareAskedAt = 0,       -- time() he last asked a linked player to send their files
         shareTo   = nil,        -- the chat channel his Share button used last
         bubble    = "comic",
-        fadeAfter = 15,         -- seconds before his bubble fades when you're not using it (0 = never)    -- "comic": white speech bubble with black text;  "dark": the old dark bubble
+        fadeAfter = 10,         -- seconds before his bubble fades when you're not using it (0 = never)    -- "comic": white speech bubble with black text;  "dark": the old dark bubble
     },
 }
 ns.RegisterModule(M)
@@ -336,19 +337,25 @@ H.badge:Hide()
 -- (in a do-block, with its functions on U: this file is at Lua's limit of 200 local variables)
 do
     -- holiday outfits: a picture laid over his face (UglyUI/Holiday.lua says which day it is). There's a hole for his mouth.
-    local HOLIDAY_LOOK = { xmas = "UggoXmas", nye = "UggoNYE", newyear = "UggoNewYear" }
+    local HOLIDAY_LOOK = { xmas = "UggoXmas", nye = "UggoNYE", newyear = "UggoNewYear", vday = "UggoVday", easter = "UggoEaster",
+        patrick = "UggoPat", fools = "UggoFools", may = "UggoMay", july = "UggoJuly", pirate = "UggoPirate", halloween = "UggoHalloween", turkey = "UggoTurkey" }
     U.outfit, H.outfit = U.face:CreateTexture(nil, "ARTWORK", nil, 2), H:CreateTexture(nil, "ARTWORK", nil, 2)
     function U.Dress()
         local key = ns.HolidayKey and ns.HolidayKey("uggo")
         local pic = key and HOLIDAY_LOOK[key]
+        -- April Fools: he hangs upside down until you click his face (once is enough for the year)
+        U.upside = db and ns.HolidayJokes and ns.HolidayJokes("uggo") and db.uggo.righted ~= date("*t").year or false
+        local top, bottom = U.upside and 1 or 0, U.upside and 0 or 1
         for _, x in ipairs({ { U.outfit, U.face.tex, 84 }, { H.outfit, H.tex, 46 } }) do
             local t, on, w = x[1], x[2], x[3] / 128
             t:SetShown(pic and true or false)
+            on:SetTexCoord(0, 1, top, bottom)
+            t:SetTexCoord(0, 1, top, bottom)
             if pic then
                 t:SetTexture(MEDIA .. pic)
                 t:ClearAllPoints()
-                t:SetPoint("TOPLEFT", on, "TOPLEFT", -20 * w, 24 * w)        -- the outfit is wider and taller than his face
-                t:SetPoint("BOTTOMRIGHT", on, "BOTTOMRIGHT", 20 * w, -16 * w)
+                t:SetPoint("TOPLEFT", on, "TOPLEFT", -20 * w, (U.upside and 16 or 24) * w)        -- the outfit is wider and taller than his face
+                t:SetPoint("BOTTOMRIGHT", on, "BOTTOMRIGHT", 20 * w, (U.upside and -24 or -16) * w)
             end
         end
     end
@@ -364,17 +371,78 @@ do
         [1230] = "Last day for the beard, %s! It itches, and I don't even have skin.",
         [1231] = "Happy New Year's Eve, %s! Top hat: on. Bow tie: on. Ready for midnight.",
         [101]  = "Happy New Year, %s! My resolution: ten percent more beeps.",
+        [212]  = "Beep! Valentine's is in two days, %s. I'm writing a card to the anvil. We click.",
+        [213]  = "One day to go, %s! I practiced holding a rose in my teeth. I don't have teeth.",
+        [214]  = "Happy Valentine's Day, %s! You make my gears spin. That, or I need oil.",
+        easterDays = {
+            "Happy Easter weekend, %s! I hid thirty eggs. I have already forgotten where.",
+            "Hop hop, %s! The ears get great reception. I can hear Booty Bay.",
+            "Happy Easter, %s! The basket is for you. Leave me the blue one.",
+            "Last day for the ears, %s! I still can't find four of those eggs. Watch your step.",
+        },
+        -- the rest go by the day of the holiday (1, 2, 3...)
+        days = {
+            patrick = {
+                "Two days to St. Patrick's, %s! I painted my bolts green. It's not coming off.",
+                "One more day, %s! I found a four-leaf clover. I also found forty of the other kind.",
+                "Happy St. Patrick's Day, %s! There's a pot of gold at the end of the rainbow. It might cover your repair bill.",
+            },
+            fools = { "Happy April Fools' Day, %s! I'm the right way up. It's everybody else who's upside down. (Click my face to flip me back.)" },
+            may = { "Happy May Day, %s! I danced around a mailbox. It's not a maypole, but the ribbons count." },
+            july = {
+                "Two days to the 4th, %s! I'm not allowed near the fireworks. Something about last year.",
+                "Tomorrow's the big one, %s! My sparkler is already lit. I'm bad at waiting.",
+                "Happy 4th of July, %s! Red, white and beep!",
+            },
+            pirate = { "Arrr, %s! It be Talk Like a Pirate Day. I tried an eye patch, but I only have the one eye." },
+            halloween = {
+                "Boo, %s! Six days to Halloween. I'm a witch. The broom cost extra.",
+                "Beep boo, %s! The bat's name is Kevin. He works nights.",
+                "Hey %s! I carved a pumpkin. It carved me back.",
+                "Three days to go, %s! I knocked on a crypt for candy. They gave me a rib.",
+                "Two days left, %s! My candy bucket is full. Was full. Half full.",
+                "Halloween's tomorrow, %s! Nothing scares me. Except rust.",
+                "Happy Halloween, %s! Trick or treat! I also take copper.",
+            },
+            turkey = {
+                "Happy Thanksgiving week, %s! The turkey's in the forge. The recipe said high heat.",
+                "Two days to go, %s! I basted the turkey with gear oil. It's very smooth now.",
+                "Thanksgiving's tomorrow, %s! I made a pie. It's a drawing of a pie.",
+                "Happy Thanksgiving, %s! I'm thankful for you, and for oil. You're first today.",
+                "Leftovers day, %s! Turkey sandwich, turkey soup, turkey gears. Don't ask about the gears.",
+            },
+        },
+        patrick = "Top of the morning, %s! It's always morning somewhere. The hat stays.",
+        fools = "Beep boop, %s! Every day is April Fools' with a mustache like this.",
+        may = "Hello, %s! The flowers in my hair are real. The hair isn't. There is no hair.",
+        july = "Red, white and beep, %s! This sparkler never goes out. I should look into that.",
+        pirate = "Ahoy, %s! The parrot does the talking now. He's asking for a raise.",
+        halloween = "Boo, %s! It's always spooky season if you own the hat.",
+        turkey = "Hey %s! Want some turkey? There's always more turkey. I don't know how.",
+        vday = "Hey there, %s! Yes, the rose is for you. Mind the thorns.",
+        easter = "Hop hop, %s! Any day is a good day for bunny ears.",
         xmas = "Ho ho ho, %s! Yes, I know what day it is. I like the hat.",
         nye = "Happy almost New Year, %s! It's always almost New Year if you wait long enough.",
         newyear = "Happy New Year, %s! There's still confetti in my vents.",
     }
-    local HOLIDAY_DAYS = { xmas = { 1224, 1230 }, nye = { 1231, 1231 }, newyear = { 101, 101 } }
+    local HOLIDAY_DAYS = { xmas = { 1224, 1230 }, nye = { 1231, 1231 }, newyear = { 101, 101 }, vday = { 212, 214 }, easter = { 0, 0 } }
     function U.HolidayHello()
         local key = ns.HolidayKey and ns.HolidayKey("uggo")
+        local list = key and HOLIDAY_HELLO.days[key]
+        if list then
+            local n = ns.HolidayDay and ns.HolidayDay()
+            local line = n and list[n] or HOLIDAY_HELLO[key]
+            if key == "fools" then line = U.upside and list[1] or HOLIDAY_HELLO.fools end
+            return line:format(UnitName("player") or "you")
+        end
         local days = key and HOLIDAY_DAYS[key]
         if not days then return nil end
         local t = date("*t")
         local d = t.month * 100 + t.day
+        if key == "easter" then
+            local n = ns.HolidayDay and ns.HolidayDay()
+            return (n and HOLIDAY_HELLO.easterDays[n] or HOLIDAY_HELLO.easter):format(UnitName("player") or "you")
+        end
         return (d >= days[1] and d <= days[2] and HOLIDAY_HELLO[d] or HOLIDAY_HELLO[key]):format(UnitName("player") or "you")
     end
 end
@@ -586,6 +654,14 @@ end
 local function Say(msg, acts, opts)
     if not (db and db.uggo.enabled) or db.uggo.hidden then return end
     opts = opts or {}
+    -- his hello stays up long enough to read: things he says by himself (and new mail) wait their turn
+    if U.holdUntil and GetTime() < U.holdUntil and (opts.key or opts.wait) and not (opts.urgent or opts.hold) then
+        U.queue = U.queue or {}
+        for _, w in ipairs(U.queue) do if w[3].key and w[3].key == opts.key then return end end
+        if #U.queue < 4 then U.queue[#U.queue + 1] = { msg, acts, opts } end
+        if not U.flushing then U.flushing = true C_Timer.After(U.holdUntil - GetTime() + 0.2, U.Flush) end
+        return
+    end
     if opts.key then
         local t = lastSaid[opts.key]
         if t and opts.every and GetTime() - t < opts.every then return end
@@ -601,13 +677,34 @@ local function Say(msg, acts, opts)
         H.bounce = 0
         return
     end
+    if opts.hold then U.holdUntil = GetTime() + opts.hold end
+    if opts.open and not opts.wait then U.askedAt = GetTime() end
     Open()
     Speak(msg, acts)
     cur.idle, cur.valid, cur.keys, cur.tag = false, opts.valid, opts.keys, opts.tag
+    cur.hold = opts.hold
     cur.q = opts.q   -- what was asked (typed, or the button you clicked), for Share
     cur.expire = GetTime() + (opts.life or (opts.open and 300 or 90))
 end
-ns.UggoSay = function(msg) Say(msg, nil, { open = true }) end
+ns.UggoSay = function(msg) Say(msg, nil, { open = true, wait = true }) end
+-- what waited behind his hello, one at a time (and not on top of an answer you just asked for)
+function U.Flush()
+    U.flushing = nil
+    if not (U.queue and U.queue[1]) then return end
+    local again = 15
+    if not (U.askedAt and GetTime() - U.askedAt < 30) then
+        local w = table.remove(U.queue, 1)
+        U.holdUntil = nil
+        local ok, still = true, true
+        if w[3].valid then ok, still = pcall(w[3].valid) end
+        if ok and still then Say(w[1], w[2], w[3]) else again = 0.1 end
+    end
+    if U.queue[1] then
+        U.holdUntil = GetTime() + again
+        U.flushing = true
+        C_Timer.After(again + 0.2, U.Flush)
+    end
+end
 ns.UggoSayActs = Say   -- with buttons (UggoQuestNotes.lua)
 
 -- back to a quiet hint once the message is out of date
@@ -1047,7 +1144,7 @@ local function Picks(force)
     if tp > 0 then Add(900, "talents", ("Spend your %d talent point%s - the glowing one is a good pick."):format(tp, tp == 1 and "" or "s"), { "talents" }) end
     if CLASS == "SHAMAN" and not InCombatLockdown() and GetWeaponEnchantInfo then
         local mh = GetWeaponEnchantInfo()
-        local imbue = (KnowsSpell("Flametongue Weapon") and "Flametongue Weapon") or (KnowsSpell("Rockbiter Weapon") and "Rockbiter Weapon")
+        local imbue = (KnowsSpell("Windfury Weapon") and "Windfury Weapon") or (KnowsSpell("Flametongue Weapon") and "Flametongue Weapon") or (KnowsSpell("Rockbiter Weapon") and "Rockbiter Weapon")
         if not mh and imbue then Add(880, "imbue", ("No weapon imbue! Put %s on before your next pull."):format(imbue)) end
     end
     if CLASS == "ROGUE" and KnowsSpell("Poisons") and GetWeaponEnchantInfo and not GetWeaponEnchantInfo() then
@@ -1441,7 +1538,25 @@ local DUN_INTENT = { "where", "entrance", "entry", "locat", "find", "get to", "g
 local DUN_OTHER = { "quest", "attun", "key", "loot", "drop", "boss", "level", "gear", "reset", "lockout", "rep" }
 local DUN_SHORT = { rfc = true, wc = true, sfk = true, bfd = true, rfk = true, rfd = true, sm = true, uld = true, zf = true,
     brd = true, lbrs = true, ubrs = true, brm = true, dm = true, ony = true, strat = true, scholo = true, mara = true, gnomer = true }
+-- "how do I get into Dalaran", "dalaran attunement", "where is the sewer key": where you are in it, and pins
+function U.Dalaran(lead)
+    local s = ns.DalaranStep and ns.DalaranStep()
+    if not s then return end
+    local acts = {}
+    if s.pin then
+        acts[1] = { "Pin " .. s.who, function()
+            if ns.PinDungeon and ns.PinDungeon(s.pin) then Say(("Pinned %s - follow the arrow!"):format(s.pin[1])) end
+        end }
+    end
+    return (lead or "Beep! ") .. s.text .. " One key opens it for the whole group.", acts
+end
 local function DungeonAsk(low)
+    if low:find("sewer key", 1, true) or (low:find("dalaran", 1, true) and not low:find("tome", 1, true) and not low:find("skycutter", 1, true)
+        and (low:find("attun") or low:find("key") or low:find("unlock") or low:find("access") or low:find("get in") or low:find("enter")
+        or low:find("open") or low:find("start"))) then
+        local text, acts = U.Dalaran()
+        if text then return text, acts end
+    end
     local E = ns.DUNGEON_ENTRANCES
     if not E then return end
     local padded = " " .. low:gsub("[^%w']+", " ") .. " "
@@ -1472,9 +1587,17 @@ local function DungeonAsk(low)
     elseif e[1] == "Stratholme" then
         text = text .. " Service gate: Eastern Plaguelands, about 47.9, 23.9."
     end
-    return text, { { "Pin it on my map", function()
+    local acts = { { "Pin it on my map", function()
         if ns.PinDungeon and ns.PinDungeon(e) then Say(("Pinned %s - follow the arrow!"):format(e[1])) end
     end } }
+    if e[1] == "City of Dalaran" then
+        local more, extra = U.Dalaran(" ")
+        if more then
+            text = text .. more:gsub(" One key opens it for the whole group%.$", "")
+            if extra[1] and not (ns.DalaranStep().have) then acts[2] = extra[1] end
+        end
+    end
+    return text, acts
 end
 
 -- "what's in my bags?": a one-line count of food, water, potions, reagents, crafting stuff and junk
@@ -2228,7 +2351,7 @@ local function DungeonTips(lvl, quietCatchUp)
         for _, d in ipairs(open) do U2.told[d[1]] = true end
         return
     end
-    local msg
+    local msg, dalaran
     if #open > 0 then
         local d = open[1]
         for _, x in ipairs(open) do U2.told[x[1]] = true end
@@ -2240,7 +2363,12 @@ local function DungeonTips(lvl, quietCatchUp)
             for i = 2, math.min(4, #open) do more[#more + 1] = open[i][1] end
             msg = msg .. " Also open: " .. table.concat(more, ", ") .. "."
         end
-        if d[1] == "City of Dalaran" then msg = msg .. " City of Dalaran needs a key - one per group is enough." end
+        for _, x in ipairs(open) do
+            if x[1] == "City of Dalaran" then
+                local t, a = U.Dalaran(" City of Dalaran needs a key. ")
+                if t then msg = msg .. t dalaran = a and a[1] end
+            end
+        end
     end
     if lvl >= 50 and not U2.told.onyAttune then
         U2.told.onyAttune = true
@@ -2250,7 +2378,7 @@ local function DungeonTips(lvl, quietCatchUp)
             or "Raid prep: Onyxia's Lair is the only raid that needs an attunement (the Drakefire Amulet). The Alliance chain starts with "
                 .. "'Dragonkin Menace' from Helendis Riverhorn at Morgan's Vigil, Burning Steppes. Barrow Deeps and Hyjal Summit need nothing.")
     end
-    if msg then Say(msg, { "questlog" }, { key = "dungeons", every = 5 }) end
+    if msg then Say(msg, dalaran and { "questlog", dalaran } or { "questlog" }, { key = "dungeons", every = 5 }) end
 end
 
 local skipNagged = false
@@ -2600,11 +2728,7 @@ local function ShamanCalls()
         if mh == false then
             local imbue = (KnowsSpell("Windfury Weapon") and "Windfury Weapon") or (KnowsSpell("Flametongue Weapon") and "Flametongue Weapon")
                 or (KnowsSpell("Rockbiter Weapon") and "Rockbiter Weapon")
-            if imbue then extra[#extra + 1] = "no weapon imbue - " .. imbue .. " after this fight" end
         end
-    end
-    if KnowsSpell("Lightning Shield") and ShieldUp() == false then
-        extra[#extra + 1] = "Lightning Shield is down"
     end
     local n = Engaged()
     if n and n >= 3 then
@@ -2678,9 +2802,12 @@ end
 local function CombatTick()
     if not (db and db.uggo.enabled and db.uggo.combatCalls ~= false) or db.uggo.hidden or db.uggo.minimized then return end
     local fn = (CLASS == "SHAMAN" and ShamanCalls) or (CLASS == "ROGUE" and RogueCalls)
-    if not fn then return end
+        or function() return ns.HelperNext and ns.HelperNext() and { "Melee", "" }, {} end     -- the others: the HUD's queue
     local ok, main, extra = pcall(fn)
     if not ok or not main then return end
+    local nx = ns.HelperNext and ns.HelperNext()   -- same answer as the combat HUD's icons
+    if nx and nx.at <= 0.3 then main = { nx.spell, nx.why }
+    elseif nx then main = { "Melee", ((CLASS == "HUNTER" and "keep shooting" or "keep swinging") .. " - %s in %d s"):format(nx.spell, math.ceil(nx.at)) } end
     local lines = { ("|T%s:20:20:0:0|t |cffffd200%s|r  |cff9a9aa6%s|r"):format(SpellIcon(main[1]), main[1], main[2] or "") }
     for i = 1, math.min(2, #(extra or {})) do lines[#lines + 1] = "|cffff9966" .. extra[i] .. "|r" end
     local text = table.concat(lines, "\n")
@@ -2701,7 +2828,7 @@ local function CallsOn()
     if not (db and db.uggo.combatCalls ~= false) then return false end
     if CLASS == "ROGUE" then return true end
     if CLASS == "SHAMAN" then return Spec() ~= 3 end   -- no calls for healers yet
-    return false
+    return ns.HelperQueue and ns.HelperQueue() or false
 end
 local function CombatStart()
     -- no live calls for you: he shrinks to his head for the fight and comes back after
@@ -2839,7 +2966,7 @@ C_Timer.NewTicker(3, function()
         local ok, still = pcall(cur.valid)
         stale = ok and not still
     end
-    if not stale and cur.keys then
+    if not stale and cur.keys and GetTime() > (U.holdUntil or 0) then
         local ok, P = pcall(Picks)
         if ok and P then
             local have = {}
@@ -2851,12 +2978,64 @@ C_Timer.NewTicker(3, function()
     if stale then Idle() end
 end)
 
+-- buffs you keep on: one line when some have run out, out of combat and out of town. Says it once, then again only
+-- after you've put them back up (or a different one drops). Goes away by itself when they're on.
+do
+    local told, since = "", nil
+    local function Missing()
+        if UnitIsDeadOrGhost("player") or (IsMounted and IsMounted()) or (UnitOnTaxi and UnitOnTaxi("player"))
+            or (IsResting and IsResting()) or (UnitInVehicle and UnitInVehicle("player")) then return end
+        local list = ns.HelperMissingBuffs and ns.HelperMissingBuffs() or {}
+        return list
+    end
+    C_Timer.NewTicker(3, function()
+        if not (db and db.uggo.enabled and db.uggo.buffNudge ~= false) or db.uggo.chat == "quiet" or db.uggo.hidden or InCombatLockdown() then since = nil return end
+        local list = Missing()
+        if not list then since = nil return end
+        local key = table.concat(list, ", ")
+        if key == "" then told, since = "", nil return end
+        if key == told then return end
+        since = since or GetTime()
+        if GetTime() - since < 5 then return end       -- give you a moment to do it yourself
+        if U:IsShown() and cur.shown < #cur.full then return end
+        told, since = key, nil
+        local names = #list > 1 and (table.concat(list, ", ", 1, #list - 1) .. " and " .. list[#list]) or list[1]
+        Say(("%s %s off - put %s back on before the next pull."):format(names, #list > 1 and "are" or "is", #list > 1 and "them" or "it"), nil,
+            { key = "buffs", life = 60, valid = function() local l = Missing() return l and #l > 0 end })
+    end)
+end
+
 -- chatty: now and then, out of combat, offer the next step
 C_Timer.NewTicker(240, function()
     if not (db and db.uggo.enabled) or db.uggo.chat ~= "chatty" or db.uggo.hidden or InCombatLockdown() then return end
     if U:IsShown() and cur.shown < #cur.full then return end
     local msg, acts = NextStep()
     Say(msg, acts, { key = "chatty", every = 230 })
+end)
+
+-- April Fools: clicking his face turns him the right way up
+function U.TurnBack()
+    if U.upside and db then db.uggo.righted = date("*t").year U.Dress() end
+end
+U.face:HookScript("OnClick", U.TurnBack)
+H:HookScript("OnClick", U.TurnBack)
+-- April Fools: up to three silly announcements that own up right away. Never in a fight, a dungeon or a group,
+-- never over something he just told you, and never anything that sounds like real advice.
+C_Timer.NewTicker(600, function()
+    if not (db and db.uggo.enabled and ns.HolidayJokes and ns.HolidayJokes("uggo") and ns.HolidayDay and ns.HolidayDay()) then return end
+    if db.uggo.hidden or db.uggo.minimized or db.uggo.chat == "quiet" or InCombatLockdown() or (IsInInstance and IsInInstance())
+        or (IsInGroup and IsInGroup()) or U.ask:HasFocus() or not cur.idle then return end
+    local y = date("*t").year
+    local J = type(db.uggo.fooled) == "table" and db.uggo.fooled.y == y and db.uggo.fooled or { y = y, n = 0 }
+    db.uggo.fooled = J
+    local line = ({
+        "Breaking news: murlocs will now apologize before they attack. ...April Fools! They will never apologize.",
+        "I sorted all your bags by smell. ...April Fools! I can't smell. Lucky me.",
+        "I've been promoted to raid boss. I drop one sock. ...April Fools! It's two socks.",
+    })[J.n + 1]
+    if not line then return end
+    J.n = J.n + 1
+    Say(line, nil, { key = "fools", life = 60 })
 end)
 
 ---------------------------------------------------------------------------
@@ -2900,6 +3079,8 @@ function M.apply()
     local G = db.uggo
     -- his toolbar moved to the "Quick access" chat tab: off once for everyone (the setting can bring it back)
     if not G.toolbarMoved then G.toolbarMoved = true G.toolbar = false end
+    -- the default went from 15 to 10 seconds: once, and only for those still on 15
+    if not G.fade10 then G.fade10 = true if G.fadeAfter == 15 then G.fadeAfter = 10 end end
     -- the old fixed default spots: anyone still on one never dragged him, so let him sit on the chat window
     local p = G.point
     if p and p[1] == "BOTTOMLEFT" and ((p[3] == 300 and p[4] == 210) or (p[3] == 62 and p[4] == 303)) then G.point = nil end
@@ -2924,9 +3105,9 @@ function M.apply()
             local top = ok and P and P[1]
             local hi = U.HolidayHello() or ("Hey %s!"):format(UnitName("player") or "you")
             if top then
-                Say(hi .. " First thing: " .. top.t:gsub("^%u", string.lower), top.a, { keys = { top.k } })
+                Say(hi .. " First thing: " .. top.t:gsub("^%u", string.lower), top.a, { keys = { top.k }, hold = 30, life = 120 })
             else
-                Say(hi .. " Nothing pressing right now. Click What now? any time.")
+                Say(hi .. " Nothing pressing right now. Click What now? any time.", nil, { hold = 30, life = 120 })
             end
         end)
     end
@@ -2938,7 +3119,7 @@ if ns.HolidayWatch then
         if not db then return end
         U.Dress()
         if new == "newyear" and old == "nye" and date("*t").hour == 0 and M.greeted and db.uggo.enabled and not db.uggo.hidden and db.uggo.chat ~= "quiet" then
-            Say(("HAPPY NEW YEAR, %s! Beep beep beep! Go find someone to /cheer at."):format(UnitName("player") or "you"), nil, { key = "newyear", every = 3600 })
+            Say(("HAPPY NEW YEAR, %s! Beep beep beep! Go find someone to /cheer at."):format(UnitName("player") or "you"), nil, { key = "newyear", every = 3600, hold = 30 })
         end
     end)
 end
@@ -3040,9 +3221,9 @@ SlashCmdList.UGLYUIUGGO = function(msg)
     if cmd == "fade" then
         local n = tonumber(rest)
         if n then db.uggo.fadeAfter = math.max(0, math.floor(n)) end
-        local f = tonumber(db.uggo.fadeAfter) or 15
+        local f = tonumber(db.uggo.fadeAfter) or 10
         ns.P(f > 0 and ("Uggo's bubble fades %d seconds after he's done talking (|cffffd200/uggo fade 0|r keeps it up)."):format(f)
-            or "Uggo's bubble stays up (|cffffd200/uggo fade 15|r to fade it again).")
+            or "Uggo's bubble stays up (|cffffd200/uggo fade 10|r to fade it again).")
         BubbleUp()
         return
     end
@@ -3066,7 +3247,7 @@ SlashCmdList.UGLYUIUGGO = function(msg)
 end
 
 ---------------------------------------------------------------------------
--- His bubble fades out when you're not using it (default 15 s after he's done talking) and pops back when he
+-- His bubble fades out when you're not using it (default 10 s after he's done talking) and pops back when he
 -- has something new to say, when you click him, and for combat calls. It stays while your mouse is on him,
 -- while you type in the ask box, and while the FAQ or Share menu is open.
 -- Opening the auction house fades it right away, and while that's open anything new he says only stays a few seconds.
@@ -3085,7 +3266,8 @@ fader:SetScript("OnUpdate", function(_, dt)
     local step = fadeT
     fadeT = 0
     if not (db and U:IsShown()) then return end
-    local after = tonumber(db.uggo.fadeAfter) or 15
+    local after = tonumber(db.uggo.fadeAfter) or 10
+    if cur.hold and after == 10 then after = 15 end   -- his hello stays a little longer, so it can be read
     if U.ahOpen then after = cur.tag and 10 or 5 end   -- a first-time tip gets a little longer
     local busy = after <= 0 or cur.shown < #cur.full or cur.combat
         or U:IsMouseOver() or U.ask:HasFocus()

@@ -155,6 +155,8 @@ local LEARNED = {
     { k = "windfury totem weapon stack imbue shaman enhancement", a = "Beep! No, they don't stack. Windfury Totem gives your party a weaker version of the Windfury imbue, and it's exclusive with your own Windfury Weapon (and Flametongue Totem), so only one works on that weapon at a time. Usually you keep the stronger imbue." },  -- e156
     { k = "dual wield duel wield dual wielding duel wielding wielding off hand offhand two weapons learn dual wield", a = "Dual Wield is a class skill, not a weapon trainer skill: rogues learn it at their class trainer at 10, warriors and hunters at theirs at 20. In WoW Forever shamans usually can't dual wield at all, since Enhancement is built around two-handed weapons. Beep!" },  -- e157
     { k = "key keys workshop key gnomeregan back door backdoor side entrance electrocutioner", a = "Which key? If it's the Gnomeregan back door, the Workshop Key drops from Electrocutioner 6000 on the platform in the Launch Bay inside Gnomeregan. One player with it can open the door for the whole group. For another dungeon's key, ask me with its name. Beep!" },  -- e158
+    { k = "old fire eye fireeye worgen moonsilver blade greymane wall gilneas silverpine kill", a = "Beep! Old Fire-Eye is a level 25 elite worgen roaming south Silverpine Forest near the Greymane Wall. He shrugs off almost all damage until you use the Moonsilver Blade from his quest on him, so hit him with it first, then finish him. Bring a friend, he's elite." },  -- e159
+    { k = "helcular helculars rod yeti flame uzel azel veraz grave southshore tarren", a = { A = "Beep! The Rod of Helcular belongs to a Horde quest chain from Tarren Mill: they charge it at three flames in the yeti caves and drive it into Helcular's grave in Southshore. Alliance players usually can't get or use it.", H = "Beep! Helcular's Rod drops rarely from yetis in the Alterac foothills caves for Novice Thaivand's quest in Tarren Mill. Next he gives you the Rod of Helcular: charge it at the Flames of Azel and Veraz in that yeti cave and the Flame of Uzel in a cave further north, then drive it into Helcular's grave in Southshore." } },  -- e160
 }
 for _, e in ipairs(LEARNED) do table.insert(ns.UGGO_KB, e) end
 local SYN = {
@@ -166,4 +168,4 @@ local SYN = {
 }
 for w, t in pairs(SYN) do if ns.UGGO_SYNONYMS[w] == nil then ns.UGGO_SYNONYMS[w] = t end end
 -- for the credits on /ugly > Uggo and in the FAQ
-ns.UGGO_LEARNED_INFO = { answers = 149, extended = 0, questions = 98, agents = 1, ideasFrom = 4, sources = 122, updated = "2026-12-25" }
+ns.UGGO_LEARNED_INFO = { answers = 151, extended = 0, questions = 101, agents = 1, ideasFrom = 4, sources = 127, updated = "2026-12-26" }
