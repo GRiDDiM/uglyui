@@ -2599,7 +2599,7 @@ local function WritTip(row, c)
     if c.profit then
         GameTooltip:AddDoubleLine("Profit (estimate)", (c.profit >= 0 and "|cff33ff33+" or "|cffff5555-") .. Money(math.abs(c.profit)) .. "|r", 1, 1, 1, 1, 1, 1)
     end
-    GameTooltip:AddLine("The pouch's gold varies; set your own estimates on /ugly > Treasurer.", 0.6, 0.6, 0.6, true)
+    GameTooltip:AddLine("The pouch's gold varies; set your own estimates on /ugly > Gold & auctions.", 0.6, 0.6, 0.6, true)
     if c.need > 1 then GameTooltip:AddLine("Estimate from the cheapest listing - buying that many can cost a bit more.", 0.6, 0.6, 0.6, true) end
     local age = math.max(c.wp and c.wp.t or 0, c.ip and c.ip.t or 0)
     if age > 0 then GameTooltip:AddLine(("Prices from %s."):format(Now() - age < 3600 and "the last hour" or (math.floor((Now() - age) / 3600) .. "h ago")), 0.6, 0.6, 0.6) end

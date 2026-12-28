@@ -296,6 +296,14 @@ function M.Refresh()
         if ah ~= bh then return ah end
         return a.i < b.i   -- keep the quest log's order (an unstable sort made zones jump around)
     end)
+    -- focused on one zone (/ufocus): only its quests, as long as there are any
+    local focus = ns.FocusTracker and ns.FocusTracker()
+    if focus then
+        local has = false
+        for _, z in ipairs(zones) do if z.name == focus and #z.quests > 0 then has = true end end
+        if not has then focus = nil end
+    end
+    if focus then T.mode:SetText("focus") end
     local arrowQ = ns.ArrowQuest and ns.ArrowQuest()
     local y, more = 26, 0
     local now = GetTime()
@@ -304,6 +312,7 @@ function M.Refresh()
         for _, q in ipairs(z.quests) do if not Q.hidden[q.id] then list[#list + 1] = q end end
         local show = #list > 0 and (Q.show == "all" or z.name == here or (arrowQ and (function()
             for _, q in ipairs(list) do if q.id == arrowQ then return true end end end)()))
+        if focus then show = #list > 0 and z.name == focus end
         if show then
             if Q.doneFirst then table.sort(list, function(a, b) if a.done ~= b.done then return a.done end return a.i < b.i end) end
             if y > Q.maxHeight then more = more + #list
@@ -1391,7 +1400,7 @@ ev:SetScript("OnEvent", function(_, e, a1, a2)
         C_Timer.After(0.05, function() ns.Guard("Quests", SkinNPC) end)
         return
     end
-    if e == "QUEST_ACCEPTED" and db.quests.enabled and db.quests.autoArrow then
+    if e == "QUEST_ACCEPTED" and db.quests.enabled and db.quests.autoArrow and not (ns.FocusZone and ns.FocusZone()) then
         local qid = a2 or a1
         if qid and qid > 30 and ns.ArrowSetQuest then
             C_Timer.After(0.5, function() ns.ArrowSetQuest(qid) end)
@@ -1412,7 +1421,7 @@ function M.apply()
         -- groups found every kill and pickup too chatty: by default only finished objectives and finished quests
         if (Q.callV or 0) >= 1 and (Q.callStep or Q.callItems) then
             C_Timer.After(8, function() ns.P("quest callouts now only say finished objectives and finished quests. "
-                .. "Kill counts and item pickups are back in /ugly > Quest callouts if you want them.") end)
+                .. "Kill counts and item pickups are back in /ugly > Quests > Callouts if you want them.") end)
         end
         Q.callStep, Q.callItems, Q.callV = false, false, 3
     end
@@ -1441,7 +1450,7 @@ SlashCmdList.UGLYUIQUESTS = function(msg)
     elseif msg == "unhide" then wipe(db.quests.hidden)
     elseif msg == "party" then
         db.quests.callouts = not db.quests.callouts
-        ns.P("quest callouts to party chat: " .. (db.quests.callouts and "on" or "off") .. ". More options in /ugly > Quest callouts.")
+        ns.P("quest callouts to party chat: " .. (db.quests.callouts and "on" or "off") .. ". More options in /ugly > Quests > Callouts.")
         if ns.RefreshConfig then ns.RefreshConfig() end
         return
     elseif msg == "colors" or msg == "levels" then

@@ -262,7 +262,9 @@ Page("Tour: getting stronger", function(p)
         .. "|cffffd200Talents|r - all three trees in one window, with a glowing suggestion for your next point.\n"
         .. "|cffffd200Rotation helper|r (/urot) - what to press and in what order, and macros that write themselves "
         .. "for every class. |cffffd200Class helpers|r track your buffs, procs, totems or poisons for you.\n"
-        .. "|cffffd200Goals|r - attunements, class quests, mounts, and how much gold you need for training and riding.",
+        .. "|cffffd200Attunements|r (/uattune) - attunements, class quests and mounts, and where each one starts.\n"
+        .. "|cffffd200Missions|r (/umission) - pick one goal and an overlay walks you to it, step by step.\n"
+        .. "|cffffd200XP & focus|r (/uxp) - quests all over the place? |cffffd200/ufocus|r picks one zone and hides the rest until it's done.",
         "GameFontHighlightSmall")
 end, "tour")
 
@@ -272,7 +274,8 @@ Page("Tour: gold, bags & crafting", function(p)
         .. "one-click posting, and gray junk sold automatically at vendors. At the mailbox it adds up the gold waiting in "
         .. "your mail and can take it all in one click.\n"
         .. "|cffffd200Crafting helper|r - levels your profession the lazy way: it picks the cheapest skill-up you can "
-        .. "make from what's in your bags, with one Craft button.", "GameFontHighlightSmall")
+        .. "make from what's in your bags, with one Craft button.\n"
+        .. "|cffffd200Gold farming|r (/ugold) - where to farm at your level, which dungeons pay, and saving up for riding.", "GameFontHighlightSmall")
 end, "tour")
 
 Page("Tour: staying alive & everything else", function(p)

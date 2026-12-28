@@ -3,7 +3,7 @@
 --   * shows what to press in each situation (solo, group, lots of enemies...), best first
 --   * shows how it changes once you've trained what's available (and what that costs)
 --   * writes the macros for it, and keeps them up to date as you learn new spells
--- Trainer prices come from the Goals module, which notes them whenever you open your class trainer.
+-- Trainer prices come from the Gold farming module, which notes them whenever you open your class trainer.
 
 local ns = UglyUI
 if not ns then return end
@@ -64,7 +64,7 @@ local function KnownSpells()
     return set
 end
 
--- trainer list noted by the Goals module: { [name] = { level, cost, now } } for spells you don't know yet,
+-- trainer list noted by the Gold farming module: { [name] = { level, cost, now } } for spells you don't know yet,
 -- plus the total for everything you can train right now (new spells and new ranks)
 local function Trainable(known)
     local out, total, count = {}, 0, 0

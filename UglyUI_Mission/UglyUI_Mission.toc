@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: UglyUI |cffb36bffMissions|r
+## Notes: Pick one goal (a level, gold, quests, materials, a dungeon) and an overlay tells you what to do right now, where to go, and how far along you are. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.23-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\Ability_Hunter_MarkedForDeath
+## Category: UglyUI
+## Group: UglyUI
+
+MissionData.lua
+Plan.lua
+Mission.lua

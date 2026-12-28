@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.23-beta", lines = {
+        "|cffffd200Missions|r (|cffffd200/umission|r) - pick one goal: a level, gold, quests, materials, a dungeon or a town run. An overlay says where to go and what to do until you hit it, with a trail of dots on your maps.",
+        "|cffffd200XP & focus|r (|cffffd200/uxp|r) - quests all over the place? |cffffd200/ufocus|r picks one zone and the tracker and arrow stick to it. Also grind spots, dungeon quest XP and XP an hour.",
+        "|cffffd200Gold farming|r (|cffffd200/ugold|r) - where to farm at your level, which dungeons pay, and saving up for training and riding.",
+        "Goals is now |cffffd200Attunements|r (|cffffd200/uattune|r). Its gold tab moved to Gold farming, and the bag upgrades tab is gone.",
+        "|cffffd200Shorter settings menu|r - pages that belong together share one entry, with tabs across the top.",
+    } },
     { version = "1.5.22-beta", lines = {
         "|cffffd200The Stockade|r is in the right spot on the Stormwind map now, so the dungeon swirl and the arrow take you to the door.",
     } },

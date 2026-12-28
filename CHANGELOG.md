@@ -2,6 +2,15 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.23-beta (2026-12-27)
+New files, so restart the game fully after updating.
+- **New: Missions** (`/umission` or `/ugo`). Pick one goal: a level, gold, quest after quest, crafting materials, a dungeon or a town run. An overlay tells you where to go and what to do there until you hit it, with a goal bar, a pointer and a trail of dots on the world map and minimap. `/ugo skip` takes the next best spot, `/ugo stop` ends it.
+- **New: XP & focus** (`/uxp`). Quests all over the world? `/ufocus` picks your best zone, or name one (`/ufocus desolace`). The tracker and arrow stick to that zone until it's done, and nothing gets abandoned. Other tabs show grind spots for your level, what each dungeon's quests pay, XP an hour and time to level.
+- **New: Gold farming** (`/ugold`). Farming spots for your level, dungeons that pay solo and in a group, and a savings bar for training and riding. The gold per hour numbers come from player guides, so use them to compare spots.
+- **Goals is now Attunements** (`/uattune`, `/ugoals` still works): keys, class quests and class mounts. Its gold tab moved to Gold farming, and the bag upgrades tab (`/ubagup`) is gone. If you had Goals switched off, Gold farming stays off too.
+- **Shorter settings menu.** Pages that belong together share one entry with tabs across the top, like Quests, Map & arrow, and Gold & auctions. Selling junk, auto repair, recent buys and the shopping list are on a new **Vendors & shopping** tab.
+- **Modules page:** new groups for Quests & XP and Bags, gold & gear, with related modules tucked under each other.
+
 ## 1.5.22-beta (2026-12-27)
 - **The Stockade's entrance is in the right spot** on the Stormwind map, so the dungeon swirl and the arrow take you to the door.
 

@@ -156,6 +156,13 @@ local function ForcedSpot(id, pMap)
     end
 end
 
+-- where a quest wants you: map, x, y (0-1), or nil
+function ns.QuestSpot(id)
+    local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local ok, a, b, c = pcall(ForcedSpot, id, m)
+    if ok then return a, b, c end
+end
+
 function ns.ArrowSetQuest(id)
     db = db or ns.GetDB()
     db.arrow.quest = id

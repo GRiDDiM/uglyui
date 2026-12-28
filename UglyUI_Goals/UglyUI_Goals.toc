@@ -1,8 +1,8 @@
 ## Interface: 16001
-## Title: UglyUI |cffb36bffGoals|r
-## Notes: Attunements, class quests and class mounts, gold goals and bag upgrades. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Title: UglyUI |cffb36bffAttunements|r
+## Notes: Attunements and keys, class quests and class mounts: done, in progress, or where they start. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.22-beta
+## Version: 1.5.23-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Misc_Book_09

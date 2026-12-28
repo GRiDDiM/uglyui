@@ -14,11 +14,11 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\INV_Misc_Head_Human_01", desc = "Player, target, target-of-target and party frames in your theme." },
     { key = "minimap", cat = "map",  addon = "UglyUI_Minimap",       name = "Minimap style",    data = "mmap",     default = false,
       icon = "Interface\\Icons\\INV_Misc_Map_01", desc = "Reshape the minimap with a themed border, glow and wheel zoom." },
-    { key = "drawer", cat = "map",   addon = "UglyUI_MinimapDrawer", name = "Minimap button drawer", data = "drawer", default = true,
+    { key = "drawer", cat = "map", under = "minimap",   addon = "UglyUI_MinimapDrawer", name = "Button drawer", data = "drawer", default = true,
       icon = "Interface\\Icons\\INV_Misc_Bag_10", desc = "Tucks every other minimap button into one pop-out drawer on the UglyUI button." },
     { key = "viewport", cat = "look", addon = "UglyUI_Viewport",      name = "Screen edge art",  data = "viewport", default = true,
       icon = "Interface\\Icons\\Spell_Nature_LightningShield", desc = "Glow, neon lines and theme art around the edges of your screen." },
-    { key = "xpbar", cat = "look",    addon = "UglyUI_XPBar",         name = "Energy XP bar",    data = "xp",       default = true,
+    { key = "xpbar", cat = "quests", under = "xpfarm",    addon = "UglyUI_XPBar",         name = "Energy XP bar",    data = "xp",       default = true,
       icon = "Interface\\Icons\\Spell_Lightning_LightningBolt01", desc = "The animated energy-tube XP / reputation bar." },
     { key = "ticker", cat = "combat",   addon = "UglyUI_Ticker",        name = "Combat ticker",    data = "ticker",   default = false,
       icon = "Interface\\Icons\\INV_Scroll_03", desc = "A scrolling strip of what you cast and which button fired it." },
@@ -40,7 +40,7 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\Ability_Warrior_Revenge", desc = "Floating damage and heal numbers with Minimal / Basic / Extravagant presets." },
     { key = "arrow", cat = "map",    addon = "UglyUI_Waypoint",      name = "Waypoint arrow",   data = "arrow",    default = true,
       icon = "Interface\\Icons\\INV_Misc_Spyglass_02", desc = "A floating arrow that points at your map pin or the nearest quest." },
-    { key = "quests", cat = "map",   addon = "UglyUI_Quests",        name = "Quest tracker",    data = "quests",   default = true,
+    { key = "quests", cat = "quests",   addon = "UglyUI_Quests",        name = "Quest tracker",    data = "quests",   default = true,
       icon = "Interface\\Icons\\INV_Misc_Book_08", desc = "A themed quest tracker instead of Blizzard's: click a quest to point the waypoint arrow at it, blue objective areas on the world map." },
     { key = "worldmap", cat = "map", addon = "UglyUI_WorldMap",      name = "World map",        data = "worldmap", default = true,
       icon = "Interface\\Icons\\INV_Misc_Map02", desc = "World map tweaks: size, move it, see-through while you walk, coordinates, a themed frame and a box to drop map pins." },
@@ -52,20 +52,26 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras", desc = "An ignore list that doubles down: right-click someone and mark them a Total Loser - ignored, chat hidden, their invites, trades and duels turned down, and a red tag in their tooltip and over their head. /loser" },
     { key = "friends", cat = "social", addon = "UglyUI_Friends",     name = "Friends list",     data = "friends",  default = true,
       icon = "Interface\\Icons\\INV_Misc_GroupNeedMore", desc = "The friends window in your theme: names in class colors, a readable level / class / zone line, online dots and an online count." },
-    { key = "talents",  addon = "UglyUI_Talents",       name = "Talents", cat = "bars", data = "talents", default = true,
+    { key = "talents",  addon = "UglyUI_Talents",       name = "Talents", cat = "bags", data = "talents", default = true,
       icon = "Interface\\Icons\\Ability_Marksmanship", desc = "All three talent trees in one themed window, a planner to try builds before spending, and a glowing suggested next point from a popular leveling build or your own." },
-    { key = "craft",    addon = "UglyUI_Crafting",      name = "Crafting helper", cat = "bars", data = "craft", default = true,
+    { key = "craft",    addon = "UglyUI_Crafting",      name = "Crafting helper", cat = "bags", data = "craft", default = true,
       icon = "Interface\\Icons\\Trade_LeatherWorking", desc = "Lazy profession leveling: picks the cheapest skill-up you can craft from your bags, with a one-click Craft button." },
-    { key = "bags",     addon = "UglyUI_Bags",          name = "Bags", cat = "bars", data = "bags", default = true,
+    { key = "bags",     addon = "UglyUI_Bags",          name = "Bags", cat = "bags", data = "bags", default = true,
       icon = "Interface\\Icons\\INV_Misc_Bag_08", desc = "All your bags in one window with your bag slots on top (drag a new bag in to equip it), search, sort, gold on every character, and a 'bags almost full' warning." },
-    { key = "treasurer", addon = "UglyUI_Treasurer",   name = "Treasurer", cat = "bars", data = "treasurer", default = true,
+    { key = "treasurer", addon = "UglyUI_Treasurer",   name = "Treasurer", cat = "bags", data = "treasurer", default = true,
       icon = "Interface\\Icons\\INV_Misc_Coin_02", desc = "Money from your bags: auction prices for what you carry, what to auction vs vendor, one-click posting, and gray junk sold at vendors." },
-    { key = "gear",     addon = "UglyUI_Gear",          name = "Gear & upgrades", cat = "bars", data = "gear", default = true,
+    { key = "gear",     addon = "UglyUI_Gear",          name = "Gear & upgrades", cat = "bags", data = "gear", default = true,
       icon = "Interface\\Icons\\INV_Chest_Chain_05", desc = "Upgrade arrows on your bag items, an upgrade line in tooltips and the best quest reward picked out, scored with stat weights for your spec." },
     { key = "meter",    addon = "UglyUI_Meter",         name = "Damage meter", cat = "combat", data = "meter", default = true,
       icon = "Interface\\Icons\\Ability_DualWield", desc = "Damage, DPS, healing, HPS, damage taken, interrupts and dispels for you and your group, from the game's own fight totals." },
-    { key = "goals",    addon = "UglyUI_Goals",         name = "Goals", cat = "bars", data = "goals", default = true,
-      icon = "Interface\\Icons\\INV_Misc_Book_09", desc = "Attunements, your class's important quests and class mounts (done / in progress / where they start), gold goals for training and riding with ways to make the gold, and bag upgrades." },
+    { key = "goals",    addon = "UglyUI_Goals",         name = "Attunements", cat = "quests", under = "quests", data = "goals", default = true,
+      icon = "Interface\\Icons\\INV_Misc_Book_09", desc = "Attunements and keys, your class's important quests and class mounts: done, in progress, or where they start. /uattune" },
+    { key = "gold",     addon = "UglyUI_Gold",          name = "Gold farming", cat = "bags", under = "treasurer", data = "gold", default = true, from = "goals",
+      icon = "Interface\\Icons\\INV_Misc_Coin_01", desc = "Where to farm at your level, which dungeons pay best solo and in a group, and a savings bar for training and riding. /ugold" },
+    { key = "mission",  addon = "UglyUI_Mission",       name = "Missions", cat = "quests", data = "mission", default = true,
+      icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath", desc = "Pick one goal - a level, gold, quests, materials, a dungeon - and an overlay holds your hand until you hit it: GO TO this place FOR that, a goal bar, and breadcrumb dots on your maps. /umission" },
+    { key = "xpfarm",   addon = "UglyUI_XPFarm",        name = "XP & focus", cat = "quests", data = "xpfarm", default = true,
+      icon = "Interface\\Icons\\Spell_Holy_BlessingOfStrength", desc = "Quests all over the world? Focus on one zone and the tracker and arrow stick to it until it's done. Plus grind spots, dungeon quest XP and XP an hour. /uxp, /ufocus" },
     { key = "sidebars", addon = "UglyUI_Sidebars",      name = "Sidebars", cat = "bars", data = "sidebars", default = true,
       icon = "Interface\\Icons\\INV_Misc_Book_11", desc = "Up to three extra action bars that work with any bar layout: how many buttons, vertical or horizontal, size, spacing and where they go. Off until you turn one on." },
     { key = "rotation", addon = "UglyUI_Rotation",      name = "Rotation helper", cat = "bars", data = "rotation", default = true,
@@ -74,7 +80,7 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\Spell_Fire_Volcano", desc = "Little games for raid breaks: Blackrock Lava Run and Teldrassil Treetops, starring your own character. /ugames" },
     { key = "panic",    addon = "UglyUI_Panic",         name = "PANIC bar", cat = "bars", data = "panic", default = true,
       icon = "Interface\\Icons\\INV_Misc_Bomb_04", desc = "A PANIC button in the corner that pops out a bar of emergency stuff: hearthstone, healthstone, potions..." },
-    { key = "fish",     addon = "UglyUI_Fishing",       name = "Fishing", cat = "bars", data = "fish", default = true,
+    { key = "fish",     addon = "UglyUI_Fishing",       name = "Fishing", cat = "bags", data = "fish", default = true,
       icon = "Interface\\Icons\\Trade_Fishing", desc = "With a fishing pole on: double right-click to cast, a louder splash, auto loot, a lure timer with one-click lure, and a catch log for every zone. /ufish" },
     { key = "pets",     addon = "UglyUI_Pets",          name = "Ugly Pets", cat = "look", data = "pets", default = true,
       icon = "Interface\\Icons\\Ability_Hunter_BeastCall", desc = "A little pet that tags along behind you: Uggo, a corgi, a chonky cat, a baby dragon and more. It fades out while you swim, indoors and in fights. Pick one in /ugly > Pets. /upets" },
@@ -83,10 +89,12 @@ ns.MODULE_LIST = {
 }
 -- categories for the Modules tab, in order
 ns.MODULE_CATS = {
-    { key = "bars",   name = "Action bars & tools" },
+    { key = "bars",   name = "Action bars & class" },
+    { key = "quests", name = "Quests & XP" },
+    { key = "bags",   name = "Bags, gold & gear" },
     { key = "frames", name = "Unit frames & nameplates" },
     { key = "combat", name = "Combat info" },
-    { key = "map",    name = "Map & navigation" },
+    { key = "map",    name = "Map & arrow" },
     { key = "look",   name = "Look & fun" },
     { key = "social", name = "Social" },
 }
@@ -202,6 +210,11 @@ function ns.LoadModules()
     end
     db.functionalOn = true
     for _, m in ipairs(ns.MODULE_LIST) do
+        -- split off from a module you had switched off: stays off
+        if m.from and db.modules[m.key] == nil and db.modules[m.from] == false then
+            db.modules[m.key] = false
+            if m.data then ns.Sub(m.data).enabled = false end
+        end
         if db.modules[m.key] == nil then Seed(db, m) end
         if db.modules[m.key] then TryLoad(m) end
     end
@@ -494,7 +507,7 @@ end
 local GRIP_PANELS = {
     "UglyUIConfig", "UglyUIBags", "UglyUIUggo", "UglyUIUggoLink", "UglyUIQuests", "UglyUITalents",
     "UglyUITreasurer", "UglyUITreasurerVendor", "UglyUITreasurerMail", "UglyUIMailGold",
-    "UglyUICraftHelper", "UglyUICraftLeftovers", "UglyUIFishing", "UglyUIGames", "UglyUIGoalsFrame",
+    "UglyUICraftHelper", "UglyUICraftLeftovers", "UglyUIFishing", "UglyUIGames", "UglyUIGoalsFrame", "UglyUIGoldFrame", "UglyUIXPFrame", "UglyUIMissionPick",
     "UglyUIRotation", "UglyUIMeter", "UglyUILoserList", "UglyUILeetFrame", "UglyUIGroupRadar",
     "UglyUIAdvertise", "UglyUIGearCheck", "UglyUIQuickAccess", "UglyUIChatCopy", "UglyUIWhatsNew", "UglyUIWelcome",
 }

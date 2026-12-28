@@ -383,10 +383,11 @@ local function Heading(parent, x, y, text)
     return t
 end
 
-local function Note(parent, x, y, text)
+-- w = how wide (a left column note next to a right column needs 236); otherwise it runs to the page's edge
+local function Note(parent, x, y, text, w)
     local t = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     t:SetPoint("TOPLEFT", x, y)
-    t:SetPoint("RIGHT", parent, "RIGHT", -12, 0)
+    if w then t:SetWidth(w) else t:SetPoint("RIGHT", parent, "RIGHT", -12, 0) end
     t:SetJustifyH("LEFT")
     t:SetText(text)
     return t
@@ -1192,7 +1193,7 @@ PAGES[#PAGES + 1] = { "Rotation", function(p)
     end
     Choice(p, L, -138, 206, "Spec", "rotation.spec", specs,
         "Auto = the tree with the most talent points. Pick one to see another spec's rotation.")
-    Note(p, L, -178, "Trainer prices show up once you've opened your class trainer with the Goals module on. "
+    Note(p, L, -178, "Trainer prices show up once you've opened your class trainer with the Gold farming module on. "
         .. "Macros are saved as character macros named 'U ...'. Spell names have no rank, so new ranks are used automatically.")
 end }
 
@@ -1803,9 +1804,6 @@ PAGES[#PAGES + 1] = { "Bags", function(p)
         "A gold V (vendor it) on soulbound gear that's a downgrade for your spec - it can't go on the auction house. "
         .. "Gear in one of your equipment sets never gets it, so keep off-spec gear in a set.")
     PushButton(p, R, -62, 206, "Open bags", function() if ns.ShowBags then ns.ShowBags(true) end end, "Open", "Opens the bag window.")
-    PushButton(p, R, -330, 206, "Bag upgrades...", function()
-        if ns.ShowGoals then ns.ShowGoals("bags") else ns.P("bag upgrades come with the Goals module - turn it on in Modules, then restart WoW.") end
-    end, "Bag upgrades", "Your bags and their sizes, and what to get next (bigger bags, profession bags, a reagent bag). Also |cffffd200/ubagup|r.")
     Note(p, R, -94, "Also: |cffffd200/ubags|r\n\nSearch dims everything that doesn't match. Sort uses the game's own sorting.\n\n"
         .. "Special bags (ammo, herb, soul bags...) don't count toward the almost-full warning.\n\n"
         .. "The bank still uses Blizzard's window for now. Bank badges and the 'Bank marked' button: see the Bank tab.")
@@ -1836,13 +1834,36 @@ PAGES[#PAGES + 1] = { "Bank", function(p)
         .. "'Bank marked' moves items one at a time and stops if your bank is full or you close it.")
 end }
 
+PAGES[#PAGES + 1] = { "Vendors", function(p)
+    Heading(p, L, -6, "At vendors")
+    Checkbox(p, L, -24, "Sell gray junk at vendors", "treasurer.sellJunk", "Every gray item in your bags is sold when you open a vendor.")
+    Checkbox(p, L, -48, "Auto repair at vendors", "treasurer.autoRepair",
+        "Repairs all your gear whenever you open a vendor that can repair, and says what it cost in chat.")
+    Checkbox(p, L, -72, "Vendor list at vendors", "treasurer.vendorList",
+        "At a vendor, a list of everything marked V with a checkbox each, and a 'Sell all marked' button. Unchecked items stay unchecked next time.")
+    Heading(p, L, -106, "Recent buys")
+    Checkbox(p, L, -124, "Recent buys tab", "treasurer.recentList",
+        "A 'Recent buys' tab on that panel: your last 20 purchases. At a vendor that sells one, click it to buy the same amount again "
+        .. "(shift-click buys one batch). Right-click takes one off the list.")
+    Checkbox(p, L, -148, "Recent buys at the auction house too", "treasurer.recentAH",
+        "Beside the auction house window: what you bought there lately. Click one to find it in the Buy tab.")
+    Heading(p, R, -6, "Shopping list (/ushop)")
+    Checkbox(p, R, -24, "Pops up at vendors and auctions", "treasurer.shopAuto",
+        "While something on your shopping list isn't bought yet, the list opens next to the vendor or auction house window. "
+        .. "At the auction house a click brings the item up; at a vendor that sells it a click buys what's left.")
+    Checkbox(p, R, -48, "Alt-click an item to add it", "treasurer.shopAlt",
+        "Alt-click any item - in your bags, at a vendor, at the auction house, a link in chat - to put one on your shopping list. "
+        .. "Mouse wheel over it in the list changes how many.")
+    PushButton(p, R, -78, 206, "Open shopping list", function() if ns.ShopToggle then ns.ShopToggle(true) end end,
+        "Shopping list", "Type items in (like '20 Heavy Leather'), Alt-click items anywhere, or send the crafting helper's 'Level to' list.")
+end }
+
 PAGES[#PAGES + 1] = { "Treasurer", function(p)
     Heading(p, L, -6, "Treasurer")
     Note(p, L, -24, "Open the auction house and a Treasurer panel shows up next to it: scan your bags, see what each item "
         .. "is worth at auction vs a vendor, and post the good stuff with one click per auction.")
     Checkbox(p, L, -62, "Treasurer", "treasurer.enabled", "Turn the whole thing on or off.")
-    Checkbox(p, L, -86, "Sell gray junk at vendors", "treasurer.sellJunk", "Every gray item in your bags is sold when you open a vendor.")
-    Checkbox(p, L, -110, "Auction price in tooltips", "treasurer.tooltip", "Adds the last scanned auction price (and how old it is) to item tooltips.")
+    Checkbox(p, L, -86, "Auction price in tooltips", "treasurer.tooltip", "Adds the last scanned auction price (and how old it is) to item tooltips.")
     Heading(p, R, -226, "Outliers (button at the auction house)")
     Stepper(p, R, -246, "Under the usual price by %", "treasurer.outlierPct", 5, 10, 90, nil,
         "An outlier is a listing at least this much cheaper than what the rest of that item usually goes for. "
@@ -1874,26 +1895,8 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
     Choice(p, L, -356, 206, "Treasurer shows as", "treasurer.dock", { "tab", "side" },
         "Tab = a Treasurer tab inside the auction house window, next to Buy / Sell / Auctions. Side = a panel beside the window.")
     Checkbox(p, L, -384, "Open on the Treasurer tab", "treasurer.openTab", "The auction house opens straight to the Treasurer tab (click Buy for Blizzard's view).")
-    Checkbox(p, L, -432, "Auto repair at vendors", "treasurer.autoRepair",
-        "Repairs all your gear whenever you open a vendor that can repair, and says what it cost in chat.")
-    Checkbox(p, L, -456, "A / V / T letters on bag items", "treasurer.bagMarks",
+    Checkbox(p, L, -432, "A / V / T letters on bag items", "treasurer.bagMarks",
         "After a bag scan at the auction house, a big letter on each item in your bags: A = auction it, V = vendor it, T = try it (nobody's selling).")
-    Checkbox(p, L, -480, "Vendor list at vendors", "treasurer.vendorList",
-        "At a vendor, a list of everything marked V with a checkbox each, and a 'Sell all marked' button. Unchecked items stay unchecked next time.")
-    Checkbox(p, L, -504, "Recent buys tab", "treasurer.recentList",
-        "A 'Recent buys' tab on that panel: your last 20 purchases. At a vendor that sells one, click it to buy the same amount again "
-        .. "(shift-click buys one batch). Right-click takes one off the list.")
-    Checkbox(p, L, -528, "Recent buys at the auction house too", "treasurer.recentAH",
-        "Beside the auction house window: what you bought there lately. Click one to find it in the Buy tab.")
-    Heading(p, L, -560, "Shopping list (/ushop)")
-    Checkbox(p, L, -580, "Pops up at vendors and the auction house", "treasurer.shopAuto",
-        "While something on your shopping list isn't bought yet, the list opens next to the vendor or auction house window. "
-        .. "At the auction house a click brings the item up; at a vendor that sells it a click buys what's left.")
-    Checkbox(p, L, -604, "Alt-click an item to add it", "treasurer.shopAlt",
-        "Alt-click any item - in your bags, at a vendor, at the auction house, a link in chat - to put one on your shopping list. "
-        .. "Mouse wheel over it in the list changes how many.")
-    PushButton(p, L, -632, 206, "Open shopping list", function() if ns.ShopToggle then ns.ShopToggle(true) end end,
-        "Shopping list", "Type items in (like '20 Heavy Leather'), Alt-click items anywhere, or send the crafting helper's 'Level to' list.")
     Checkbox(p, L, -408, "Theme the auction house", "treasurer.skinAH",
         "Dark backdrop, borders in your color and clean tabs on the auction house window. Turning it off fully needs a /reload.")
     Heading(p, R, -368, "Mailbox gold")
@@ -2209,7 +2212,10 @@ PAGES[#PAGES + 1] = { "Modules", function(p)
     for _, m in ipairs(ns.MODULE_LIST) do
         local c = m.cat or "look"
         byCat[c] = byCat[c] or {}
-        table.insert(byCat[c], m)
+        if not m.under then
+            table.insert(byCat[c], m)
+            for _, k in ipairs(ns.MODULE_LIST) do if k.under == m.key then table.insert(byCat[c], k) end end
+        end
     end
     -- fill the shorter column with each category
     for _, cat in ipairs(ns.MODULE_CATS or {}) do
@@ -2221,12 +2227,13 @@ PAGES[#PAGES + 1] = { "Modules", function(p)
             y[ci] = y[ci] - 20
             for _, m in ipairs(list) do
                 local yy = y[ci]
+                local ix = m.under and x + 14 or x   -- a sub module: tucked in under its parent
                 local ic = p:CreateTexture(nil, "ARTWORK")
                 ic:SetTexture(m.icon)
                 ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                 ic:SetSize(18, 18)
-                ic:SetPoint("TOPLEFT", x, yy - 2)
-                local cb = Checkbox(p, x + 22, yy, m.name, "modules." .. m.key,
+                ic:SetPoint("TOPLEFT", ix, yy - 2)
+                local cb = Checkbox(p, ix + 22, yy, m.name, "modules." .. m.key,
                     m.desc .. "\n\nLoads the " .. m.addon .. " folder. Off = not loaded at all.")
                 cb:SetScript("OnClick", function(self)
                     ns.SetModule(m.key, self:GetChecked() and true or false)
@@ -2242,7 +2249,7 @@ PAGES[#PAGES + 1] = { "Modules", function(p)
                     elseif loaded then return "|cffffcc00reload|r" end
                     return "|cff777777off|r"
                 end)
-                y[ci] = y[ci] - 24
+                y[ci] = y[ci] - 20
             end
             y[ci] = y[ci] - 10
         end
@@ -2544,23 +2551,79 @@ PAGES[#PAGES + 1] = { "Waypoint", function(p)
         .. "marker can't be pointed at.")
 end }
 
-PAGES[#PAGES + 1] = { "Goals", function(p)
-    Heading(p, L, -6, "Goals")
-    Note(p, L, -24, "What you're working toward, in one window with three tabs. Everything updates by itself as you play.")
-    PushButton(p, L, -60, 206, "Attunements", function() if ns.ShowGoals then ns.ShowGoals("attune") end end, "Attunements",
-        "Raid and dungeon attunements and keys, your class's important quests and class mounts: done, in progress, or where they start "
-        .. "(the quest giver for your race).")
-    PushButton(p, L, -88, 206, "Gold goals", function() if ns.ShowGoals then ns.ShowGoals("gold") end end, "Gold goals",
-        "Your next class training and what it costs (read from your trainer), riding at 40 and 60, a savings bar, and ways to make the gold.")
-    PushButton(p, L, -116, 206, "Bag upgrades", function() if ns.ShowGoals then ns.ShowGoals("bags") end end, "Bag upgrades",
-        "Your bags and their sizes, and what to get next: bigger bags to buy, make or find, profession bags and a reagent bag.")
-    Note(p, L, -152, "Also: |cffffd200/ugoals|r (attunements), |cffffd200/ugoals gold|r, |cffffd200/ubagup|r (bags).")
+PAGES[#PAGES + 1] = { "Attunements", function(p)
+    Heading(p, L, -6, "Attunements")
+    Note(p, L, -24, "Keys, class quests and class mounts. Updates by itself as you play.", 236)
+    PushButton(p, L, -60, 206, "Open attunements", function() if ns.ShowGoals then ns.ShowGoals(true) end end, "Attunements",
+        "Done, in progress, or where each one starts (the quest giver for your race).")
+    Note(p, L, -92, "Also: |cffffd200/uattune|r or |cffffd200/ugoals|r.", 236)
     Heading(p, R, -6, "Good to know")
-    Note(p, R, -24, "Training costs: open your class trainer once and UglyUI reads every spell that's coming and what it costs.\n\n"
-        .. "Riding: guide prices until you open a riding trainer, then the real price.\n\n"
-        .. "Gold ideas use auction prices from the Treasurer - run a bargain scan at the auction house for real numbers.\n\n"
-        .. "Bag sizes are read from each bag's tooltip in the game, so the list can take a moment to fill in the first time.\n\n"
-        .. "Attunements count as done when you finished any version of the final quest (Forever often has one per race) or hold the key.")
+    Note(p, R, -24, "Attunements count as done when you finished any version of the final quest (Forever often has one per race) or hold the key.")
+end }
+
+PAGES[#PAGES + 1] = { "Gold Farming", function(p)
+    Heading(p, L, -6, "Gold farming")
+    Note(p, L, -24, "Where to make gold at your level, and what you're saving for.", 236)
+    PushButton(p, L, -60, 206, "Where to farm", function() if ns.ShowGold then ns.ShowGold("farm") end end, "Where to farm",
+        "Farming spots for your level, with what sells and which profession you need. Pick another level range at the top.")
+    PushButton(p, L, -88, 206, "Dungeons that pay", function() if ns.ShowGold then ns.ShowGold("dungeon") end end, "Dungeons that pay",
+        "Solo dungeon farms by class, what you can solo while leveling, and what full group clears pay each player.")
+    PushButton(p, L, -116, 206, "Saving up", function() if ns.ShowGold then ns.ShowGold("save") end end, "Saving up",
+        "Your next class training and riding, a savings bar, and tips for your class and professions.")
+    Checkbox(p, L, -150, "Hide spots I can't gather", "gold.hideProf",
+        "Leaves out farming spots that need a profession you don't have. Otherwise they show dimmed at the bottom of the list.")
+    Note(p, L, -182, "Also: |cffffd200/ugold|r, |cffffd200/ugold dungeons|r, |cffffd200/ugold save|r.", 236)
+    Heading(p, R, -6, "Good to know")
+    Note(p, R, -24, "Gold per hour comes from player guides (Dec 2026). It moves with auction prices, your gear and how crowded the spot is, "
+        .. "so use it to compare spots, not as a promise.\n\n"
+        .. "Hover a spot for your own auction prices, once the Treasurer has scanned the auction house.\n\n"
+        .. "Training costs: open your class trainer once and UglyUI reads every spell that's coming and what it costs.\n\n"
+        .. "Riding: guide prices until you open a riding trainer, then the real price.")
+end }
+
+PAGES[#PAGES + 1] = { "Missions", function(p)
+    Heading(p, L, -6, "Missions")
+    Note(p, L, -24, "One goal at a time. The overlay tells you what to do right now until you hit it, then asks what's next.", 236)
+    PushButton(p, L, -66, 206, "Pick a mission", function() if ns.ShowMissions then ns.ShowMissions() end end, "Pick a mission",
+        "Level up, make gold, quest after quest, gather materials, a dungeon run or a town run.")
+    PushButton(p, L, -94, 206, "Stop the mission", function() if ns.MissionStop then ns.MissionStop() end end, "Stop", "Turns the overlay off.")
+    Heading(p, L, -128, "The overlay")
+    Stepper(p, L, -148, "Scale", "mission.scale", 0.05, 0.5, 2, "%.2f", "Size of the overlay.")
+    Stepper(p, L, -174, "Opacity", "mission.alpha", 0.05, 0.2, 1, "%.2f", "How solid the overlay is.")
+    Checkbox(p, L, -204, "Pointer", "mission.pointer", "The arrow on the overlay that points where to go. The waypoint arrow is separate and does its own thing.")
+    Checkbox(p, L, -228, "Fade in combat", "mission.dimCombat", "The overlay goes mostly see-through while you fight.")
+    Checkbox(p, L, -252, "Big text on every new step", "mission.splash", "GO TO ... in big letters mid-screen when there's something new to do.")
+    Checkbox(p, L, -276, "Sounds", "mission.sound", "A sound for new steps and finished goals.")
+    Heading(p, L, -310, "Trails and stops")
+    Checkbox(p, L, -328, "Dots on the world map", "mission.mapTrail", "Breadcrumb dots from you to where you're going. Gathering missions show the whole loop.")
+    Checkbox(p, L, -352, "Dots on the minimap", "mission.miniTrail", "The same trail on the minimap.")
+    Checkbox(p, L, -376, "Send me to sell when bags are full", "mission.bagStop", "With one bag slot left, the mission takes you to a vendor first, then carries on.")
+    Heading(p, R, -6, "Good to know")
+    Note(p, R, -24, "|cffffd200/umission|r (or |cffffd200/ugo|r) opens the list, |cffffd200/ugo skip|r takes the next best spot, |cffffd200/ugo stop|r ends it.\n\n"
+        .. "Put your mouse on the overlay for Skip, Pin it, Change and Stop. Unlock your bars to drag it somewhere else.\n\n"
+        .. "The trail is a straight line: it doesn't know about mountains. It sends you by flight path when you know one at both ends.\n\n"
+        .. "Spots come from the classic world, so a few may have moved in Forever. Skip the ones that are off.\n\n"
+        .. "It only adds to your screen. Your tracker, waypoint arrow and map pins keep working the way they did.")
+end }
+
+PAGES[#PAGES + 1] = { "XP & Focus", function(p)
+    Heading(p, L, -6, "XP & focus")
+    Note(p, L, -24, "Work through one zone at a time, and find XP when you run out of quests.", 236)
+    PushButton(p, L, -60, 206, "Focus on a zone", function() if ns.ShowXP then ns.ShowXP("focus") end end, "Focus",
+        "Your quests by zone, best XP first. Pick one and the rest gets out of your way until it's done.")
+    PushButton(p, L, -88, 206, "Grind spots", function() if ns.ShowXP then ns.ShowXP("grind") end end, "Grind spots",
+        "Camps for your level and what a kill there is worth to you.")
+    PushButton(p, L, -116, 206, "Dungeons", function() if ns.ShowXP then ns.ShowXP("dungeon") end end, "Dungeons",
+        "What each dungeon's quests pay the first time, and how many you already have.")
+    PushButton(p, L, -144, 206, "Speed", function() if ns.ShowXP then ns.ShowXP("speed") end end, "Speed",
+        "Rested XP, XP an hour, time to level and the boosts that stack.")
+    Checkbox(p, L, -178, "Hide other quests in the tracker", "xpfarm.tracker", "While focused, only that zone's quests show in UglyUI's quest tracker. Your quest log isn't changed.")
+    Checkbox(p, L, -202, "Arrow moves to the next quest", "xpfarm.arrow", "While focused, the arrow goes to the next quest when one is finished. It leaves your own map pins alone.")
+    Heading(p, R, -6, "Good to know")
+    Note(p, R, -24, "|cffffd200/uxp|r opens the window. |cffffd200/ufocus|r focuses on your best zone, or stops. |cffffd200/ufocus desolace|r picks one.\n\n"
+        .. "Focusing never abandons or skips anything.\n\n"
+        .. "While you're focused, new quests don't pull the arrow away.\n\n"
+        .. "Focus needs the Quest tracker module. The arrow needs the Waypoint module.")
 end }
 
 PAGES[#PAGES + 1] = { "Quests", function(p)
@@ -3196,11 +3259,30 @@ local PAGE_GROUPS = {
     { name = "Setup",          pages = { "General", "Modules", "Themes", "Profiles", "Style", "Blizzard UI" } },
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Markers", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
-    { name = "Map, info & tools", pages = { "Bags", "Bank", "Treasurer", "Gear", "Talents", "Crafting", "Fishing", "Goals", "Quests", "Quest callouts", "Quest log", "World Map", "Minimap", "Layer", "Button Drawer", "Waypoint", "XP Bar", "Chat", "Chat Pane", "Friends", "Total Losers" } },
+    { name = "Map, info & tools", pages = { "Missions", "XP & Focus", "XP Bar", "Quests", "Quest log", "Quest callouts", "Attunements",
+        "World Map", "Minimap", "Button Drawer", "Layer", "Waypoint", "Bags", "Bank", "Treasurer", "Vendors", "Gold Farming",
+        "Gear", "Talents", "Crafting", "Fishing", "Chat", "Chat Pane", "Friends", "Total Losers" } },
     { name = "Look & sound",   pages = { "Graphics", "Viewport", "Fanfare", "Sound & Voice", "Games", "Pets" } },
     { name = "Uggo",           pages = { "Uggo", "Uggo FAQ", "Uggo Link" } },   -- Ugly Uggo AI: his own section, easy to find
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
 }
+-- pages that share one entry in the sidebar, with tabs across the top: { page, tab label }. The first one is the lead
+-- (its icon, and where the entry sits). Every page keeps its own name, so the search and ns.OpenConfigTab still find it.
+local FAMILIES = {
+    { name = "XP & Focus",      { "XP & Focus", "XP & focus" }, { "XP Bar", "XP bar" } },
+    { name = "Quests",          { "Quests", "Tracker" }, { "Quest log", "Quest log" }, { "Quest callouts", "Callouts" }, { "Attunements", "Attunements" } },
+    { name = "Map & arrow",     { "World Map", "World map" }, { "Minimap", "Minimap" }, { "Button Drawer", "Button drawer" }, { "Layer", "Layer" }, { "Waypoint", "Arrow" } },
+    { name = "Bags & bank",     { "Bags", "Bags" }, { "Bank", "Bank" } },
+    { name = "Gold & auctions", { "Treasurer", "Treasurer" }, { "Vendors", "Vendors & shopping" }, { "Gold Farming", "Gold farming" } },
+    { name = "Gear & talents",  { "Gear", "Gear" }, { "Talents", "Talents" } },
+    { name = "Professions",     { "Crafting", "Crafting" }, { "Fishing", "Fishing" } },
+    { name = "Chat & friends",  { "Chat", "Whispers" }, { "Chat Pane", "Chat pane" }, { "Friends", "Friends" }, { "Total Losers", "Total Losers" } },
+}
+local PAGE_FAMILY = {}   -- [page name] = its family
+for _, f in ipairs(FAMILIES) do
+    f.lead = f[1][1]
+    for _, t in ipairs(f) do PAGE_FAMILY[t[1]] = f end
+end
 local PAGE_ORDER, PAGE_GROUP = {}, {}
 for gi, g in ipairs(PAGE_GROUPS) do
     for _, n in ipairs(g.pages) do PAGE_ORDER[#PAGE_ORDER + 1] = n PAGE_GROUP[n] = gi end
@@ -3209,8 +3291,8 @@ local PAGE_MODULE = {
     ["Unit Frames"] = "frames", ["Nameplates"] = "plates", ["Minimap"] = "minimap", ["Button Drawer"] = "drawer",
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
-    ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Goals"] = "goals", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Markers"] = "spot",
+    ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer", ["Vendors"] = "treasurer",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Attunements"] = "goals", ["Gold Farming"] = "gold", ["XP & Focus"] = "xpfarm", ["Missions"] = "mission", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Markers"] = "spot",
 }
 do
     local rank = {}
@@ -3429,11 +3511,15 @@ local TAB_ICONS = {
     ["Gear"]        = "Interface\\Icons\\INV_Chest_Chain_05",
     ["Bags"]        = "Interface\\Icons\\INV_Misc_Bag_08",
     ["Bank"]        = "Interface\\Icons\\INV_Misc_Coin_17",
+    ["Vendors"]     = "Interface\\Icons\\INV_Misc_Bag_10",
     ["Treasurer"]   = "Interface\\Icons\\INV_Misc_Coin_02",
     ["Quests"]      = "Interface\\Icons\\INV_Misc_Book_08",
     ["Quest callouts"] = "Interface\\Icons\\INV_Letter_15",
     ["Quest log"]   = "Interface\\Icons\\INV_Misc_Note_02",
-    ["Goals"]       = "Interface\\Icons\\INV_Misc_Book_09",
+    ["Attunements"] = "Interface\\Icons\\INV_Misc_Book_09",
+    ["Missions"]    = "Interface\\Icons\\Ability_Hunter_MarkedForDeath",
+    ["XP & Focus"]  = "Interface\\Icons\\Spell_Holy_BlessingOfStrength",
+    ["Gold Farming"] = "Interface\\Icons\\INV_Misc_Coin_01",
     ["World Map"]   = "Interface\\Icons\\INV_Misc_Map02",
     ["Buffs"]       = "Interface\\Icons\\Spell_Holy_WordFortitude",
     ["Chat Pane"]   = "Interface\\Icons\\INV_Letter_02",
@@ -3549,16 +3635,28 @@ local function BuildConfig()
     local LayoutTabs
     local function ShowPage(n)
         if not PageAvailable(PAGES[n]) then n = 1 end
+        local name = PAGES[n][1]
+        local fam = PAGE_FAMILY[name]
+        if fam then fam.last = n end   -- the sidebar entry comes back to the tab you were on
         local g = PAGE_GROUP[PAGES[n][1]] or 1
         if g ~= openGroup then openGroup = g if LayoutTabs then LayoutTabs() end end
         for i, pg in ipairs(pages) do pg:SetShown(i == n) end
         for i, t in ipairs(tabs) do
-            t.sel:SetShown(i == n)
-            t.bar:SetShown(i == n)
-            t.label:SetTextColor(i == n and 1 or 0.75, i == n and 1 or 0.75, i == n and 1 or 0.78)
-            t.ic:SetAlpha(i == n and 1 or 0.7)
+            local on = i == n or (fam and PAGES[i][1] == fam.lead) or false
+            t.sel:SetShown(on)
+            t.bar:SetShown(on)
+            t.label:SetTextColor(on and 1 or 0.75, on and 1 or 0.75, on and 1 or 0.78)
+            t.ic:SetAlpha(on and 1 or 0.7)
         end
-        sub:SetText("|cff888888-|r  " .. PAGES[n][1])
+        for _, f in ipairs(FAMILIES) do
+            if f.strip then f.strip:SetShown(f == fam) end
+            for _, b in ipairs(f == fam and f.btns or {}) do
+                local on = b.page == name
+                b.bar:SetShown(on)
+                b:GetFontString():SetTextColor(on and 1 or 0.7, on and 1 or 0.7, on and 1 or 0.75)
+            end
+        end
+        sub:SetText("|cff888888-|r  " .. (fam and fam.name or name))
     end
     -- placeholder for a feature whose module isn't loaded: why, and how to fix it
     local function MissingPage(i, mod)
@@ -3629,15 +3727,36 @@ local function BuildConfig()
         t.ic:SetPoint("LEFT", 10, 0)
         t.label = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         t.label:SetPoint("LEFT", t.ic, "RIGHT", 7, 0)
-        t.label:SetText(def[1])
-        t:SetScript("OnClick", function() ShowPage(i) end)
+        local fam = PAGE_FAMILY[def[1]]
+        t.label:SetText(fam and fam.name or def[1])
+        t:SetScript("OnClick", function() ShowPage(fam and fam.last or i) end)
         tabs[i] = t
 
         local pg = CreateFrame("Frame", nil, cfg)
-        pg:SetPoint("TOPLEFT", 166, -58)
+        pg:SetPoint("TOPLEFT", 166, fam and -88 or -58)   -- room for the tabs
         pg:SetPoint("BOTTOMRIGHT", -10, 10)
         pages[i] = pg
         BuildPage(i)
+    end
+    -- the tabs of pages that share a sidebar entry
+    for _, f in ipairs(FAMILIES) do
+        f.last = nil
+        f.strip = CreateFrame("Frame", nil, cfg)
+        f.strip:SetPoint("TOPLEFT", 166, -56)
+        f.strip:SetPoint("TOPRIGHT", -10, -56)
+        f.strip:SetHeight(26)
+        f.strip:Hide()
+        f.btns = {}
+        local w = math.min(162, math.floor((520 - (#f - 1) * 4) / #f))
+        for k, t in ipairs(f) do
+            local b = PushButton(f.strip, L + (k - 1) * (w + 4), 0, w, t[2], function() cfg.ShowPageByName(t[1]) end)
+            b.page = t[1]
+            b.bar = Paint(b:CreateTexture(nil, "OVERLAY"), "edge")
+            b.bar:SetHeight(2)
+            b.bar:SetPoint("BOTTOMLEFT", 1, 1)
+            b.bar:SetPoint("BOTTOMRIGHT", -1, 1)
+            f.btns[k] = b
+        end
     end
     -- group headers: click one to open that section (one open at a time keeps the list short)
     local headers = {}
@@ -3683,7 +3802,8 @@ local function BuildConfig()
                 if PAGE_GROUP[PAGES[i][1]] == gi then
                     local avail = PageAvailable(PAGES[i])
                     if avail then BuildPage(i) end
-                    local show = avail and gi == openGroup
+                    local fam = PAGE_FAMILY[PAGES[i][1]]
+                    local show = avail and gi == openGroup and (not fam or fam.lead == PAGES[i][1])
                     t:SetShown(show)
                     if show then
                         t:ClearAllPoints()
@@ -3702,7 +3822,7 @@ local function BuildConfig()
     cfg.LayoutTabs = LayoutTabs
     LayoutTabs()
 
-    -- Newest window on top: a window that opens while the settings are up (Uggo Link, Goals, the rotation helper...)
+    -- Newest window on top: a window that opens while the settings are up (Uggo Link, Attunements, the rotation helper...)
     -- would sit under them, since most use the same or a lower layer. While the settings are open we watch for
     -- windows that appear and lift them above the settings (and put their layer back when they close).
     -- Protected (Blizzard secure) frames are left alone.
@@ -3825,6 +3945,8 @@ local function BuildConfig()
         if #words == 0 then return hits end
         for _, e in ipairs(searchIndex) do
             local pageName = PAGES[e.page] and PAGES[e.page][1] or ""
+            local fam = PAGE_FAMILY[pageName]
+            if fam and not pageName:lower():find(fam.name:lower(), 1, true) then pageName = fam.name .. " > " .. pageName end
             if PageAvailable(PAGES[e.page]) then
                 local hay = (e.label .. " " .. pageName .. " " .. e.text):lower()
                 local ok = true

@@ -497,6 +497,20 @@ local function NodesFor(mapID)
     return out
 end
 
+-- the closest flight master to a spot (0-1) that this character can use: { name, x, y }, or nil. Missions use it.
+function ns.FlightNear(mapID, x, y)
+    db = db or ns.GetDB()
+    if not (db and mapID and x) then return end
+    local known, best, bd = KnownList(), nil, nil
+    for _, n in ipairs(known and NodesFor(mapID) or {}) do
+        if known[n.name] then
+            local d = (n.x - x) ^ 2 + (n.y - y) ^ 2
+            if not bd or d < bd then best, bd = n, d end
+        end
+    end
+    return best
+end
+
 local function PinAt(mapID, x, y)
     if not (C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return false end
     if not pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(mapID, x, y)) then return false end
@@ -718,7 +732,7 @@ local function BuildGear()
     end
     P.more = P:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     P.more:SetPoint("TOPLEFT", 8, y - 4)
-    P.more:SetText("More in /ugly > World Map and Quests")
+    P.more:SetText("More in /ugly > Map & arrow, and Quests")
 
     function P:Refresh()
         local r, g, b = ns.BorderRGB()

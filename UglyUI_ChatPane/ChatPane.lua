@@ -325,7 +325,10 @@ QA_ITEMS = {
         if ToggleQuestLog then ToggleQuestLog() end
         C_Timer.After(0.3, function() if ns.QuestSkipPanelToggle then ns.QuestSkipPanelToggle() end end) end, "Quests worth skipping" },
     { "Group radar", "INV_Misc_GroupNeedMore", function() Slash("UGLYUIRADAR", "", "Quest tracker") end, "/ugr" },
-    { "Goals", "INV_Misc_Book_09", function() Slash("UGLYUIGOALS", "", "Goals") end, "/ugoals" },
+    { "Missions", "Ability_Hunter_MarkedForDeath", function() Slash("UGLYUIMISSION", "", "Missions") end, "/umission" },
+    { "Attunements", "INV_Misc_Book_09", function() Slash("UGLYUIGOALS", "", "Attunements") end, "/uattune" },
+    { "Gold farming", "INV_Misc_Coin_01", function() Slash("UGLYUIGOLD", "", "Gold farming") end, "/ugold" },
+    { "XP & focus", "Spell_Holy_BlessingOfStrength", function() Slash("UGLYUIXP", "", "XP & focus") end, "/uxp" },
     { "What to press", "INV_Misc_Book_07", function() Slash("UGLYUIROTATION", "", "Rotation helper") end, "/urot" },
     { "Crafting helper", "Trade_LeatherWorking", function() Slash("UGLYUICRAFT", "", "Crafting") end, "/ucraft" },
     { "Bags", "INV_Misc_Bag_08", function() if ns.ShowBags then ns.ShowBags() elseif ToggleAllBags then ToggleAllBags() end end, "B" },

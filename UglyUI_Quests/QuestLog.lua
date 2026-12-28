@@ -3,7 +3,7 @@
 --   * how many quests you have in each zone, and how many are ready to turn in
 --   * a highlight on the zone that's worth the most XP for you right now
 --   * breadcrumb quests: "»" on the zone a quest sends you to, "new" if you've never been there
--- Settings: /ugly > Quest log
+-- Settings: /ugly > Quests > Quest log
 
 local ns = UglyUI
 if not ns then return end
@@ -455,6 +455,9 @@ local function Analyze()
     local keep = lastFocus and byName[lastFocus]
     if best and keep and keep ~= best and keep.score > 0 and keep.score * 1.1 >= best.score
        and not keep.isOther and not (Q.logSkipGroup and keep.isGroup) then best = keep end
+    -- you picked one yourself (/ufocus)
+    local mine = ns.FocusZone and ns.FocusZone()
+    if mine and byName[mine] and byName[mine].n > 0 then best = byName[mine] end
     local changed = (best and best.name) ~= lastFocus
     lastFocus = best and best.name
     -- quests that look worth skipping, and why
