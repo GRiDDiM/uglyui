@@ -1,5 +1,10 @@
 # Ugly Uggo AI changelog
 
+## 1.0.8-beta
+- **8 more quests in his notes**, 361 in all: Troll Witchery, Magical Analysis and Ansirem's Key in Stranglethorn Vale, Barbecued Buzzard Wings, Solution to Doom, Mirages and A Dwarf and His Tools in the Badlands, and The Web of Magic. He says where to start, where to hand in and how to do it.
+- **Better map spots for 6 quests he already knew**, including The Lost Fragments, Further Mysteries and Ironband Wants You!
+- **He knows UglyUI's new windows** (needs UglyUI 1.5.23): ask him what to focus on, where to farm gold or how to level faster, and he has a button for Missions, XP & focus or Gold farming. The Goals button is now called Attunements.
+
 ## 1.0.7-beta
 - **14 more quests in his notes**, 353 in all: the Uldaman ones (Reclaimed Treasures, The Lost Dwarves, The Hidden Chamber and the reagent runs), Swamp Eye Jarl's quests in Dustwallow Marsh, two from Gnomeregan and The Ensorcelled Parchment in Alterac Mountains. He says where to start, where to hand in and how to do it.
 - **Better directions for 18 quests he already knew**, mostly exact spots for hand-ins in Stormwind, Southshore and Arathi Highlands.

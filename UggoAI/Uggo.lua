@@ -83,7 +83,10 @@ local ACT = {
         if q and ns.ArrowSetQuest then ns.ArrowSetQuest(q.id) end end },
     gearcheck = { "Gear check", function() Slash("UGLYUICHECK", "") end },
     rotation  = { "What to press", function() Slash("UGLYUIROTATION", "") end },
-    goals     = { "Open goals", function() Slash("UGLYUIGOALS", "") end },
+    goals     = { "Attunements", function() Slash("UGLYUIGOALS", "") end },
+    mission   = { "Pick a mission", function() Slash("UGLYUIMISSION", "") end },
+    xp        = { "XP & focus", function() Slash("UGLYUIXP", "focus") end },
+    gold      = { "Gold farming", function() Slash("UGLYUIGOLD", "") end },
     games     = { "Play a game", function() Slash("UGLYUIGAMES", "") end },
     config    = { "Open settings", function() Slash("UGLYUI", "") end },
     zone      = { "Point the arrow", function()
@@ -161,7 +164,7 @@ local TOOLS = {
         if ns.ToggleTalents then ns.ToggleTalents(true) elseif ToggleTalentFrame then ToggleTalentFrame() end end },
     { "Group radar", "INV_Misc_GroupNeedMore", "/ugr", function() Run("UGLYUIRADAR", "", "Quest tracker") end },
     { "Damage meter", "Ability_DualWield", "/umeter", function() Run("UGLYUIMETER", "", "Damage meter") end },
-    { "Goals", "INV_Misc_Book_09", "/ugoals", function() Run("UGLYUIGOALS", "", "Goals") end },
+    { "Attunements", "INV_Misc_Book_09", "/uattune", function() Run("UGLYUIGOALS", "", "Attunements") end },
     { "What to press", "INV_Misc_Book_07", "/urot", function() Run("UGLYUIROTATION", "", "Rotation helper") end },
     { "Games", "Spell_Fire_Volcano", "/ugames", function() Run("UGLYUIGAMES", "", "Games") end },
     { "Bags", "INV_Misc_Bag_08", "B", function()
@@ -2323,7 +2326,7 @@ local function LevelTips(lvl)
     if CLASS == "ROGUE" then
         if lvl == 10 then parts[#parts + 1] = "Rogue tip: talents start now - and Sprint is a lifesaver."
         elseif lvl == 16 then parts[#parts + 1] = "Rogue tip: around now you can usually learn Lockpicking."
-        elseif lvl == 20 then parts[#parts + 1] = "Rogue tip: poisons usually come around level 20 through a class quest - check Goals." acts[#acts + 1] = "goals" end
+        elseif lvl == 20 then parts[#parts + 1] = "Rogue tip: poisons usually come around level 20 through a class quest - check Attunements." acts[#acts + 1] = "goals" end
     end
     Say(table.concat(parts, " "), acts)
 end
