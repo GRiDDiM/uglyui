@@ -1,5 +1,10 @@
 # Ugly Uggo AI changelog
 
+## 1.0.7-beta
+- **14 more quests in his notes**, 353 in all: the Uldaman ones (Reclaimed Treasures, The Lost Dwarves, The Hidden Chamber and the reagent runs), Swamp Eye Jarl's quests in Dustwallow Marsh, two from Gnomeregan and The Ensorcelled Parchment in Alterac Mountains. He says where to start, where to hand in and how to do it.
+- **Better directions for 18 quests he already knew**, mostly exact spots for hand-ins in Stormwind, Southshore and Arathi Highlands.
+- **3 new answers:** the quickest way to Desolace for Alliance, where to find the Forsaken Courier, and what an Arathi Echo is.
+
 ## 1.0.6-beta
 - **3 more quests in his notes**, 339 in all, for a trip to the Badlands and Arathi Highlands: Theldurin the Lost, The Lost Fragments and Summoning the Princess (the last step of the Myzrael chain). He knows where each one starts, where to hand it in and how to do it.
 

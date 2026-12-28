@@ -157,6 +157,9 @@ local LEARNED = {
     { k = "key keys workshop key gnomeregan back door backdoor side entrance electrocutioner", a = "Which key? If it's the Gnomeregan back door, the Workshop Key drops from Electrocutioner 6000 on the platform in the Launch Bay inside Gnomeregan. One player with it can open the door for the whole group. For another dungeon's key, ask me with its name. Beep!" },  -- e158
     { k = "old fire eye fireeye worgen moonsilver blade greymane wall gilneas silverpine kill", a = "Beep! Old Fire-Eye is a level 25 elite worgen roaming south Silverpine Forest near the Greymane Wall. He shrugs off almost all damage until you use the Moonsilver Blade from his quest on him, so hit him with it first, then finish him. Bring a friend, he's elite." },  -- e159
     { k = "helcular helculars rod yeti flame uzel azel veraz grave southshore tarren", a = { A = "Beep! The Rod of Helcular belongs to a Horde quest chain from Tarren Mill: they charge it at three flames in the yeti caves and drive it into Helcular's grave in Southshore. Alliance players usually can't get or use it.", H = "Beep! Helcular's Rod drops rarely from yetis in the Alterac foothills caves for Novice Thaivand's quest in Tarren Mill. Next he gives you the Rod of Helcular: charge it at the Flames of Azel and Veraz in that yeti cave and the Flame of Uzel in a cave further north, then drive it into Helcular's grave in Southshore." } },  -- e160
+    { k = "desolace get to travel route quickest fastest way ironforge stormwind alliance", a = "Beep! From Ironforge, take the tram to Stormwind and the boat to Auberdine (Forever added that route), or ride to Menethil Harbor for the Auberdine boat. Then fly to Stonetalon Peak if you have it, and go south through the Charred Vale into Desolace to reach Nijel's Point." },  -- e161
+    { k = "forsaken courier where find arathi go'shek farm sealed folder bodyguards", a = "Beep! The Forsaken Courier walks the road from Go'Shek Farm in Arathi Highlands toward Hillsbrad with four bodyguards, and drops the Sealed Folder for Hints of a New Plague. If you can't find her, someone may have just killed her, so wait near the farm for her to come back." },  -- e162
+    { k = "arathi echo what does do item honor archivists", a = "Beep! Arathi Echo is a unique junk item whose use says Honor the archivists. In Season of Discovery echoes like it came from graves and were part of a priest secret; what it unlocks in Forever isn't documented yet, so it's safe to keep until someone finds out." },  -- e163
 }
 for _, e in ipairs(LEARNED) do table.insert(ns.UGGO_KB, e) end
 local SYN = {
@@ -168,4 +171,4 @@ local SYN = {
 }
 for w, t in pairs(SYN) do if ns.UGGO_SYNONYMS[w] == nil then ns.UGGO_SYNONYMS[w] = t end end
 -- for the credits on /ugly > Uggo and in the FAQ
-ns.UGGO_LEARNED_INFO = { answers = 151, extended = 0, questions = 101, agents = 1, ideasFrom = 4, sources = 127, updated = "2026-12-26" }
+ns.UGGO_LEARNED_INFO = { answers = 154, extended = 0, questions = 105, agents = 1, ideasFrom = 4, sources = 134, updated = "2026-12-27" }
