@@ -9,6 +9,9 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.22-beta", lines = {
+        "|cffffd200The Stockade|r is in the right spot on the Stormwind map now, so the dungeon swirl and the arrow take you to the door.",
+    } },
     { version = "1.5.21-beta", lines = {
         "|cffffd200Your next 4 casts|r - the combat HUD icons now show what to press and what comes after it, for every class and spec. A number means wait that many seconds.",
         "|cffffd200Put this rotation on my bars|r - a new button in the rotation helper (|cffffd200/urot|r). It shows the plan first and has an Undo. There's also a switch for macros without Shift, Ctrl or Alt.",

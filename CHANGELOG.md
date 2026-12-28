@@ -2,6 +2,9 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.22-beta (2026-12-27)
+- **The Stockade's entrance is in the right spot** on the Stormwind map, so the dungeon swirl and the arrow take you to the door.
+
 ## 1.5.21-beta (2026-12-25)
 New files, so restart the game fully after updating.
 - **The combat HUD shows your next 4 casts.** The big icon is what to press now, the three after it are what's next, and it updates with every cast. A number means wait that many seconds. All nine classes, every spec. Healing specs get it while solo and keep the cooldown icons in a group. Switch back under Helpers > your spec > Icons.

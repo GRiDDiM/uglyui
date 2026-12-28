@@ -695,7 +695,7 @@ ns.DUNGEON_ENTRANCES = {
     { "Wailing Caverns", "The Barrens", 46.0, 36.3, 17, 25, "dungeon", "wailing caverns wc", "The cave mouth is in the cliff above the oasis - take the path up." },
     { "Shadowfang Keep", "Silverpine Forest", 44.8, 67.8, 18, 28, "dungeon", "shadowfang sfk", "The castle above Pyrewood village." },
     { "Blackfathom Deeps", "Ashenvale", 14.2, 13.9, 22, 30, "dungeon", "blackfathom bfd", "Zoram Strand coast, partly underwater by the temple ruins." },
-    { "The Stockade", "Stormwind City", 41.0, 57.0, 24, 30, "dungeon", "stockade stockades stocks", "Inside Stormwind, by the canal." },
+    { "The Stockade", "Stormwind City", 51.0, 68.0, 24, 30, "dungeon", "stockade stockades stocks", "Inside Stormwind, by the canal." },
     { "Razorfen Kraul", "The Barrens", 42.5, 89.0, 24, 32, "dungeon", "razorfen kraul rfk kraul", "Big bramble entrance at the south-west edge of the Barrens." },
     { "Excavation Site", "Wetlands", 47.9, 56.4, 24, 29, "dungeon", "excavation site excavation dig site", "Above Whelgar's Excavation Site." },
     { "Gnomeregan", "Dun Morogh", 30.5, 36.5, 25, 34, "dungeon", "gnomeregan gnomer", "Go in the big gnome city door and follow the tunnel to the portal." },
