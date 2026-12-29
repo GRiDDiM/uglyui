@@ -81,7 +81,7 @@ local function Tell(id, title)
     if r.h and not done then lines[#lines + 1] = r.h end
     if r.e then lines[#lines + 1] = (done and "It's done! Hand it in to " or "Hand it in to ") .. Place(r.e) .. "." end
     if not log and r.s and r.s[3] then acts[#acts + 1] = { "Pin the start", function() Pin(r.s) end } end
-    if log and not done and ns.ArrowSetQuest then acts[#acts + 1] = { "Point the arrow", function() ns.ArrowSetQuest(id) end } end
+    if log and not done and ns.ArrowSetQuest then acts[#acts + 1] = { "Point the arrow", function() (ns.UggoPointQuest or ns.ArrowSetQuest)(id) end } end
     if r.e and r.e[3] then acts[#acts + 1] = { "Pin hand-in", function() Pin(r.e) end } end
     return table.concat(lines, "\n"), acts
 end

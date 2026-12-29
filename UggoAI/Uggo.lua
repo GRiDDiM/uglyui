@@ -80,7 +80,7 @@ local ACT = {
         C_Timer.After(0.3, function() if ns.QuestSkipPanelToggle then ns.QuestSkipPanelToggle() end end) end },
     turnin    = { "Point the arrow", function()
         local q = QuestsReady()[1]
-        if q and ns.ArrowSetQuest then ns.ArrowSetQuest(q.id) end end },
+        if q then ns.UggoPointQuest(q.id) end end },
     gearcheck = { "Gear check", function() Slash("UGLYUICHECK", "") end },
     rotation  = { "What to press", function() Slash("UGLYUIROTATION", "") end },
     goals     = { "Attunements", function() Slash("UGLYUIGOALS", "") end },
@@ -93,7 +93,7 @@ local ACT = {
         local I = ns.QuestZoneInfo and ns.QuestZoneInfo()
         local z = I and I.focus
         if z and ns.ArrowSetQuest then
-            for _, q in ipairs(I.quests or {}) do if q.zone == z and not q.done then ns.ArrowSetQuest(q.id) return end end
+            for _, q in ipairs(I.quests or {}) do if q.zone == z and not q.done then ns.UggoPointQuest(q.id) return end end
         end
     end },
 }
@@ -670,7 +670,8 @@ local function Say(msg, acts, opts)
         if t and opts.every and GetTime() - t < opts.every then return end
         lastSaid[opts.key] = GetTime()
     end
-    if InCombatLockdown() and not opts.urgent then
+    -- in a fight he keeps his own remarks for later, but a question you just asked gets its answer right away
+    if InCombatLockdown() and not opts.urgent and not (opts.open and not opts.wait) then
         pending = { msg, acts }
         return
     end
@@ -681,11 +682,14 @@ local function Say(msg, acts, opts)
         return
     end
     if opts.hold then U.holdUntil = GetTime() + opts.hold end
-    if opts.open and not opts.wait then U.askedAt = GetTime() end
+    if opts.open and not opts.wait then
+        U.askedAt = GetTime()
+        U.asked = { msg, acts, opts }   -- the combat calls give this 25 seconds, and bring it back after the fight
+    end
     Open()
     Speak(msg, acts)
     cur.idle, cur.valid, cur.keys, cur.tag = false, opts.valid, opts.keys, opts.tag
-    cur.hold = opts.hold
+    cur.hold, cur.combat = opts.hold, nil
     cur.q = opts.q   -- what was asked (typed, or the button you clicked), for Share
     cur.expire = GetTime() + (opts.life or (opts.open and 300 or 90))
 end
@@ -1044,8 +1048,13 @@ do
     end)
 end
 
+-- point the arrow at a quest. On a quest mission the arrow follows the mission, so the mission takes the quest on
+function ns.UggoPointQuest(id)
+    if ns.MissionPickQuest and ns.MissionPickQuest(id) then return end
+    if ns.ArrowSetQuest then ns.ArrowSetQuest(id) end
+end
 local function PointAct(q, label)
-    return { label or "Point the arrow", function() if ns.ArrowSetQuest then ns.ArrowSetQuest(q.id) end end }
+    return { label or "Point the arrow", function() ns.UggoPointQuest(q.id) end }
 end
 
 local function HearthLeft()
@@ -1179,6 +1188,14 @@ local function Picks(force)
     local spots = QuestSpots()
     local nearDone, farDone, farZones, doneXP = {}, {}, {}, 0
     local closest, nearly
+    -- a mission is running: that comes first, and on a quest mission I don't suggest other quests on top of it
+    local mis = ctx ~= "dungeon" and ns.MissionNow and ns.MissionNow() or nil
+    local follow = mis and mis.quests
+    if mis then
+        local d = mis.quest and spots[mis.quest]
+        Add(97, "mission" .. mis.key, mis.quest and ("Your mission: %s \"%s\"%s."):format(mis.done and "hand in" or "do", mis.title or "your quest", d and (" - " .. YardsText(d)) or "")
+            or ("Your mission: %s."):format(mis.text), { "mission" })
+    end
     for _, q in ipairs(quests) do
         local d = spots[q.id]
         if q.done then
@@ -1195,12 +1212,12 @@ local function Picks(force)
         end
     end
     table.sort(nearDone, function(a, b) return a.d < b.d end)
-    if nearDone[1] then
+    if nearDone[1] and not follow then
         local q, d = nearDone[1].q, nearDone[1].d
         Add(ctx == "dungeon" and 60 or 92, "turnin" .. q.id, ("Hand in \"%s\" - %s.%s"):format(q.title, YardsText(d),
             #nearDone > 1 and (" (%d more to hand in around here)"):format(#nearDone - 1) or ""), { PointAct(q) })
     end
-    if ctx == "field" then
+    if ctx == "field" and not follow then
         if nearly then
             Add(85, "finish" .. nearly.q.id, ("Finish \"%s\" - %d%% done, %s."):format(nearly.q.title, math.floor(nearly.q.frac * 100), YardsText(nearly.d)),
                 { PointAct(nearly.q) })
@@ -1213,7 +1230,7 @@ local function Picks(force)
                 I.focus.n == 1 and "" or "s"), { "zone", "map" })
         end
     end
-    if #farDone > 0 then
+    if #farDone > 0 and not follow then
         local where = {}
         for i = 1, math.min(3, #farZones) do where[#where + 1] = farZones[i] end
         local wtxt = #where > 0 and (" (in " .. table.concat(where, ", ") .. ")") or ""
@@ -1792,6 +1809,37 @@ local function SendIn(q)
 end
 ns.UggoSendIn = SendIn
 
+-- "Not it": tell him he missed. He tries the next best answer, or writes the question down
+function U.NotIt(q)   -- (on U: this file is at Lua's limit of 200 locals)
+    return { "Not it", function()
+        local ok, m, ac = pcall(ns.UggoAnswer, "no, " .. q)
+        if not ok then m, ac = "Oops, something in my head broke: " .. tostring(m), nil end
+        Say(m, ac, { open = true, q = q })
+    end }
+end
+-- asking for the What now? list, and nothing else: "what do i do with these totems" is a real question
+do local NOWFILL = { now = true, next = true, here = true, first = true, today = true, uggo = true, hey = true, hi = true, ok = true, okay = true, so = true,
+    ["and"] = true, ["then"] = true, please = true, well = true, um = true, uh = true, right = true, just = true, again = true, buddy = true }
+function U.AsksWhatNow(low)
+    for _, p in ipairs({ "what should i do", "what do i do", "what to do", "what now" }) do
+        local a, b = low:find(p, 1, true)
+        if a then
+            for w in (low:sub(1, a - 1) .. " " .. low:sub(b + 1)):gmatch("[%w']+") do if not NOWFILL[w] then return false end end
+            return true
+        end
+    end
+    return false
+end end
+function U.Words(low)
+    local words, follow = {}, false
+    for w in low:gmatch("[%w']+") do
+        if FOLLOW[w] then follow = true end
+        w = Synonym(w)
+        if not STOP[w] and #w > 1 then words[#words + 1] = Stem(w) end
+    end
+    return words, follow
+end
+
 local function Answer(q)
     if (q or ""):match("^%s*!") then return SendIn(q) end
     local low = (q or ""):lower()
@@ -1801,6 +1849,12 @@ local function Answer(q)
     do
         local rest = low:match("^%s*nope[%s,.!]+(.*)$") or low:match("^%s*no[%s,.!]+(.*)$") or low:match("^%s*not that[%s,.!]*(.*)$")
             or low:match("^%s*wrong[%s,.!]+(.*)$")
+        if not rest then   -- "thats not it", "that wasn't it, where do I ..."
+            for _, p in ipairs({ "that'?s not it", "that'?s not right", "that'?s wrong", "that wasn'?t it", "that isn'?t it", "that is not it", "not it" }) do
+                rest = low:match("^%s*" .. p .. "%f[%A][%s,.!]*(.*)$")
+                if rest then break end
+            end
+        end
         if rest or low:match("^%s*no%s*[.!]*%s*$") or low:match("^%s*wrong%s*[.!]*%s*$") or low:match("^%s*not that%s*[.!]*%s*$") then
             correcting = true
             low = rest or ""
@@ -1817,7 +1871,26 @@ local function Answer(q)
             end
         end
     end
-    if low:find("what now") or low:find("what should i do") or low:find("what do i do") then return NextStep() end
+    if U.AsksWhatNow(low) then return NextStep() end
+    -- answers that don't come from the scored list: they get a "Not it" too, and "Not it" skips them
+    local function Direct(text, acts)
+        Remember(q, (U.Words(low)), nil, correcting)
+        local out = {}
+        for i = 1, math.min(2, #(acts or {})) do out[i] = acts[i] end
+        out[#out + 1] = U.NotIt(q)
+        return text, out
+    end
+    -- things asked for by their exact name (p = "carved centaur totem")
+    if not bareNo then
+        for _, e in ipairs(ns.UGGO_KB or {}) do
+            if e.p and low:find(e.p, 1, true) then
+                local a = e.a
+                if type(a) == "table" then a = (UnitFactionGroup("player") == "Horde") and (a.H or a.A) or (a.A or a.H) end
+                Remember(q, (U.Words(low)), e, correcting)
+                return Voice(a), { e.act or U.NotIt(q), e.act and U.NotIt(q) or nil }
+            end
+        end
+    end
     if low:find("sleeping bag") or low:find("sleepingbag") or (low:find("cozy") and low:find("bag")) then
         if low:find("next") or low:find("step") or low:find("where") or low:find("pin") or low:find("mark") or low:find("go")
             or low:find("help") or low:find("guide") or low:find("start") or low:find("arrow") then
@@ -1825,7 +1898,7 @@ local function Answer(q)
             if sb then return SBText(sb) .. (sb.pinned and " I pinned it on your map - follow the arrow!" or "") end
         end
     end
-    if (low:find("pin") or low:find("waypoint") or low:find("marker")) and (low:find("point") or low:find("arrow")
+    if (low:find("%f[%a]pin%f[%A]") or low:find("waypoint") or low:find("marker")) and (low:find("point") or low:find("arrow")
         or low:find("where") or low:find("take me") or low:find("go to") or low:find("guide") or low:find("lead")) then
         local pin = PinText()
         if not pin then
@@ -1837,18 +1910,16 @@ local function Answer(q)
     end
     if ns.UggoQuestAsk and not correcting then   -- a quest he has notes on, by name (UggoQuestNotes.lua)
         local questText, questActs = ns.UggoQuestAsk(low)
-        if questText then return questText, questActs end
+        if questText then return Direct(questText, questActs) end
     end
-    local dunText, dunActs = DungeonAsk(low)
-    if dunText then return dunText, dunActs end
-    local live = LiveAnswer(low) or BagAsk(low) or PriceAsk(low) or LevelAsk(low)
-    if live then return live end
-    local words, follow = {}, false
-    for w in low:gmatch("[%w']+") do
-        if FOLLOW[w] then follow = true end
-        w = Synonym(w)
-        if not STOP[w] and #w > 1 then words[#words + 1] = Stem(w) end
+    if not bareNo then
+        local dunText, dunActs = DungeonAsk(low)
+        if dunText then return Direct(dunText, dunActs) end
+        local live, liveActs = LiveAnswer(low)
+        if not live then live = BagAsk(low) or PriceAsk(low) or LevelAsk(low) end
+        if live then return Direct(live, liveActs) end
     end
+    local words, follow = U.Words(low)
     if #words == 0 and not (recentH[1] and follow) then return "Ask me in a few words - like \"how do I repair\" or \"what are combo points\"." end
     -- a correction skips the answer that missed (and the ones before it, if he was already being corrected)
     local skip = {}
@@ -1937,7 +2008,7 @@ local function Answer(q)
             Remember(q, used, e, false)
             local acts = {}
             if e.act then acts[#acts + 1] = e.act end
-            acts[#acts + 1] = { "Not it", function() local m, ac = Answer("no, " .. q) Say(m, ac, { open = true, q = q }) end }
+            acts[#acts + 1] = U.NotIt(q)
             Say(Voice(a), acts, { open = true, q = q })
         end } end
         return "Hmm, I know a few things like that. Which one did you mean? Or send it in as a new question.",
@@ -1951,11 +2022,7 @@ local function Answer(q)
         end
         local acts = {}
         if best.act then acts[#acts + 1] = best.act end
-        -- "Not it": tell him he missed, and he tries the next best answer (and learns from it via the log)
-        acts[#acts + 1] = { "Not it", function()
-            local m, ac = Answer("no, " .. q)
-            Say(m, ac, { open = true, q = q })
-        end }
+        acts[#acts + 1] = U.NotIt(q)
         return Voice(a), acts
     end
     Remember(q, words, nil, correcting)
@@ -1992,7 +2059,7 @@ local function Answer(q)
                 local a = e.a
                 if type(a) == "table" then a = (UnitFactionGroup("player") == "Horde") and (a.H or a.A) or (a.A or a.H) end
                 Remember(q, words, e, false)
-                Say(Voice(a), e.act and { e.act } or nil, { open = true, q = q })
+                Say(Voice(a), e.act and { e.act, U.NotIt(q) } or { U.NotIt(q) }, { open = true, q = q })
             end }
         end
     end
@@ -2804,6 +2871,7 @@ end
 
 local function CombatTick()
     if not (db and db.uggo.enabled and db.uggo.combatCalls ~= false) or db.uggo.hidden or db.uggo.minimized then return end
+    if U.askedAt and GetTime() - U.askedAt < 25 then return end   -- you just asked something: let you read it
     local fn = (CLASS == "SHAMAN" and ShamanCalls) or (CLASS == "ROGUE" and RogueCalls)
         or function() return ns.HelperNext and ns.HelperNext() and { "Melee", "" }, {} end     -- the others: the HUD's queue
     local ok, main, extra = pcall(fn)
@@ -2853,7 +2921,15 @@ local function CombatEnd()
         autoMin = nil
         if db and db.uggo.minimized and not db.uggo.hidden then Open() end
     end
-    if cur.combat then cur.combat = nil Idle() end
+    if cur.combat then
+        cur.combat = nil
+        local a = U.asked
+        U.asked = nil
+        if a and U.askedAt and GetTime() - U.askedAt < 180 then
+            Say(a[1], a[2], a[3])
+            U.holdUntil = GetTime() + 25   -- what he saved up during the fight waits behind it
+        else Idle() end
+    end
 end
 
 local ev = CreateFrame("Frame")
@@ -2918,7 +2994,7 @@ ev:SetScript("OnEvent", function(_, e, a1, ...)
         if pending then
             local p = pending
             pending = nil
-            C_Timer.After(1, function() Say(p[1], p[2]) end)
+            C_Timer.After(1, function() Say(p[1], p[2], { wait = true }) end)
             return
         end
         if U2.chat == "quiet" then return end

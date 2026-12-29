@@ -1,5 +1,12 @@
 # Ugly Uggo AI changelog
 
+## 1.0.9-beta
+- **61 more quests in his notes**, 422 in all. Mostly Desolace (Centaur Bounty, Kodo Roundup, Sceptre of Light, the Vahlarriel chain and Carved Centaur Totems), the Badlands and Uldaman, and the Tiger, Panther and Raptor Mastery quests in Stranglethorn Vale. He says where to start, where to hand in and how to do it.
+- **He answers questions in combat now**, and the answer stays up instead of being covered by his combat calls.
+- **"Not it" is on every kind of answer.** You can also just type "that's not it" and he tries again.
+- **On a mission he sticks to it** (needs UglyUI 1.5.24): What now? starts with your mission's quest instead of suggesting a different one.
+- He knows about the new Flight points mission, what Carved Centaur Totems are for, and where to find Tyranis.
+
 ## 1.0.8-beta
 - **8 more quests in his notes**, 361 in all: Troll Witchery, Magical Analysis and Ansirem's Key in Stranglethorn Vale, Barbecued Buzzard Wings, Solution to Doom, Mirages and A Dwarf and His Tools in the Badlands, and The Web of Magic. He says where to start, where to hand in and how to do it.
 - **Better map spots for 6 quests he already knew**, including The Lost Fragments, Further Mysteries and Ironband Wants You!

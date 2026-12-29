@@ -160,6 +160,7 @@ local LEARNED = {
     { k = "desolace get to travel route quickest fastest way ironforge stormwind alliance", a = "Beep! From Ironforge, take the tram to Stormwind and the boat to Auberdine (Forever added that route), or ride to Menethil Harbor for the Auberdine boat. Then fly to Stonetalon Peak if you have it, and go south through the Charred Vale into Desolace to reach Nijel's Point." },  -- e161
     { k = "forsaken courier where find arathi go'shek farm sealed folder bodyguards", a = "Beep! The Forsaken Courier walks the road from Go'Shek Farm in Arathi Highlands toward Hillsbrad with four bodyguards, and drops the Sealed Folder for Hints of a New Plague. If you can't find her, someone may have just killed her, so wait near the farm for her to come back." },  -- e162
     { k = "arathi echo what does do item honor archivists", a = "Beep! Arathi Echo is a unique junk item whose use says Honor the archivists. In Season of Discovery echoes like it came from graves and were part of a priest secret; what it unlocks in Forever isn't documented yet, so it's safe to keep until someone finds out." },  -- e163
+    { k = "tyranis tyranis malem where is tyranis search for tyranis tyranis pendant dalinda thunder axe fortress desolace", a = "Beep! Tyranis Malem is in Thunder Axe Fortress in Desolace, usually in the building to the left of the entrance. He has joined the Burning Blade there; get Tyranis' Pendant from him and bring it back to his sister Dalinda Malem for Search for Tyranis." },  -- e164
 }
 for _, e in ipairs(LEARNED) do table.insert(ns.UGGO_KB, e) end
 local SYN = {
@@ -171,4 +172,4 @@ local SYN = {
 }
 for w, t in pairs(SYN) do if ns.UGGO_SYNONYMS[w] == nil then ns.UGGO_SYNONYMS[w] = t end end
 -- for the credits on /ugly > Uggo and in the FAQ
-ns.UGGO_LEARNED_INFO = { answers = 154, extended = 0, questions = 105, agents = 1, ideasFrom = 4, sources = 134, updated = "2026-12-27" }
+ns.UGGO_LEARNED_INFO = { answers = 155, extended = 0, questions = 111, agents = 1, ideasFrom = 4, sources = 137, updated = "2026-12-29" }
