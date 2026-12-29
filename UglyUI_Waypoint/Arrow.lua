@@ -249,6 +249,12 @@ local function FindTarget(pMap, px, py)
         local m, x, y = PinSpot()
         if m then return m, x, y, "Map pin", true end
     end
+    -- on a quest mission: exactly where the mission points, so the two never disagree
+    if ns.MissionArrow then
+        local m, x, y, label = ns.MissionArrow(true)
+        if m then return m, x, y, label end
+        if m == false then return end   -- the mission has no spot for this one: better none than a different quest
+    end
     local forced = db.arrow.quest
     if forced then
         local m, x, y = ForcedSpot(forced, pMap)
@@ -257,6 +263,11 @@ local function FindTarget(pMap, px, py)
     do
         local m, x, y = PinSpot()
         if m then return m, x, y, "Map pin", true end
+    end
+    if ns.MissionArrow then   -- the other missions (gold, materials, flight points...): unless you picked a quest or a pin
+        local m, x, y, label = ns.MissionArrow()
+        if m then return m, x, y, label end
+        if m == false then return end
     end
     if not db.arrow.autoQuest then return end
     local spots = QuestsOnMap(pMap)
@@ -374,6 +385,10 @@ f:SetScript("OnUpdate", function(self, dt)
 end)
 
 f:SetScript("OnClick", function()
+    if ns.MissionArrow and ns.MissionArrow(true) ~= nil and not ns.ArrowOnPin() then
+        ns.P("the arrow is following your mission. To stop that: |cffffd200/ugly|r > Missions, or |cffffd200/ugo stop|r.")
+        return
+    end
     if db.arrow.quest then ns.ArrowSetQuest(nil) ns.P("stopped pointing at that quest.") return end
     if C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() then
         pcall(C_Map.ClearUserWaypoint)
@@ -384,7 +399,7 @@ end)
 f:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:AddLine("Waypoint arrow")
-    GameTooltip:AddLine("Points at your map pin, else your tracked quest, else the nearest quest - or, with none on this map (in a city), your best-XP zone's quests.", 1, 1, 1, true)
+    GameTooltip:AddLine("Points at your map pin, else where your mission points, else your tracked quest, else the nearest quest - or, with none on this map (in a city), your best-XP zone's quests.", 1, 1, 1, true)
     GameTooltip:AddLine("Right-click: stop pointing at the tracker quest / clear the map pin", 1, 1, 1)
     GameTooltip:AddLine("/uway 45 62  -  pin a spot on this map", 1, 1, 1)
     GameTooltip:Show()
@@ -397,6 +412,7 @@ pcall(pinEv.RegisterEvent, pinEv, "USER_WAYPOINT_UPDATED")
 pcall(pinEv.RegisterEvent, pinEv, "SUPER_TRACKING_CHANGED")
 pcall(pinEv.RegisterEvent, pinEv, "QUEST_TURNED_IN")
 pcall(pinEv.RegisterEvent, pinEv, "QUEST_REMOVED")
+f.firstPin = C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() and true or nil   -- one left from last time
 pinEv:SetScript("OnEvent", function(_, e, qid)
     f.cT = 0
     if not (db and db.arrow) then return end
@@ -404,6 +420,11 @@ pinEv:SetScript("OnEvent", function(_, e, qid)
         local has = C_Map.HasUserWaypoint and C_Map.HasUserWaypoint()
         if has and db.arrow.quest then ns.ArrowSetQuest(nil) end
         if not has then db.arrow.pin = nil end
+        -- a pin you just placed also beats the mission, until you clear it (the event fires for old pins too: compare)
+        local m, x, y = PinSpot()
+        local spot = has and m and ("%s:%.4f:%.4f"):format(tostring(m), x, y) or nil
+        if spot and spot ~= f.lastPin and not f.firstPin then db.arrow.pin = true end
+        f.lastPin, f.firstPin = spot, nil
     elseif e == "SUPER_TRACKING_CHANGED" then
         -- you clicked your pin to focus it: point there (and let go of a quest picked earlier)
         if PinFocused() and C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() then
@@ -416,6 +437,8 @@ pinEv:SetScript("OnEvent", function(_, e, qid)
                 db.arrow.pin = nil
                 if q ~= db.arrow.quest then
                     db.arrow.quest = q
+                    -- clicked on the map: a quest mission takes it on (the game also tracks quests by itself; those don't count)
+                    if WorldMapFrame and WorldMapFrame:IsShown() and ns.MissionPickQuest then ns.MissionPickQuest(q) end
                     if ns.QuestsChanged then ns.QuestsChanged() end
                 end
             end

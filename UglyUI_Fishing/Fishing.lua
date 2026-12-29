@@ -59,6 +59,11 @@ local function PoleEquipped()
     return classID == 2 and subID == 20
 end
 
+-- this client only has C_Item.GetItemInfo
+local function GII(id)
+    local f = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if f then return f(id) end
+end
 local function CountItem(id)
     local f = (C_Item and C_Item.GetItemCount) or GetItemCount
     return f and (f(id) or 0) or 0
@@ -67,7 +72,7 @@ end
 local function BestLure()
     for _, l in ipairs(LURES) do
         if CountItem(l[1]) > 0 then
-            local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(l[1])) or GetItemInfo(l[1])
+            local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(l[1])) or GII(l[1])
             if name then return l[1], name, l[2] end
         end
     end
@@ -276,7 +281,7 @@ local function Top(items, total, max)
     local out = {}
     for i = 1, math.min(max, #rows) do
         local r = rows[i]
-        local name, _, q = GetItemInfo(r.id)
+        local name, _, q = GII(r.id)
         local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q or 1]
         local hex = c and c.hex or "|cffffffff"
         out[#out + 1] = ("%s%s|r  |cffaaaaaa%d  (%d%%)|r"):format(hex, name or ("item " .. r.id), r.n, math.floor(r.n * 100 / math.max(1, total) + 0.5))

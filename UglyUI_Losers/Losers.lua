@@ -74,9 +74,11 @@ end
 ns.LoserEntry = Entry
 
 local function UnitEntry(unit)
+    unit = ns.Known(unit)
     if not (unit and UnitExists(unit) and UnitIsPlayer(unit)) then return end
     local n, r = UnitName(unit)
-    return Entry(n, r)
+    n, r = ns.Known(n), ns.Known(r)
+    return n and Entry(n, r) or nil
 end
 
 local function Warn(text, key)

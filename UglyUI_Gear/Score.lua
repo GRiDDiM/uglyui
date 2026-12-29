@@ -375,7 +375,7 @@ local function TryInspect(unit, now)
     if not InRange(unit) then return false end
     if not now and GetTime() - lastNotify < 1.5 then return false end
     lastNotify = GetTime()
-    pendingGUID, pendingUnit = UnitGUID(unit), unit
+    pendingGUID, pendingUnit = ns.Known(UnitGUID(unit)), unit
     NotifyInspect(unit)
     return true
 end
@@ -384,13 +384,14 @@ local function Refreshed(guid, res)
     if F and F:IsShown() and F.guid == guid then Fill(res) end
     if GameTooltip:IsShown() then
         local ok, _, u = pcall(GameTooltip.GetUnit, GameTooltip)
-        if ok and u and UnitGUID(u) == guid and not GameTooltip.uglyScoreAdded then pcall(GameTooltip.SetUnit, GameTooltip, u) end
+        u = ok and ns.Known(u) or nil
+        if u and ns.Known(UnitGUID(u)) == guid and not GameTooltip.uglyScoreAdded then pcall(GameTooltip.SetUnit, GameTooltip, u) end
     end
 end
 
 -- score a unit, waiting a moment for items the game hasn't loaded yet
 local function Measure(unit, guid, tries)
-    if not (UnitExists(unit) and UnitGUID(unit) == guid) then return end
+    if not (UnitExists(unit) and guid and ns.Known(UnitGUID(unit)) == guid) then return end
     local res = Evaluate(unit)
     if res.pending and tries < 4 then
         C_Timer.After(0.5, function() ns.Guard("Gear check", Measure, unit, guid, tries + 1) end)
@@ -401,10 +402,11 @@ local function Measure(unit, guid, tries)
 end
 
 local function OnInspectReady(guid)
+    guid = ns.Known(guid)
     if not (db and db.gear.enabled) or type(guid) ~= "string" then return end
     local unit
     for _, u in ipairs({ InspectShown() and InspectFrame.unit or false, "target", "mouseover", "focus", pendingUnit or false }) do
-        if u and UnitExists(u) and UnitGUID(u) == guid then unit = u break end
+        if u and UnitExists(u) and ns.Known(UnitGUID(u)) == guid then unit = u break end
     end
     if guid == pendingGUID then pendingGUID = nil end
     if not unit then return end
@@ -426,7 +428,7 @@ local function AddUnitLine(tip)
     if not (ok and unit) then return end
     local okP, isPlayer = pcall(UnitIsPlayer, unit)
     if not (okP and isPlayer == true) then return end
-    local guid = UnitGUID(unit)
+    local guid = ns.Known(UnitGUID(unit))
     if type(guid) ~= "string" then return end
     local s
     if UnitIsUnit(unit, "player") then
@@ -935,7 +937,7 @@ local function ShowFor(unit)
     if not (db and db.gear.enabled) then return end
     if not UnitExists(unit) then return end
     Panel()
-    local guid = UnitGUID(unit)
+    local guid = ns.Known(UnitGUID(unit))
     F.guid = guid
     F.whoName = UnitName(unit)
     F.waitText = nil

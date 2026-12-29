@@ -1,7 +1,8 @@
 -- UglyUI - Missions (its own module: UglyUI_Mission)
 -- One goal at a time, and an overlay that holds your hand until you hit it: GO TO this place FOR that, what to do
 -- there, a goal bar, a pointer, and a breadcrumb trail on the world map and minimap. Then it asks what's next.
--- It only adds to the screen: your tracker, waypoint arrow, map pins and themes are left alone.
+-- It only adds to the screen: your tracker, map pins and themes are left alone. The waypoint arrow follows along
+-- (setting mission.arrow), except while it points at a pin of yours.
 -- The thinking is in Plan.lua, the places in MissionData.lua.
 -- /umission (or /ugo) opens the list. /umission skip, /umission stop.
 
@@ -14,7 +15,7 @@ local db
 local M = {
     key = "mission",
     defaults = {
-        enabled = true, scale = 1, alpha = 1, pointer = true, splash = true, sound = true, dimCombat = true, bagStop = true,
+        enabled = true, scale = 1, alpha = 1, pointer = true, arrow = true, splash = true, sound = true, dimCombat = true, bagStop = true, escort = true,
         mapTrail = true, miniTrail = true, loginAsk = false, point = { "TOP", "TOP", 0, -30 },
     },
 }
@@ -84,6 +85,7 @@ H.dist:SetJustifyH("CENTER")
 -- middle: the words
 H.label = Text(H, 10)
 H.label:SetPoint("TOPLEFT", 96, -5)
+H.label:SetWidth(336)
 H.head = Text(H, 22, "THICKOUTLINE")
 H.head:SetPoint("TOPLEFT", 96, -17)
 H.head:SetWidth(330)
@@ -255,6 +257,13 @@ local function BuildPath()
     if not (step and step.spot and me.cont and not step.noTravel) then return end
     local function P(s) local c, x, y = B.Locate(s) return c and { c = c, x = x, y = y } end
     local at, to = { c = me.cont, x = me.wx, y = me.wy }, P(step.spot)
+    if step.legs then   -- comes with its own way there
+        for _, l in ipairs(step.legs) do
+            local a, b = l[1] == "me" and at or P(l[1]), P(l[2])
+            if a and b and a.c == b.c then path[#path + 1] = { a, b, l[3] } end
+        end
+        return
+    end
     if not to or to.c ~= at.c then return end
     if step.via then
         local a, b = P(step.via), P(step.viaTo)
@@ -275,7 +284,7 @@ local function Draw()
     H.tint:SetVertexColor(r, g, b, 0.07)
     for _, l in ipairs(H.lines) do l:SetVertexColor(r, g, b, 0.9) end
     H.glow:SetVertexColor(r, g, b, 0.35)
-    H.label:SetText(Upper(kind.title(c)))
+    H.label:SetText(Upper(kind.title(c) .. (step.tag and "  -  " .. step.tag or "")))
     H.label:SetTextColor(r, g, b)
     local there = step.arrived
     H.head:SetText(Upper(there and step.here or step.go))
@@ -367,8 +376,9 @@ local function Think()
     H:SetShown(true)
     BuildPath()
     Draw()
+    if ns.MissionSyncArrow then ns.MissionSyncArrow() end
     -- new thing to do: say it big, once
-    local key = step.key .. (step.arrived and "|here" or "") .. (step.via and "|fly" or "") .. (step.quest and c.questDone and "|done" or "")
+    local key = step.key .. (step.arrived and "|here" or "") .. (step.via and "|fly" or "") .. (step.phase or "") .. (step.quest and c.questDone and "|done" or "")
     if step.loop then key = step.key .. (step.arrived and "|here" or "") end
     if key ~= lastKey then
         local first = lastKey == nil
@@ -385,11 +395,17 @@ local function Think()
 end
 function ns.MissionRefresh() if ns.Guard then ns.Guard("Missions", Think) else Think() end end
 
+local synced, starZone   -- the quest we put the arrow on; let go of it when the mission changes
+local function FreeArrow()
+    if synced and ns.ArrowQuest and ns.ArrowQuest() == synced then ns.ArrowSetQuest(nil) end
+    synced = nil
+end
 function ns.MissionStart(kind, goal)
     db = db or ns.GetDB()
     local c = { kind = kind, played = 0, skip = {} }
     for k, v in pairs(goal or {}) do c[k] = v end
     if K[kind].start then K[kind].start(c) end
+    FreeArrow()
     B.Char().mission = c
     lastKey, step, finishing, bar.shown = nil, nil, nil, 0
     Sound("start")
@@ -397,6 +413,7 @@ function ns.MissionStart(kind, goal)
 end
 function ns.MissionStop(quiet)
     if not Cur() then return end
+    FreeArrow()
     B.Char().mission = nil
     step, prog, lastKey, finishing = nil, nil, nil, nil
     wipe(path)
@@ -414,6 +431,57 @@ function ns.MissionSkip()
     lastSplash = 0
     ns.MissionRefresh()
 end
+---------------------------------------------------------------------------
+-- The waypoint arrow: same target as the overlay
+---------------------------------------------------------------------------
+local function OnQuests()   -- running a mission made of quests, with the arrow following it
+    local c = Cur()
+    return c and (c.kind == "level" or c.kind == "quest") and Opt().arrow ~= false and c or nil
+end
+ns.MissionOnQuests = OnQuests
+function ns.MissionZone() local c = OnQuests() return c and c.zone or nil end   -- the quest log's star goes on this zone
+-- for Uggo: what the mission wants right now
+function ns.MissionNow()
+    local c = Cur()
+    if not c or not step or step.taxi or step.key == "err" or step.key == "none" then return nil end
+    return { key = step.key, quest = step.quest, title = step.title, done = c.questDone, quests = OnQuests() ~= nil,
+        text = step.arrived and ((step.here or "") .. ", " .. (step.hereSub or "")) or ((step.go or "") .. " " .. (step.goSub or "")) }
+end
+-- where the overlay points right now: map, x, y, label. nil = no mission for the arrow; false = nothing to point at.
+-- quests = only answer for the quest missions (those beat a quest the arrow was told about earlier)
+function ns.MissionArrow(quests)
+    local c = Cur()
+    if not c or Opt().arrow == false or not step or step.taxi or step.key == "err" or step.key == "none" then return nil end
+    if quests and not OnQuests() then return nil end
+    local s = step.legs and step.legs[1] and step.legs[1][2] or step.via or step.spot
+    if step.noTravel or not (s and B.Locate(s)) then return false end
+    return s.map, s.mx, s.my, step.title or step.go
+end
+-- you clicked a quest yourself (tracker, map): the mission does that one next, then carries on
+function ns.MissionPickQuest(id)
+    local c = OnQuests()
+    if not (c and id) then return false end
+    if step and step.quest == id then return true end
+    for _, q in ipairs((ns.QuestZoneInfo and ns.QuestZoneInfo() or {}).quests or {}) do
+        if q.id == id then
+            c.pick, c.pickDone = id, q.done and true or false
+            if c.skip then c.skip["q" .. id] = nil end
+            ns.P(("mission: |cffffd200%s|r is next."):format(q.title))
+            ns.MissionRefresh()
+            return true
+        end
+    end
+    return false
+end
+local function SyncArrow()   -- the tracker's highlight and the game's own quest marker go along too. Never over your own pin
+    if not (step and step.quest and OnQuests() and ns.ArrowSetQuest and ns.ArrowQuest) then return end
+    if ns.ArrowQuest() ~= step.quest and not (ns.ArrowOnPin and ns.ArrowOnPin()) then ns.ArrowSetQuest(step.quest) end
+    synced = step.quest
+    local z = ns.MissionZone()
+    if z ~= starZone then starZone = z if ns.QuestLogRefresh then ns.QuestLogRefresh() end end
+end
+ns.MissionSyncArrow = SyncArrow
+
 function ns.MissionPin()
     local s = step and (step.via or step.spot)
     if not (s and B.Locate(s)) or not (C_Map.SetUserWaypoint and UiMapPoint) then ns.P("nothing to pin right now.") return end
@@ -443,7 +511,7 @@ local function DotPool(parent, layer)
     return pool
 end
 
-local mapF, mapDots, mapRing
+local mapF, mapDots, mapRing, nums
 local mapT = { id = nil }
 -- world yards -> this map's 0-1, worked out from the map's corners
 local function MapFrameFor(id)
@@ -510,6 +578,38 @@ local function DrawWorldMap(phase)
                 local x2, y2 = ToMap(t, bx, by)
                 Leg(x1, y1, x2, y2, size * 1.5, size * 0.5, 1, 1, 1, 0.55)
                 Dot(x1, y1, size * 1.25, r, g, b, 0.9)
+            end
+        end
+    end
+    -- flight points: the rest of the route, faint, with the stops numbered
+    for _, s in ipairs(nums or {}) do s:Hide() end
+    if step.route then
+        local pts = {}
+        for i, stop in ipairs(step.route) do
+            for _, l in ipairs(stop.legs) do
+                local ca, ax, ay = B.Locate(l[1])
+                local cb2, bx, by = B.Locate(l[2])
+                if ca == t.c and cb2 == t.c then
+                    local x1, y1 = ToMap(t, ax, ay)
+                    local x2, y2 = ToMap(t, bx, by)
+                    if l[3] then Leg(x1, y1, x2, y2, size * 2.4, size * 0.45, 0.55, 0.85, 1, 0.5)
+                    else Leg(x1, y1, x2, y2, size * 1.6, size * 0.5, 1, 1, 1, 0.5) end
+                end
+            end
+            local cc, wx, wy = B.Locate(stop.spot)
+            if cc == t.c then
+                local x, y = ToMap(t, wx, wy)
+                if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+                    nums = nums or {}
+                    local f = nums[i]
+                    if not f then f = Text(mapF, 12, "THICKOUTLINE") nums[i] = f end
+                    f:SetFont(FONT, math.max(10, size * 1.7), "THICKOUTLINE")
+                    f:SetText(i)
+                    f:SetTextColor(i == 1 and 1 or r, i == 1 and 1 or g, i == 1 and 1 or b)
+                    f:ClearAllPoints()
+                    f:SetPoint("BOTTOMLEFT", canvas, "TOPLEFT", x * W + size * 0.7, -y * HH + size * 0.5)
+                    f:Show()
+                end
             end
         end
     end
@@ -684,6 +784,7 @@ close.t:SetJustifyH("CENTER")
 close:SetPoint("TOPRIGHT", -6, -6)
 
 local sel, choice, matGroup, matItem, matN = "level", nil, "Leather", nil, 50
+local fScope, fWant   -- flight points: which ones, and the one to start with
 local Show
 local cards = {}
 for i, key in ipairs(B.ORDER) do
@@ -800,6 +901,33 @@ function Show()
             end
             pane.note:SetText(t)
         end
+    elseif sel == "flights" then
+        pane.ask:SetText("Which ones?")
+        local cur = Cur()
+        if fScope == nil then
+            fScope, fWant = "level", nil
+            if cur and cur.kind == "flights" then fScope, fWant = cur.scope or "level", cur.want end
+        end
+        Flow({ { "Fit my level", "level" }, { "Kalimdor", 1 }, { "Eastern Kingdoms", 0 }, { "Every one", "all" }, { "Just one", "one" } }, 125,
+            function(o) return o[2] == fScope end, function(o) fScope, fWant = o[2], nil end)
+        local list, st, cont = B.Flights.Missing(fScope)
+        if not list then
+            pane.note:SetText("Needs the World map module: /ugly > Modules.")
+            choice = nil
+        elseif #list == 0 then
+            pane.note:SetText("You have all of these. Nice!")
+            choice = nil
+        else
+            local opts, ok = {}, false
+            if fScope ~= "one" then opts[1] = { "Best route" } end
+            for i, m in ipairs(list) do if #opts < 15 then opts[#opts + 1] = { m[1], m[1] } end if m[1] == fWant then ok = true end end
+            if not ok then fWant = fScope == "one" and list[1][1] or nil end
+            Flow(opts, 125, function(o) return o[2] == fWant end, function(o) fWant = o[2] end)
+            choice = { scope = fScope, want = fWant, only = fScope == "one" and fWant or nil }
+            local note = (fScope == "one" and "%d to pick from, closest first." or "%d left to get, closest first. Best route = least travel in all; pick a name, or click one on the world map later, to do that one first."):format(#list)
+            if cont and not st.checked[cont] then note = note .. " |cffffd200Talk to any flight master once so I can see which ones you have.|r" end
+            pane.note:SetText(note)
+        end
     else
         local goals = k.goals and k.goals() or {}
         pane.ask:SetText(#goals > 1 and (sel == "dungeon" and "Which one?" or "What's the goal?") or "")
@@ -834,7 +962,7 @@ function ns.ShowMissions(title, sub)
     local c = Cur()
     if c then sel = c.kind end
     if (sel == "level" or sel == "grind") and (N(UnitLevel("player")) or 1) >= 60 then sel = "gold" end
-    choice = nil
+    choice, fScope = nil, nil
     W:Show()
     W:Raise()
     Show()
@@ -856,10 +984,17 @@ end
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 local cash
-ev:SetScript("OnEvent", function(_, e)
+ev:SetScript("OnEvent", function(_, e, a1, a2)
+    if e == "QUEST_ACCEPTED" then pcall(B.EscortStart, N(a2) or N(a1)) end
+    if e == "PLAYER_ENTERING_WORLD" and a1 == true and B.Char().escort then B.Char().escort = nil end   -- logged out: they're gone
     local c = Cur()
-    if e == "PLAYER_ENTERING_WORLD" then M.t0 = GetTime() mapT.id = nil if c then c.spotQ, c.at = nil, nil end end
+    if e == "PLAYER_ENTERING_WORLD" then M.t0 = GetTime() mapT.id = nil if c then c.spotQ, c.at, c.got = nil, nil, nil end end
     if not c then return end
+    if e == "QUEST_ACCEPTED" then   -- new quests: look again at what's closest, and at where your quests are
+        local z, now = GetRealZoneText and GetRealZoneText() or "", GetTime()
+        if not (c.got and c.got.z == z and now >= c.got.t and now - c.got.t < 1200) then c.got = { z = z, n = 0 } end
+        c.got.n, c.got.t, c.repick = c.got.n + 1, now, true
+    end
     if e == "QUEST_TURNED_IN" and c.kind == "quest" then c.did = (c.did or 0) + 1 end
     -- gold: what you post at the auction house still counts; when the mail pays out, it turns into cash
     if c.kind == "gold" then
@@ -883,7 +1018,7 @@ ev:SetScript("OnEvent", function(_, e)
 end)
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
                      "PLAYER_MONEY", "MERCHANT_CLOSED", "MAIL_CLOSED", "TRAINER_CLOSED", "AUCTION_HOUSE_CLOSED", "ZONE_CHANGED_NEW_AREA",
-                     "PLAYER_DEAD", "PLAYER_UNGHOST", "PLAYER_CONTROL_GAINED" }) do
+                     "PLAYER_DEAD", "PLAYER_UNGHOST", "PLAYER_CONTROL_GAINED", "TAXIMAP_CLOSED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 

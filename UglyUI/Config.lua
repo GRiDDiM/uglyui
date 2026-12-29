@@ -2347,9 +2347,10 @@ PAGES[#PAGES + 1] = { "Debug", function(p)
         .. "(otherwise that only happens when you log out).")
     PushButton(p, L, -132, 206, "Clear the log", function() if ns.ClearDebugLog then ns.ClearDebugLog() end end,
         "Clear", "Empties the log. Do this before a new test run.")
-    Note(p, R, -24, "How to send a log:\n\n1. Tick Debug mode (or type |cffffd200/ugly debug|r).\n2. Play - run the dungeon.\n"
-        .. "3. Type |cffffd200/ugly log save|r (or the button). The log is written to disk and can be read from there.\n"
-        .. "   Or: |cffffd200/ugly log|r, Ctrl+A, Ctrl+C and paste it.\n\n"
+    Note(p, R, -24, "How to report a bug:\n\n1. Type |cffffd200/ugly log|r (or Show the log) and press Ctrl+C.\n"
+        .. "2. Type |cffffd200/ugly discord|r for the link to our Discord.\n"
+        .. "3. Start a post in |cffffd200bug-reports|r, paste the log with Ctrl+V and say what you were doing.\n\n"
+        .. "UglyUI's own errors are always logged, you don't need Debug mode for that.\n\n"
         .. "The log is also saved to your SavedVariables file when you log out or /reload:\n"
         .. "|cffaaaaaaWorld of Warcraft\\_forever_\\WTF\\Account\\<account>\\SavedVariables\\UglyUI.lua|r\n\n"
         .. "Repeated errors are counted instead of listed over and over. Debug mode stays on until you turn it off.")
@@ -2585,12 +2586,12 @@ PAGES[#PAGES + 1] = { "Missions", function(p)
     Heading(p, L, -6, "Missions")
     Note(p, L, -24, "One goal at a time. The overlay tells you what to do right now until you hit it, then asks what's next.", 236)
     PushButton(p, L, -66, 206, "Pick a mission", function() if ns.ShowMissions then ns.ShowMissions() end end, "Pick a mission",
-        "Level up, make gold, quest after quest, gather materials, a dungeon run or a town run.")
+        "Level up, make gold, quest after quest, gather materials, collect flight points, a dungeon run or a town run.")
     PushButton(p, L, -94, 206, "Stop the mission", function() if ns.MissionStop then ns.MissionStop() end end, "Stop", "Turns the overlay off.")
     Heading(p, L, -128, "The overlay")
     Stepper(p, L, -148, "Scale", "mission.scale", 0.05, 0.5, 2, "%.2f", "Size of the overlay.")
     Stepper(p, L, -174, "Opacity", "mission.alpha", 0.05, 0.2, 1, "%.2f", "How solid the overlay is.")
-    Checkbox(p, L, -204, "Pointer", "mission.pointer", "The arrow on the overlay that points where to go. The waypoint arrow is separate and does its own thing.")
+    Checkbox(p, L, -204, "Pointer", "mission.pointer", "The arrow on the overlay that points where to go.")
     Checkbox(p, L, -228, "Fade in combat", "mission.dimCombat", "The overlay goes mostly see-through while you fight.")
     Checkbox(p, L, -252, "Big text on every new step", "mission.splash", "GO TO ... in big letters mid-screen when there's something new to do.")
     Checkbox(p, L, -276, "Sounds", "mission.sound", "A sound for new steps and finished goals.")
@@ -2598,12 +2599,15 @@ PAGES[#PAGES + 1] = { "Missions", function(p)
     Checkbox(p, L, -328, "Dots on the world map", "mission.mapTrail", "Breadcrumb dots from you to where you're going. Gathering missions show the whole loop.")
     Checkbox(p, L, -352, "Dots on the minimap", "mission.miniTrail", "The same trail on the minimap.")
     Checkbox(p, L, -376, "Send me to sell when bags are full", "mission.bagStop", "With one bag slot left, the mission takes you to a vendor first, then carries on.")
+    Checkbox(p, L, -424, "Escorts come first", "mission.escort", "When you accept an escort quest, the mission switches to keeping them alive until it's done, then carries on.")
+    Checkbox(p, L, -400, "Waypoint arrow follows the mission", "mission.arrow", "The waypoint arrow points at the same quest or spot as the mission. A map pin you place still comes first, and clicking a quest in the tracker makes the mission do that one next.")
     Heading(p, R, -6, "Good to know")
     Note(p, R, -24, "|cffffd200/umission|r (or |cffffd200/ugo|r) opens the list, |cffffd200/ugo skip|r takes the next best spot, |cffffd200/ugo stop|r ends it.\n\n"
         .. "Put your mouse on the overlay for Skip, Pin it, Change and Stop. Unlock your bars to drag it somewhere else.\n\n"
         .. "The trail is a straight line: it doesn't know about mountains. It sends you by flight path when you know one at both ends.\n\n"
         .. "Spots come from the classic world, so a few may have moved in Forever. Skip the ones that are off.\n\n"
-        .. "It only adds to your screen. Your tracker, waypoint arrow and map pins keep working the way they did.")
+        .. "Flight points: it takes the route with the least travel in all. Click a stop on the overlay, or a flight point on the world map, to go there next.\n\n"
+        .. "It only adds to your screen. The waypoint arrow follows the mission; a map pin of yours comes first. Click a quest in the tracker to do that one next.")
 end }
 
 PAGES[#PAGES + 1] = { "XP & Focus", function(p)
@@ -3097,7 +3101,7 @@ local HELP = table.concat({
     Q("I turned a module off but it's still there") .. "Modules finish unloading after a /reload - the Modules tab has a button for it.",
     Q("My scroll wheel stopped zooming the camera") .. "The mouse bar uses it. Mouse tab > untick the Plain set, or turn the mouse bar off.",
     Q("I saw an error in chat") .. "UglyUI prints errors with the name of the part that failed instead of breaking everything. Copy the line and post it on our Discord (/ugly discord).",
-    Q("Errors keep popping up / I want to send a bug report") .. "Debug tab (or /ugly debug): errors are logged quietly instead of popping up. Afterwards /ugly log shows the log to copy. Post it in bug-reports on our Discord (/ugly discord).",
+    Q("Errors keep popping up / I want to send a bug report") .. "UglyUI writes its own errors down by itself. Type /ugly log, press Ctrl+C, then paste it in bug-reports on our Discord (/ugly discord has the link) and say what you were doing. If errors still pop up, they come from another addon: /ugly debug hides those too.",
     Q("Something says 'blocked'") .. "WoW stopped an action that isn't allowed in combat or for addons. Changes made in combat are applied when combat ends.",
 }, "\n\n")
 

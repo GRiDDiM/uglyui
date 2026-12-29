@@ -52,7 +52,7 @@ end
 
 local function Record(kind, msg, stack)
     msg = tostring(msg or "?")
-    local key = kind .. "|" .. msg
+    local key = kind .. "|" .. msg:gsub("NamePlate%d+", "NamePlate#")   -- the same problem on 40 nameplates is one entry
     local e = index[key]
     if e then
         e.count = e.count + 1
@@ -77,13 +77,26 @@ end
 ---------------------------------------------------------------------------
 -- Lua error handler
 ---------------------------------------------------------------------------
-local inHandler = false
+local inHandler, toldOnce = false, false
+local function TellOnce()
+    if toldOnce or enabled or not ns.P then return end
+    toldOnce = true
+    ns.P("something in UglyUI hit a snag. It's written down, so you can keep playing. To get it fixed, type |cffffd200/ugly log|r, press Ctrl+C and paste it in bug-reports on our Discord (|cffffd200/ugly discord|r).")
+end
 local function Handler(msg, ...)
     if not inHandler then
         inHandler = true
         local stack = debugstack and SafeCall(debugstack, 3) or nil
         pcall(Record, "error", msg, stack)
         inHandler = false
+        -- our own errors never pop up on screen, debug mode or not: they're in the log, and you get told once
+        if not enabled then
+            local ok, ours = pcall(IsOurs, tostring(msg), stack)
+            if ok and ours then
+                TellOnce()
+                return
+            end
+        end
     end
     if enabled then return end             -- swallowed: logged, nothing on screen
     if origHandler then return origHandler(msg, ...) end
@@ -133,7 +146,7 @@ function ns.SetDebug(on)
     end
     if ns.P then
         ns.P(enabled and "debug mode |cff55ff55ON|r - errors are logged quietly. /ugly log shows them."
-            or "debug mode |cffff5555OFF|r - errors show normally again. Type |cffffd200/ugly log save|r to write the log to disk now.")
+            or "debug mode |cffff5555OFF|r - other addons' errors show normally again. Type |cffffd200/ugly log save|r to write the log to disk now.")
     end
     if ns.RefreshConfig then pcall(ns.RefreshConfig) end
 end
@@ -183,7 +196,7 @@ end
 local KIND_LABEL = { error = "LUA ERROR", caught = "CAUGHT", blocked = "BLOCKED", forbidden = "BLIZZARD-ONLY",
                      warning = "WARNING", note = "NOTE" }
 
-function ns.DebugLogText()
+function ns.DebugLogText(oursOnly)
     local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
     local ver = SafeCall(getMeta, ADDON, "Version") or "?"
     local build, _, _, iface = "?", nil, nil, "?"
@@ -200,7 +213,11 @@ function ns.DebugLogText()
     local errs, ours = ns.DebugCount()
     lines[#lines + 1] = ("%d problems logged, %d of them mention UglyUI."):format(errs, ours)
     lines[#lines + 1] = ""
-    for i, e in ipairs(Entries()) do
+    if oursOnly and ours > 0 and ours < errs then
+        lines[#lines] = "(only the UglyUI ones are shown here)"
+        lines[#lines + 1] = ""
+    else oursOnly = false end
+    for i, e in ipairs(Entries()) do if e.ours or not oursOnly then
         local head = ("#%d %s%s  x%d  %s - %s  (%s)"):format(i, KIND_LABEL[e.kind] or e.kind, e.ours and " [UglyUI]" or "",
             e.count, e.first, e.last, e.where or "?")
         lines[#lines + 1] = head
@@ -209,7 +226,7 @@ function ns.DebugLogText()
             for l in e.stack:gmatch("[^\n]+") do lines[#lines + 1] = "      " .. l end
         end
         lines[#lines + 1] = ""
-    end
+    end end
     if errs == 0 then lines[#lines + 1] = "Nothing logged yet." end
     return table.concat(lines, "\n")
 end
@@ -225,12 +242,27 @@ function ns.SaveDebugLog()
 end
 
 function ns.ShowDebugLog()
-    local text = ns.DebugLogText()
+    local text = "What I was doing: \n\n" .. ns.DebugLogText(true)
     if ns.ShowCopyBox then
-        ns.ShowCopyBox("UglyUI debug log - Ctrl+A then Ctrl+C to copy, paste it to Claude", text)
+        ns.ShowCopyBox("1. Ctrl+C copies it.  2. Post it in bug-reports: |cffffd200discord.gg/WZ5FwX98DS|r  (/ugly discord)", text)
     else
         print(text)
     end
+end
+
+---------------------------------------------------------------------------
+-- "<addon> has been blocked from an action only available to the Blizzard UI" (with a Disable button):
+-- never shown for our own addons, it's in the log. Other addons' popups are left alone.
+---------------------------------------------------------------------------
+local FORBIDDEN = "ADDON_ACTION_FORBIDDEN"
+local function OurAddon(name)
+    return type(name) == "string" and (name:find("^Ugly") or name:find("^Uggo")) and true or false
+end
+local function HideForbidden() if StaticPopup_Hide then pcall(StaticPopup_Hide, FORBIDDEN) end end
+if hooksecurefunc and StaticPopup_Show then
+    hooksecurefunc("StaticPopup_Show", function(which, name)
+        if which == FORBIDDEN and OurAddon(name) then HideForbidden() end
+    end)
 end
 
 ---------------------------------------------------------------------------
@@ -274,7 +306,10 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
         local kind = event == "ADDON_ACTION_BLOCKED" and "blocked" or "forbidden"
         local msg = ("%s tried to call %s"):format(tostring(a1), tostring(a2))
         local e = Record(kind, msg, debugstack and SafeCall(debugstack, 2) or nil)
-        if e and type(a1) == "string" and a1:find("^UglyUI") then e.ours = true end
+        if OurAddon(a1) then
+            if e then e.ours = true end
+            if kind == "forbidden" then TellOnce() end
+        end
     elseif event == "LUA_WARNING" then
         local text = type(a2) == "string" and a2 or a1
         if enabled then pcall(Record, "warning", tostring(text)) end

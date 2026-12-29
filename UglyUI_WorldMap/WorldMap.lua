@@ -481,7 +481,7 @@ local function NodesFor(mapID)
                 local x, y
                 if n.position and n.position.GetXY then x, y = n.position:GetXY() end
                 if n.name and not Retired(n.name) and x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
-                    out[#out + 1] = { name = n.name, x = x, y = y, faction = FactionOf(n) }
+                    out[#out + 1] = { name = n.name, x = x, y = y, faction = FactionOf(n), undiscovered = n.isUndiscovered }
                 end
             end
         end
@@ -509,6 +509,44 @@ function ns.FlightNear(mapID, x, y)
         end
     end
     return best
+end
+
+-- for the flight point mission: { [short lowercase name] = true / false } for this character, and which continents
+-- a flight master has shown us. dots = the mission's list, for their maps.
+local function ShortName(name) return (tostring(name):lower():gsub(",.*$", ""):gsub("^the ", "")) end
+local undis, undisT = {}, -99
+function ns.FlightState(dots)
+    db = db or ns.GetDB()
+    local out, seen = {}, {}
+    if not (db and db.worldmap) then return out, seen end
+    local known = KnownList() or {}
+    -- some clients say for every flight point whether you've discovered it. Only trusted when it says "no" somewhere
+    -- and never contradicts what a flight master told us
+    if GetTime() - undisT > 20 then
+        undisT = GetTime()
+        local mine, maps, any, wrong = UnitFactionGroup and UnitFactionGroup("player"), {}, false, false
+        undis = {}
+        for _, v in ipairs(dots or {}) do
+            local m = v.fp and v.spot and v.spot.map
+            if m and not maps[m] then
+                maps[m] = true
+                for _, n in ipairs(NodesFor(m)) do
+                    local u = n.undiscovered
+                    if type(u) == "boolean" and not (ns.IsSecret and ns.IsSecret(u)) and (n.faction == mine or n.faction == "Neutral") then
+                        if u then any = true elseif known[n.name] == false then wrong = true end
+                        undis[ShortName(n.name)] = not u
+                    end
+                end
+            end
+        end
+        if wrong or not any then undis = {} end
+    end
+    for k, v in pairs(undis) do out[k] = v end
+    for name, v in pairs(known) do if v or out[ShortName(name)] == nil then out[ShortName(name)] = v end end
+    local W = db.worldmap
+    for c in pairs(type(W.fpSeen) == "table" and W.fpSeen[CharKey()] or {}) do seen[c] = true end
+    if next(undis) then seen[0], seen[1] = true, true end
+    return out, seen
 end
 
 local function PinAt(mapID, x, y)
@@ -540,12 +578,16 @@ local function FpPin(canvas, i)
         if self.state == "known" then GameTooltip:AddLine("Flight path - you have this one", 0.3, 1, 0.3)
         elseif self.state == "unknown" then GameTooltip:AddLine("Flight path - not learned yet: talk to its flight master", 0.75, 0.75, 0.75, true)
         else GameTooltip:AddLine("Flight path (talk to a flight master on this continent and UglyUI marks which ones you have)", 1, 1, 1, true) end
+        if self.state ~= "known" and UglyUICharDB and UglyUICharDB.mission and UglyUICharDB.mission.kind == "flights" then
+            GameTooltip:AddLine("Click: your flight point mission goes here next.", 0.3, 0.9, 0.85, true)
+        end
         if n.faction ~= "Neutral" then GameTooltip:AddLine(n.faction, n.faction == "Horde" and 1 or 0.4, 0.4, n.faction == "Alliance" and 1 or 0.4) end
         GameTooltip:AddLine("Click: map pin here - the waypoint arrow points at it.", 0.7, 0.7, 0.75, true)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     b:SetScript("OnClick", function(self)
+        if self.n and self.state ~= "known" and ns.MissionFlightPick and ns.MissionFlightPick(self.n.name) then return end
         if self.n and self.mapID and PinAt(self.mapID, self.n.x, self.n.y) then
             ns.P(("pinned the %s flight master - follow the arrow."):format(self.n.name))
         end
@@ -636,7 +678,40 @@ local function TaxiOpened()
         if pos and pos.GetXY then x, y = pos:GetXY() end
         if ns.IsSecret and (ns.IsSecret(x) or ns.IsSecret(y)) then x = nil end
         if x and y then W.fpSpots[here] = { m = m, x = x, y = y, f = UnitFactionGroup and UnitFactionGroup("player") or "Neutral" } end
+        -- this continent's list has been seen
+        if m and C_Map.GetWorldPosFromMapPos and CreateVector2D then
+            local ok, cont = pcall(C_Map.GetWorldPosFromMapPos, m, CreateVector2D(0.5, 0.5))
+            if ok and type(cont) == "number" and not (ns.IsSecret and ns.IsSecret(cont)) then
+                W.fpSeen = type(W.fpSeen) == "table" and W.fpSeen or {}
+                local k = CharKey()
+                W.fpSeen[k] = W.fpSeen[k] or {}
+                W.fpSeen[k][cont] = true
+            end
+        end
     end
+    if ns.MissionFlightsChanged then ns.MissionFlightsChanged() end
+end
+
+-- "New flight path discovered!": the closest flight master on this map just became yours (the flight map may not even open)
+local function TaxiLearned()
+    local m = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not m then return end
+    local mine, own = UnitFactionGroup and UnitFactionGroup("player"), {}
+    for _, n in ipairs(NodesFor(m)) do if n.faction == mine or n.faction == "Neutral" then own[#own + 1] = n end end
+    local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(m, "player")
+    local x, y
+    if pos and pos.GetXY then x, y = pos:GetXY() end
+    if ns.IsSecret and (ns.IsSecret(x) or ns.IsSecret(y)) then x = nil end
+    local best, bd
+    if x and y and (x > 0 or y > 0) then
+        for _, n in ipairs(own) do
+            local d = (n.x - x) ^ 2 + (n.y - y) ^ 2
+            if d < 0.004 and (not bd or d < bd) then best, bd = n, d end
+        end
+    elseif #own == 1 then best = own[1] end
+    if best then KnownList(true)[best.name] = true end
+    if ns.MissionFlightsChanged then ns.MissionFlightsChanged() end
+    if WM and WM:IsShown() then FlightPaths() end
 end
 
 local function Changed()
@@ -888,9 +963,15 @@ ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_LEVEL_UP")
 ev:RegisterEvent("TAXIMAP_OPENED")
-ev:SetScript("OnEvent", function(_, e)
+pcall(ev.RegisterEvent, ev, "UI_INFO_MESSAGE")
+ev:SetScript("OnEvent", function(_, e, a1, a2)
     if not db then return end
     if e == "TAXIMAP_OPENED" then pcall(TaxiOpened) return end
+    if e == "UI_INFO_MESSAGE" then
+        local msg = ns.Known(type(a2) == "string" and a2 or a1)
+        if msg and ERR_NEWTAXIPATH and msg == ERR_NEWTAXIPATH then pcall(TaxiLearned) end
+        return
+    end
     if e == "ADDON_LOADED" then if not built and WorldMapFrame then M.apply() end return end
     if e == "PLAYER_LEVEL_UP" then C_Timer.After(0.5, ZoneLevels) return end
     if e == "PLAYER_REGEN_DISABLED" and db.worldmap.enabled and db.worldmap.closeCombat and WM and WM:IsShown() then

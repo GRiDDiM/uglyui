@@ -348,7 +348,7 @@ local M = {
     defaults = {
         spec    = "Auto",   -- or one of your specs
         scale   = 1,        -- size of every helper
-        totems  = { scale = 1, elementColors = true, showEmpty = false, point = { "BOTTOM", "BOTTOM", -250, 130 } },
+        totems  = { onBar = true, scale = 1, elementColors = true, showEmpty = false, point = { "BOTTOM", "BOTTOM", -250, 130 } },
         imbue   = { scale = 1, warnSecs = 60, sound = false, point = { "BOTTOM", "BOTTOM", 250, 130 } },
         kit     = { scale = 1.5, point = { "BOTTOM", "BOTTOM", 0, 84 } },   -- see PlaceKit
         totemScale = 1.5,
@@ -661,7 +661,7 @@ local totems = {}
 if IS_SHAMAN then
     for slot = 1, 4 do
         local b = Icon(totemBar, 36, true, "UglyUITotem" .. slot)
-        b:RegisterForClicks("RightButtonUp")
+        b:RegisterForClicks("RightButtonUp", "RightButtonDown")   -- which one counts depends on the "cast on key down" setting
         b:SetAttribute("type2", "destroytotem")
         b:SetAttribute("totem-slot", slot)
         b.slot = slot
@@ -679,8 +679,87 @@ if IS_SHAMAN then
     end
 end
 
+-- the timers on the game's own totem bar: one see-through layer per button, clicks go through to the button
+local barTimers, onTotemBar = nil, false
+local TOTEM_ORDER = { 2, 1, 3, 4 }   -- the bar goes earth, fire, water, air
+local function BarTimer(i)
+    barTimers = barTimers or {}
+    local t, host = barTimers[i], _G["MultiCastSlotButton" .. i]
+    if t or not host or InCombatLockdown() then return t end
+    t = CreateFrame("Frame", nil, _G.UglyUITotemBar or host)
+    t:SetAllPoints(host)
+    t:SetFrameLevel(host:GetFrameLevel() + 20)
+    t:EnableMouse(false)
+    t.cd = CreateFrame("Cooldown", nil, t, "CooldownFrameTemplate")
+    t.cd:SetAllPoints()
+    t.cd:SetDrawEdge(false)
+    if t.cd.SetHideCountdownNumbers then t.cd:SetHideCountdownNumbers(true) end
+    local over = CreateFrame("Frame", nil, t)
+    over:SetAllPoints()
+    over:SetFrameLevel(t.cd:GetFrameLevel() + 2)
+    t.text = over:CreateFontString(nil, "OVERLAY")
+    t.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 11, "THICKOUTLINE")
+    t.text:SetPoint("BOTTOM", t, "BOTTOM", 0, 1)
+    -- a different totem down than the one on the button: show which, in the corner
+    t.other = over:CreateTexture(nil, "OVERLAY")
+    t.other:SetSize(13, 13)
+    t.other:SetPoint("TOPRIGHT", 2, 2)
+    t.other:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    t.slot = (type(SHAMAN_TOTEM_PRIORITIES) == "table" and SHAMAN_TOTEM_PRIORITIES[i]) or TOTEM_ORDER[i]
+    barTimers[i] = t
+    return t
+end
+local function ButtonIcon(i)   -- the picture on the bar right now (it has three pages of four)
+    for page = 0, 2 do
+        local b = _G["MultiCastActionButton" .. (page * 4 + i)]
+        if b and b:IsVisible() then
+            local ic = b.icon or _G["MultiCastActionButton" .. (page * 4 + i) .. "Icon"]
+            return ic and Known(ic:GetTexture())
+        end
+    end
+end
+local function UpdateBarTimers(now)
+    for i = 1, 4 do
+        local t = barTimers and barTimers[i] or onTotemBar and BarTimer(i) or nil
+        if t then
+            local have, _, start, dur, icon = GetTotemInfo(t.slot)
+            have, start, dur, icon = Known(have), Known(start), Known(dur), Known(icon)
+            if onTotemBar and have and type(dur) == "number" and dur > 0 and type(start) == "number" then
+                local left = start + dur - now
+                t.text:SetText(Remaining(math.max(0, left)))
+                if left < 10 then t.text:SetTextColor(1, 0.3, 0.25) else t.text:SetTextColor(1, 1, 1) end
+                if t.started ~= start then t.cd:SetCooldown(start, dur) t.started = start end
+                local mine = ButtonIcon(i)
+                local other = icon and mine and icon ~= mine
+                if other then t.other:SetTexture(icon) end
+                t.other:SetShown(other and true or false)
+                t:Show()
+            else
+                t.started = nil
+                t:Hide()
+            end
+        end
+    end
+end
+-- right-click a totem on the bar to dismiss it (outside combat, once)
+local dismissReady
+local function BarDismiss()
+    if dismissReady or InCombatLockdown() then return end
+    dismissReady = true
+    for n = 1, 12 do
+        local b = _G["MultiCastActionButton" .. n]
+        if b and b.SetAttribute then
+            local i = (n - 1) % 4 + 1
+            pcall(b.SetAttribute, b, "type2", "destroytotem")
+            pcall(b.SetAttribute, b, "totem-slot", (type(SHAMAN_TOTEM_PRIORITIES) == "table" and SHAMAN_TOTEM_PRIORITIES[i]) or TOTEM_ORDER[i])
+        end
+    end
+end
+
 local function UpdateTotems()
     if not GetTotemInfo then return end
+    UpdateBarTimers(GetTime())
+    if onTotemBar then return end
     local T = db.helpers.totems
     local now = GetTime()
     for slot, b in ipairs(totems) do
@@ -799,12 +878,18 @@ local function UpdateImbue()
     end
 end
 
+-- a pick you haven't learned yet: the best one you do know
+local function ImbueSpell(want)
+    if not IS_SHAMAN or not want or want == "" or Knows(want) then return want end
+    for _, n in ipairs({ "Windfury Weapon", "Flametongue Weapon", "Rockbiter Weapon" }) do if Knows(n) then return n end end
+    return want
+end
 -- point the click-to-apply buttons at this spec's choices (out of combat only)
 local function ImbueTargets()
     if InCombatLockdown() then return false end
     for i, b in ipairs(imbues) do
         local want = (i == 1) and Spec().imbueMH or Spec().imbueOH
-        if IS_ROGUE then b:SetAttribute("item", ns.FindPoison(want)) else b:SetAttribute("spell", want) end
+        if IS_ROGUE then b:SetAttribute("item", ns.FindPoison(want)) else b:SetAttribute("spell", ImbueSpell(want)) end
     end
     return true
 end
@@ -2587,6 +2672,25 @@ end
 -- If you moved the bar yourself in Edit Mode, the holder simply sits on it.
 local PlaceBarsSoon
 local totemHold
+-- timers: on the totem bar when it's there, otherwise the separate row (a low-level Shaman has no totem bar yet)
+local function PlaceTotemTimers()
+    if not IS_SHAMAN or InCombatLockdown() then return end
+    local f = _G.MultiCastActionBarFrame
+    local want = Spec().totems and true or false
+    onTotemBar = want and db.helpers.totems.onBar ~= false and f and f:IsShown() and _G.MultiCastSlotButton1 and true or false
+    if onTotemBar then BarDismiss() end
+    totemBar:SetShown(want and not onTotemBar)
+end
+-- the game hangs the recall button on the last totem, a few pixels too low: line it up with the others
+local function AlignRecall()
+    local r = _G.MultiCastRecallSpellButton
+    if not (totemHold and r) or InCombatLockdown() then return end
+    local f = _G.MultiCastActionBarFrame
+    local last = _G["MultiCastSlotButton" .. math.max(1, math.min(4, Known(f.numActiveSlots) or 4))]
+    if not last then return end
+    r:ClearAllPoints()
+    r:SetPoint("LEFT", last, "RIGHT", 8, 0)
+end
 local function PlaceTotemBar()
     local f = _G.MultiCastActionBarFrame
     if not (IS_SHAMAN and f and f.IsInDefaultPosition) or InCombatLockdown() then return end
@@ -2612,7 +2716,12 @@ local function PlaceTotemBar()
         end
         f:EnableMouse(false)     -- (the empty frame it leaves behind shouldn't catch clicks)
         f:HookScript("OnShow", function() PlaceBarsSoon() end)
+        f:HookScript("OnHide", function() PlaceBarsSoon() end)
+        if type(_G.MultiCastRecallSpellButton_Update) == "function" then
+            hooksecurefunc("MultiCastRecallSpellButton_Update", function() ns.Guard("Totem bar", AlignRecall) end)
+        end
     end
+    AlignRecall()
     local em = _G.EditModeManagerFrame
     totemHold:ClearAllPoints()
     if db.helpers.totemSpot == false or (em and (em.editModeActive or em:IsShown())) or not f:IsInDefaultPosition() then
@@ -2639,6 +2748,7 @@ end
 local function PlaceBars()
     if HAS_KIT then PlaceKit() end
     PlaceTotemBar()
+    PlaceTotemTimers()
     PlaceCds()
 end
 local barsSoon
@@ -2689,13 +2799,25 @@ function M.apply()
     PickSpec()
     wipe(knownCache)
     local H = db.helpers
+    -- Windfury Weapon (level 30) beats what you leveled with on your main hand. Switched once, when you know it; after that your pick stays
+    if IS_SHAMAN and not H.wfPick and Knows("Windfury Weapon") then
+        H.wfPick = true
+        local E = H.specs.Enhancement
+        if E and (E.imbueMH == "Flametongue Weapon" or E.imbueMH == "Rockbiter Weapon") then
+            local old = E.imbueMH
+            E.imbueMH = "Windfury Weapon"
+            if active == "Enhancement" then
+                ns.P(("you know |cffffd200Windfury Weapon|r, so it's your main hand imbue now instead of %s. Change it in |cffffd200/ugly|r > Helpers."):format(old))
+            end
+        end
+    end
     local S = Spec()
     local wp = H.procs.warnPoint or M.defaults.procs.warnPoint
     warnFrame:SetScale(H.scale or 1)
     warnFrame:ClearAllPoints()
     warnFrame:SetPoint(wp[1], UIParent, wp[2], wp[3], wp[4])
 
-    totemBar:SetShown(IS_SHAMAN and S.totems and true or false)
+    totemBar:SetShown(IS_SHAMAN and S.totems and not onTotemBar and true or false)
     totemBar:SetSize(4 * 42, 50)
     Place(totemBar, H.totems)
     for slot, b in ipairs(totems) do
@@ -2874,7 +2996,8 @@ function ns.HelperPage(tab)
         add("R", "check", "Totem bar above the XP bar", "helpers.totemSpot", "Puts the game's totem bar centered just above the XP bar. "
             .. "If you move it yourself in Edit Mode it stays where you put it.")
         add("R", "step", "Totem bar size", "helpers.totemScale", 0.1, 0.5, 3, "%.1f", "How big the game's totem bar is while it sits above the XP bar.")
-        add("R", "check", "Totem timers", base .. "totems", "Your four totems with time left. Right-click one to dismiss it.")
+        add("R", "check", "Totem timers", base .. "totems", "Time left on each totem. Right-click one to dismiss it.")
+        add("R", "check", "Timers on the totem bar", "helpers.totems.onBar", "Shows the time left right on the game's totem bar. Off = a separate row of totem icons you can move around.")
         add("R", "check", "Weapon imbue tracker", base .. "imbue", "Imbue time left; pulses when missing or low. Click it to cast your imbue.")
         add("R", "choice", "Main hand", base .. "imbueMH", ns.IMBUES, "Imbue cast when you click the main-hand icon.")
         add("R", "choice", "Off hand", base .. "imbueOH", ns.IMBUES, "Imbue cast when you click the off-hand icon (dual wield).")

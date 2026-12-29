@@ -455,8 +455,8 @@ local function Analyze()
     local keep = lastFocus and byName[lastFocus]
     if best and keep and keep ~= best and keep.score > 0 and keep.score * 1.1 >= best.score
        and not keep.isOther and not (Q.logSkipGroup and keep.isGroup) then best = keep end
-    -- you picked one yourself (/ufocus)
-    local mine = ns.FocusZone and ns.FocusZone()
+    -- you picked one yourself (/ufocus), or a quest mission is working through one
+    local mine = ns.FocusZone and ns.FocusZone() or ns.MissionZone and ns.MissionZone()
     if mine and byName[mine] and byName[mine].n > 0 then best = byName[mine] end
     local changed = (best and best.name) ~= lastFocus
     lastFocus = best and best.name

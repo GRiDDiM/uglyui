@@ -124,6 +124,7 @@ end
 -- Reading NPC IDs
 ---------------------------------------------------------------------------
 local function FromGUID(guid)
+    guid = ns.Known(guid)
     if type(guid) ~= "string" then return end
     local kind, _, _, _, zoneUID = strsplit("-", guid)
     if (kind == "Creature" or kind == "Vehicle") and zoneUID and zoneUID ~= "" and zoneUID ~= "0" then return zoneUID end

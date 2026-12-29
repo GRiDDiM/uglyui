@@ -31,33 +31,42 @@ local TREE_W = COLS * CELL + 20
 ---------------------------------------------------------------------------
 -- Builds: { name of talent, rank to reach }, in the order to take them
 ---------------------------------------------------------------------------
-local RESTO_20 = { { "Tidal Focus", 5 }, { "Totemic Focus", 5 }, { "Nature's Guidance", 3 }, { "Totemic Mastery", 1 },
-                   { "Ancestral Healing", 3 }, { "Improved Reincarnation", 2 }, { "Healing Grace", 1 } }
-local function Join(a, b) local t = {} for _, x in ipairs(a) do t[#t + 1] = x end for _, x in ipairs(b or {}) do t[#t + 1] = x end return t end
-
+-- WoW Forever's own trees (Dec 2026). enh = the mana-friendly leveling order from the big guides (two-hander);
+-- the others = the order most players take while leveling. tab = its tree, so the build follows the spec you're in.
 local BUILDS = {
     SHAMAN = {
-        { key = "enh", name = "Enhancement leveling", list = Join({
-            { "Ancestral Knowledge", 5 }, { "Thundering Strikes", 5 }, { "Improved Ghost Wolf", 2 },
-            { "Two-Handed Axes and Maces", 1 }, { "Enhancing Totems", 2 }, { "Flurry", 5 }, { "Elemental Weapons", 3 },
-            { "Anticipation", 2 }, { "Weapon Mastery", 5 }, { "Stormstrike", 1 } }, RESTO_20) },
-        { key = "ele", name = "Elemental leveling", list = Join({
-            { "Convection", 5 }, { "Concussion", 5 }, { "Call of Flame", 3 }, { "Elemental Focus", 1 },
-            { "Call of Thunder", 5 }, { "Improved Fire Totems", 2 }, { "Elemental Fury", 1 }, { "Storm Reach", 2 },
-            { "Reverberation", 1 }, { "Lightning Mastery", 5 }, { "Elemental Mastery", 1 } }, RESTO_20) },
-        { key = "resto", name = "Restoration", list = {
-            { "Improved Healing Wave", 5 }, { "Tidal Focus", 5 }, { "Ancestral Healing", 3 }, { "Totemic Focus", 5 },
-            { "Nature's Guidance", 3 }, { "Healing Focus", 5 }, { "Totemic Mastery", 1 }, { "Healing Grace", 3 },
-            { "Restorative Totems", 5 }, { "Tidal Mastery", 5 }, { "Nature's Swiftness", 1 }, { "Healing Way", 3 },
-            { "Purification", 5 }, { "Mana Tide Totem", 1 } } },
+        { key = "enh", tab = 2, name = "Enhancement leveling", list = {
+            { "Thundering Strikes", 5 }, { "Mental Dexterity", 3 }, { "Ancestral Knowledge", 2 }, { "Shamanistic Focus", 1 },
+            { "Anticipation", 3 }, { "Ancestral Knowledge", 3 }, { "Stormstrike", 1 }, { "Improved Ghost Wolf", 2 }, { "Flurry", 2 },
+            { "Improved Stormstrike", 2 }, { "Spirit Weapons", 1 }, { "Tidal Focus", 5 }, { "Mindfulness", 3 }, { "Mental Quickness", 2 },
+            { "Maelstrom Weapon", 1 }, { "Improved Reincarnation", 2 }, { "Water Shield", 1 }, { "Convection", 5 },
+            { "Elemental Devastation", 3 }, { "Call of Flame", 2 }, { "Elemental Focus", 1 }, { "Flurry", 5 } } },
+        { key = "ele", tab = 1, name = "Elemental leveling", list = {
+            { "Concussion", 5 }, { "Elemental Alacrity", 3 }, { "Call of Flame", 2 }, { "Convection", 5 }, { "Call of Flame", 3 },
+            { "Elemental Focus", 1 }, { "Eye of the Storm", 3 }, { "Lightning Overload", 3 }, { "Call of Thunder", 1 },
+            { "Elemental Reach", 1 }, { "Elemental Fury", 5 } } },
+        { key = "resto", tab = 3, name = "Restoration", list = {
+            { "Improved Healing Wave", 5 }, { "Mindfulness", 3 }, { "Tidal Focus", 5 }, { "Healing Focus", 3 }, { "Water Shield", 1 },
+            { "Ancestral Healing", 3 }, { "Mana Tide Totem", 1 }, { "Healing Way", 3 }, { "Nature's Swiftness", 1 },
+            { "Purification", 5 }, { "Tidal Mastery", 5 }, { "Restorative Totems", 5 }, { "Riptide", 1 },
+            { "Ancestral Knowledge", 5 }, { "Thundering Strikes", 5 } } },
     },
     ROGUE = {
-        { key = "combat", name = "Combat swords leveling", list = {
-            { "Improved Sinister Strike", 2 }, { "Lightning Reflexes", 3 }, { "Precision", 5 }, { "Deflection", 5 },
-            { "Dual Wield Specialization", 5 }, { "Sword Specialization", 5 }, { "Blade Flurry", 1 },
-            { "Weapon Expertise", 2 }, { "Aggression", 2 }, { "Adrenaline Rush", 1 },
-            { "Malice", 5 }, { "Murder", 2 }, { "Improved Eviscerate", 3 }, { "Ruthlessness", 3 },
-            { "Relentless Strikes", 1 }, { "Lethality", 5 }, { "Improved Slice and Dice", 1 } } },
+        { key = "combat", tab = 2, name = "Combat leveling", list = {
+            { "Efficient Strikes", 2 }, { "Coup de Grace", 3 }, { "Deflection", 3 }, { "Precision", 3 }, { "Riposte", 1 },
+            { "Composure", 2 }, { "Endurance", 2 }, { "Flawless Execution", 1 }, { "Aggression", 3 }, { "Weapon Expertise", 2 },
+            { "Blade Flurry", 1 }, { "Dual Wield Specialization", 2 }, { "Flash of Steel", 5 }, { "Hack and Slash", 5 },
+            { "Adrenaline Rush", 1 }, { "Malice", 5 }, { "Ruthlessness", 3 }, { "Improved Slice and Dice", 3 },
+            { "Lethality", 2 }, { "Vigor", 2 } } },
+        { key = "assa", tab = 1, name = "Assassination leveling", list = {
+            { "Malice", 5 }, { "Ruthlessness", 3 }, { "Improved Slice and Dice", 3 }, { "Vigor", 2 }, { "Lethality", 2 },
+            { "Vile Poisons", 5 }, { "Cold Blood", 1 }, { "Relentless Strikes", 5 }, { "Venom", 1 }, { "Seal Fate", 3 },
+            { "Mutilate", 1 }, { "Coup de Grace", 3 }, { "Lightning Reflexes", 2 }, { "Puncturing Wounds", 3 }, { "Precision", 1 } } },
+        { key = "sub", tab = 3, name = "Subtlety leveling", list = {
+            { "Opportunity", 5 }, { "Improved Ambush", 3 }, { "Dirty Deeds", 2 }, { "Serrated Blades", 3 }, { "Initiative", 3 },
+            { "Premeditation", 1 }, { "Ghostly Strike", 1 }, { "Elusiveness", 2 }, { "Camouflage", 3 }, { "Hemorrhage", 1 },
+            { "Preparation", 1 }, { "Boot Knife", 5 }, { "Efficient Strikes", 2 }, { "Coup de Grace", 3 }, { "Death Mark", 1 },
+            { "Precision", 3 }, { "Malice", 5 }, { "Improved Slice and Dice", 3 }, { "Ruthlessness", 3 }, { "Blood Splatter", 1 } } },
     },
 }
 
@@ -392,19 +401,35 @@ local function BuildList()
         if b.key == key then return b.list, b.name end
     end
     local first = (BUILDS[CLASS] or {})[1]
-    if key == nil and first then return first.list, first.name end
+    if key == nil and first then   -- not picked: the one for the tree you've put the most points in
+        local best, most = first, 0
+        for tab, tr in ipairs(trees) do
+            for _, b in ipairs(BUILDS[CLASS]) do
+                if b.tab == tab and (tr.spent or 0) > most then best, most = b, tr.spent end
+            end
+        end
+        return best.list, best.name
+    end
     if T.mine[CharKey()] then return T.mine[CharKey()], "My build" end
 end
 
+-- A point you left behind isn't suggested again and again: anything the build had more than 5 points ago counts as
+-- skipped on purpose, and only comes back when there's nothing else left in it. (Your own saved build is followed to the letter.)
+local BEHIND = 5
 local function Suggest()
-    local list = BuildList()
+    local list, name = BuildList()
     if not list then return end
-    for _, e in ipairs(list) do
-        local t = byName[e[1]]
-        if t and t.rank < e[2] then
-            local tr = trees[t.tab]
-            local pre = Pre(t)
-            if t.rank < t.max and tr.spent >= (t.tier - 1) * 5 and (not pre or pre.rank >= pre.max) then return t end
+    local spent = TotalSpent()
+    for pass = (name == "My build") and 2 or 1, 2 do
+        local at, seen = 0, {}
+        for _, e in ipairs(list) do
+            at = at + math.max(0, e[2] - (seen[e[1]] or 0))
+            seen[e[1]] = math.max(seen[e[1]] or 0, e[2])
+            local t = byName[e[1]]
+            if t and t.rank < e[2] and (pass == 2 or at > spent - BEHIND) then
+                local tr, pre = trees[t.tab], Pre(t)
+                if t.rank < t.max and tr.spent >= (t.tier - 1) * 5 and (not pre or pre.rank >= pre.max) then return t end
+            end
         end
     end
 end

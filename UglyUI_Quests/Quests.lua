@@ -423,6 +423,7 @@ T.head:SetScript("OnLeave", function() GameTooltip:Hide() end)
 -- Clicks, tooltip, menu
 ---------------------------------------------------------------------------
 local function PointAt(q)
+    if ns.MissionPickQuest and ns.MissionPickQuest(q.id) then Soon() return end   -- a quest mission does it next, arrow included
     if ns.ArrowSetQuest then
         if ns.ArrowQuest() == q.id then ns.ArrowSetQuest(nil) else ns.ArrowSetQuest(q.id) end
     elseif C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
@@ -1055,7 +1056,7 @@ local function Lighten(f, depth)
         if ty == "FontString" then
             -- gossip/greeting quest names carry their color inside the text ("|cff000000Title|r"),
             -- so SetTextColor can't reach them: rewrite dark codes to light ones
-            local txt = rg:GetText()
+            local txt = ns.Known(rg:GetText())
             if type(txt) == "string" and txt:find("|c", 1, true) then
                 local fixed = LightCodes(txt)
                 if fixed ~= txt then rg:SetText(fixed) end
@@ -1400,7 +1401,8 @@ ev:SetScript("OnEvent", function(_, e, a1, a2)
         C_Timer.After(0.05, function() ns.Guard("Quests", SkinNPC) end)
         return
     end
-    if e == "QUEST_ACCEPTED" and db.quests.enabled and db.quests.autoArrow and not (ns.FocusZone and ns.FocusZone()) then
+    if e == "QUEST_ACCEPTED" and db.quests.enabled and db.quests.autoArrow and not (ns.FocusZone and ns.FocusZone())
+       and not (ns.MissionOnQuests and ns.MissionOnQuests()) then
         local qid = a2 or a1
         if qid and qid > 30 and ns.ArrowSetQuest then
             C_Timer.After(0.5, function() ns.ArrowSetQuest(qid) end)

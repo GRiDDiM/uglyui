@@ -402,18 +402,20 @@ end
 
 -- is it standing over a mob on screen? Mobs aren't readable as 3D shapes, but their nameplates are on screen,
 -- and the mob's body is roughly under its plate. Only works for mobs that show a nameplate.
+local platesLocked   -- this client won't let addons measure nameplates (raised an error hundreds of times a minute)
+local function PlateBox(plate) return plate:GetWidth(), plate:GetEffectiveScale(), plate:GetCenter() end
 local function OverMob(sx, sy, size)
-    if not (C_NamePlate and C_NamePlate.GetNamePlates) then return false end
+    if platesLocked or not (C_NamePlate and C_NamePlate.GetNamePlates) then return false end
     local ok, plates = pcall(C_NamePlate.GetNamePlates)
     if not ok or type(plates) ~= "table" then return false end
     local us = UIParent:GetEffectiveScale()
     for _, plate in ipairs(plates) do
         if plate.IsVisible and plate:IsVisible() then
-            local cx, cy = plate:GetCenter()
-            local w = plate:GetWidth()
-            cx, cy, w = N(cx), N(cy), N(w)
-            if cx and cy and w then
-                local k = plate:GetEffectiveScale() / us
+            local okBox, w, sc, cx, cy = pcall(PlateBox, plate)
+            if not okBox then platesLocked = true return false end
+            cx, cy, w, sc = N(cx), N(cy), N(w), N(sc)
+            if cx and cy and w and sc then
+                local k = sc / us
                 cx, cy, w = cx * k, cy * k, w * k
                 local bodyTop, bodyBottom = cy, cy - w * 1.1
                 if math.abs(sx - cx) < w * 0.35 + size * 0.25 and sy < bodyTop and sy + size * 0.9 > bodyBottom then

@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.24-beta", lines = {
+        "|cffffd200Fixed a flood of Lua errors|r from the pets, plus several smaller ones. UglyUI's own errors don't pop up anymore. To report one: |cffffd200/ugly log|r, Ctrl+C, then paste it on our Discord (|cffffd200/ugly discord|r).",
+        "|cffffd200Flight points mission|r - collects the flight points you're missing by the quickest route. |cffffd200/umission|r",
+        "|cffffd200Missions follow your quests|r - they stay in the zone where you have the most, hand in on the way, and let escorts finish. The arrow, tracker and Uggo point at the same quest.",
+        "|cffffd200Totem timers|r are on the game's own totem bar now. Right-click a totem there to dismiss it.",
+        "|cffffd200Talent suggestions|r for Shaman and Rogue fit WoW Forever's trees now, and Shamans get a nudge to Windfury Weapon from level 30.",
+    } },
     { version = "1.5.23-beta", lines = {
         "|cffffd200Missions|r (|cffffd200/umission|r) - pick one goal: a level, gold, quests, materials, a dungeon or a town run. An overlay says where to go and what to do until you hit it, with a trail of dots on your maps.",
         "|cffffd200XP & focus|r (|cffffd200/uxp|r) - quests all over the place? |cffffd200/ufocus|r picks one zone and the tracker and arrow stick to it. Also grind spots, dungeon quest XP and XP an hour.",

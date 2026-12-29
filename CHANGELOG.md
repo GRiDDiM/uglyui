@@ -2,6 +2,17 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.24-beta (2026-12-29)
+New files, so restart the game fully after updating.
+- **Fixed a flood of Lua errors.** The pets kept measuring nameplates, which the game blocks. Several smaller errors in tooltips, gear scores, quests and fishing are fixed too.
+- **UglyUI's own errors don't pop up anymore**, and neither does the "UglyUI has been blocked" window. They're written down, and you get one chat line about it. To report one: `/ugly log`, Ctrl+C, then paste it in bug-reports on our Discord (`/ugly discord`). No debug mode needed.
+- **New mission: Flight points.** Collects the flight points you don't have yet, by the quickest route from where you are. Boats, the tram, your hearthstone and flights you own all count, and it replans as you go. Click one on the world map to do it next.
+- **Missions follow your quests.** Pick up a bunch in one zone and that becomes your hub until it's cleared. Quests are handed in on the way when that's quicker. The waypoint arrow, tracker, quest log star and Uggo all point at the same quest now, and clicking a quest makes it next. Your own map pin still comes first.
+- **Escort quests take over the mission** until they're done, so nothing sends you away in the middle of one. If it fails, it points you back to where you got it.
+- **Totem timers are on the game's own totem bar.** Right-click a totem there to dismiss it. The separate row only shows if you turn that off, and Totemic Recall lines up with the other buttons.
+- **Windfury Weapon from level 30:** the imbue tracker and reminder switch an Enhancement main hand from Flametongue or Rockbiter to it once. Change it back and it stays.
+- **New talent suggestions** for Shaman and Rogue, made for WoW Forever's trees. They match the spec you're playing and stop pushing a talent you've left behind.
+
 ## 1.5.23-beta (2026-12-27)
 New files, so restart the game fully after updating.
 - **New: Missions** (`/umission` or `/ugo`). Pick one goal: a level, gold, quest after quest, crafting materials, a dungeon or a town run. An overlay tells you where to go and what to do there until you hit it, with a goal bar, a pointer and a trail of dots on the world map and minimap. `/ugo skip` takes the next best spot, `/ugo stop` ends it.

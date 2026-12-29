@@ -69,7 +69,7 @@ ns.MODULE_LIST = {
     { key = "gold",     addon = "UglyUI_Gold",          name = "Gold farming", cat = "bags", under = "treasurer", data = "gold", default = true, from = "goals",
       icon = "Interface\\Icons\\INV_Misc_Coin_01", desc = "Where to farm at your level, which dungeons pay best solo and in a group, and a savings bar for training and riding. /ugold" },
     { key = "mission",  addon = "UglyUI_Mission",       name = "Missions", cat = "quests", data = "mission", default = true,
-      icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath", desc = "Pick one goal - a level, gold, quests, materials, a dungeon - and an overlay holds your hand until you hit it: GO TO this place FOR that, a goal bar, and breadcrumb dots on your maps. /umission" },
+      icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath", desc = "Pick one goal - a level, gold, quests, materials, flight points, a dungeon - and an overlay holds your hand until you hit it: GO TO this place FOR that, a goal bar, and breadcrumb dots on your maps. /umission" },
     { key = "xpfarm",   addon = "UglyUI_XPFarm",        name = "XP & focus", cat = "quests", data = "xpfarm", default = true,
       icon = "Interface\\Icons\\Spell_Holy_BlessingOfStrength", desc = "Quests all over the world? Focus on one zone and the tracker and arrow stick to it until it's done. Plus grind spots, dungeon quest XP and XP an hour. /uxp, /ufocus" },
     { key = "sidebars", addon = "UglyUI_Sidebars",      name = "Sidebars", cat = "bars", data = "sidebars", default = true,
@@ -741,14 +741,13 @@ local zoneIds = {}
 function ns.ZoneMapID(name)
     if not name then return end
     if zoneIds[name] ~= nil then return zoneIds[name] or nil end
-    local found
     local ZONE = Enum and Enum.UIMapType and Enum.UIMapType.Zone
-    for m = 1, 3000 do
+    for m = 1, 3000 do   -- one look through all maps remembers every zone, not just this one
         local i = C_Map.GetMapInfo and C_Map.GetMapInfo(m)
-        if i and i.name == name and (not ZONE or i.mapType == ZONE or i.mapType == (Enum.UIMapType.City or -1)) then found = m break end
+        if i and i.name and not zoneIds[i.name] and (not ZONE or i.mapType == ZONE or i.mapType == (Enum.UIMapType.City or -1)) then zoneIds[i.name] = m end
     end
-    zoneIds[name] = found or false
-    return found
+    zoneIds[name] = zoneIds[name] or false
+    return zoneIds[name] or nil
 end
 
 -- drop a map pin on an entrance and point the waypoint arrow at it; true when it worked

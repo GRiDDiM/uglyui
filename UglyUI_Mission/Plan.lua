@@ -257,15 +257,120 @@ local function Objectives(id)
     return out, left
 end
 
+-- the zone to work in. A zone is your hub (c.base) once you're actually in it with a few quests; then it stays until
+-- it's cleared out, unless you spend time somewhere that has more quests, or pick up a bunch somewhere new.
+-- A zone you haven't reached yet isn't sacred: more quests where you are, or a better pile elsewhere, wins right away.
+-- Your own /ufocus always wins.
+local HUB, DWELL = 3, 90
+local function PickZone(c, List)
+    if ns.FocusZone and ns.FocusZone() then return ns.FocusZone() end
+    local cur, here = c.zone, ZoneHere()
+    if UnitOnTaxi and ns.Truthy(UnitOnTaxi("player")) then c.hereZ = nil return cur end   -- just flying over
+    local by = {}
+    for _, z in ipairs((ns.QuestZoneInfo and ns.QuestZoneInfo() or {}).zones or {}) do
+        if z.n > 0 and not z.isOther and not z.isGroup then by[z.name] = z end
+    end
+    local now = GetTime()
+    if c.hereZ ~= here or not c.hereT or now < c.hereT then c.hereZ, c.hereT = here, now end
+    local m = cur and #List(cur) or 0
+    if here == cur then return cur end
+    local settled = c.base == cur and m > 0
+    local n = by[here] and #List(here) or 0
+    if n > 0 then
+        local got = c.got and c.got.z == here and now - c.got.t < 1200 and now >= c.got.t and c.got.n or 0
+        if n >= HUB and got >= HUB then return here end
+        if n > m and (not settled or now - c.hereT >= DWELL) then return here end
+    end
+    if cur and not settled then   -- still on the way there: is there a better pile by now?
+        local best, bn = by[cur], m
+        for name, z in pairs(by) do
+            local k = #List(name)
+            if k > bn and (not best or z.score > best.score) then best, bn = z, k end
+        end
+        return best and best.name or cur
+    end
+    return cur
+end
+
+-- how far a quest is, in yards along the ground as the crow flies, and where. Looked up fresh every 10 seconds.
+local qSpots = {}
+local function QuestAt(q)
+    local e, now = qSpots[q.id], GetTime()
+    local done = q.done and true or false
+    if not e or e.done ~= done or now < e.t or now - e.t > 10 then
+        local m, x, y
+        if ns.QuestSpot then m, x, y = ns.QuestSpot(q.id) end
+        e = { done = done, t = now, s = m and { map = m, mx = x, my = y } or nil }
+        if e.s then e.c, e.x, e.y = B.Locate(e.s) end
+        qSpots[q.id] = e
+    end
+    return e
+end
+local function QuestYards(q, me)
+    local e = QuestAt(q)
+    if e.c and me.cont and e.c == me.cont and me.wx then return math.sqrt((e.x - me.wx) ^ 2 + (e.y - me.wy) ^ 2) end
+end
+-- Hand in now, or do the next quest first? Compare the trips: handing in on the way costs (you -> hand-in -> quest)
+-- minus (you -> quest). Worth it when the hand-in is closer than the quest, or the detour is under 300 yards for each
+-- quest you can hand in there. Never pulls you off a spot you're already working.
+local WORK, DETOUR, HUBSIZE = 120, 300, 200
+local function HandInFirst(list, nxt, me)
+    local dn = nxt and QuestYards(nxt.q, me)
+    if dn and dn <= WORK then return end
+    local best, bs
+    for _, x in ipairs(list) do
+        if x.q.done then
+            local d, a = QuestYards(x.q, me), QuestAt(x.q)
+            if d then
+                local n = 0
+                for _, o in ipairs(list) do
+                    local b = o.q.done and QuestAt(o.q)
+                    if b and b.c == a.c and (b.x - a.x) ^ 2 + (b.y - a.y) ^ 2 <= HUBSIZE ^ 2 then n = n + 1 end
+                end
+                local detour = -1   -- the next quest is on another continent or nobody knows where: hand in first
+                if dn then
+                    local t = QuestAt(nxt.q)
+                    detour = d + math.sqrt((t.x - a.x) ^ 2 + (t.y - a.y) ^ 2) - dn
+                end
+                if (not dn or d <= dn or detour <= DETOUR * n) and (not bs or d < bs) then best, bs = x, d best.n = n end
+            end
+        end
+    end
+    return best
+end
+
 local function QuestStep(c, me)
     if not (ns.XPSteps and ns.XPBestZone) then return nil, "Missions need the XP & focus and Quest tracker modules for quests: switch them on in /ugly > Modules." end
     local function List(zone)
         local out = {}
-        for _, x in ipairs(zone and ns.XPSteps(zone) or {}) do if not Skipped(c, "q" .. x.q.id) then out[#out + 1] = x end end
+        local lvl, near = Level(), false
+        for _, x in ipairs(zone and ns.XPSteps(zone) or {}) do
+            local tooHard = not x.q.done and ((x.q.level or lvl) >= lvl + 5 or x.q.tag == 81 or x.q.tag == 62)   -- red, dungeon, raid: not now
+            if not tooHard and not Skipped(c, "q" .. x.q.id) and (x.q.done or not B.QuestFailed(x.q.id)) then
+                out[#out + 1] = x
+                if x.d < math.huge then near = true end
+            end
+        end
+        -- ones that send you to another part of the world wait until the rest is done and handed in
+        if near then
+            local first, last = {}, {}
+            for _, x in ipairs(out) do local t = (x.d == math.huge and not x.q.done) and last or first t[#t + 1] = x end
+            for _, x in ipairs(last) do first[#first + 1] = x end
+            out = first
+        end
         return out
     end
-    local zone = ns.FocusZone and ns.FocusZone() or c.zone
+    -- a quest you clicked yourself goes first, wherever it is; once it's finished (or gone) it's back to the plan
+    local picked
+    if c.pick then
+        for _, q in ipairs((ns.QuestZoneInfo and ns.QuestZoneInfo() or {}).quests or {}) do
+            if q.id == c.pick and (q.done and true or false) == c.pickDone and not Skipped(c, "q" .. q.id) then picked = { q = q, d = math.huge } end
+        end
+        if not picked then c.pick = nil end
+    end
+    local zone = PickZone(c, List)
     local list = List(zone)
+    if picked and #list == 0 then list = { picked } zone = zone or picked.q.zone and picked.q.zone.name end
     if #list == 0 then
         local I = ns.QuestZoneInfo and ns.QuestZoneInfo() or {}
         zone = nil
@@ -278,15 +383,42 @@ local function QuestStep(c, me)
         list = List(zone)
     end
     c.zone = zone
+    if #list >= HUB and c.base ~= zone and ZoneHere() == zone then
+        c.base, c.hub = zone, nil
+        ns.P(("|cffffd200%s|r is your quest hub now: %d quests. Clearing it out before moving on."):format(zone, #list))
+    end
     -- stay on the quest you're on until it's finished (or handed in), then take the next one
     local cur
     for _, x in ipairs(list) do
         if x.q.id == c.quest and (x.q.done and true or false) == (c.questDone or false) then cur = x end
     end
-    cur = cur or list[1]
+    -- just picked up new ones: start over from what's closest, unless you're right on top of the current one
+    if c.repick then
+        if cur and not (cur.d < 250 * 250) then cur = nil end
+        c.repick = nil
+    end
+    -- closest first, measured the same way for all of them; ones without a known spot keep their place at the end
+    if me.cont then
+        local pos = {}
+        for i, x in ipairs(list) do pos[x] = i x.y = QuestYards(x.q, me) end
+        table.sort(list, function(a, b)
+            local da, dd = a.q.done and 1 or 0, b.q.done and 1 or 0
+            local fa, fb = a.y and 0 or 1, b.y and 0 or 1
+            if fa ~= fb then return fa < fb end
+            if da ~= dd then return da < dd end
+            if a.y and b.y and a.y ~= b.y then return a.y < b.y end
+            return pos[a] < pos[b]
+        end)
+    end
+    if not picked and not (cur and cur.q.done) then
+        local handin = HandInFirst(list, cur or (not list[1].q.done and list[1]) or nil, me)
+        if handin then cur = handin c.handId, c.handN = cur.q.id, cur.n end
+    end
+    cur = picked or cur or list[1]
     local q = cur.q
     c.quest, c.questDone = q.id, q.done and true or false
-    local s = { key = "q" .. q.id, quest = q.id, zone = zone, radius = q.done and 35 or 90, count = #list }
+    local s = { key = "q" .. q.id, quest = q.id, title = q.title, zone = zone, radius = q.done and 35 or 90, count = #list,
+        tag = picked and "your pick" or #list > 1 and (c.base == zone and "clearing %s, %d left" or "%s, %d left"):format(zone, #list) or nil }
     if not c.spotQ or c.spotQ.id ~= q.id or c.spotQ.done ~= c.questDone or (GetTime() - c.spotQ.t) > 10 then
         local m, x, y
         if ns.QuestSpot then m, x, y = ns.QuestSpot(q.id) end
@@ -298,12 +430,16 @@ local function QuestStep(c, me)
     if q.done then
         s.goSub, s.here, s.hereSub = "TO HAND IN " .. q.title, "HAND IN YOUR QUEST", q.title
         s.todo = { { ("+%s XP"):format(Big(q.xp)) } }
+        if c.handId == q.id and #list > (c.handN or 1) then
+            s.hint = (c.handN or 1) > 1 and ("%d to hand in there. Quicker than coming back for them."):format(c.handN) or "Quicker than coming back for it."
+        end
         s.icon = "Interface\\GossipFrame\\ActiveQuestIcon"
     else
         local todo, first = Objectives(q.id)
         s.goSub, s.here, s.hereSub = "FOR " .. q.title, first and first:gsub("^%s+", "") or "DO THE QUEST", q.title
         s.todo = todo
         s.icon = "Interface\\GossipFrame\\AvailableQuestIcon"
+        if B.EscortOf(q.id) then s.hint = "Escort quest. If nobody's there, abandon it and take it again." end
         if q.tag == 1 then s.hint = "This one's a group quest: find a friend, or Skip it." end
     end
     s.next = list[1] == cur and list[2] or list[1]
@@ -668,6 +804,117 @@ K.town = {
 }
 
 ---------------------------------------------------------------------------
+-- Escorts: these start the moment you accept the quest, so while one runs nothing else matters (state in Char().escort)
+---------------------------------------------------------------------------
+local ESCORT = {   -- quest id -> who you walk with
+    [155] = "the Defias Traitor", [219] = "Corporal Keeshan", [435] = "Erland", [648] = "OOX-17/TN", [660] = "Kinelory", [665] = "Professor Phizzlethorpe",
+    [836] = "OOX-09/HL", [863] = "Wizzlecrank", [898] = "Gilthares Firebough", [938] = "Mist", [945] = "Therylune", [976] = "Feero", [994] = "Volcor",
+    [995] = "Volcor", [1144] = "Willix the Importer", [1222] = "Stinky", [1270] = "Stinky", [1393] = "Galen", [1440] = "Dalinda Malem", [2742] = "Rin'ji",
+    [2767] = "OOX-22/FE", [2904] = "Kernobee", [4121] = "Grark Lorkrub", [4245] = "A-Me 01", [4261] = "Arei", [4265] = "Raschal", [4491] = "Ringo",
+    [4770] = "Pao'ka Swiftmountain", [4904] = "Lakota Windsong", [5203] = "Arko'narin", [5321] = "Kerlonian Evershade", [5821] = "the Gizelton Caravan",
+    [5943] = "the Gizelton Caravan", [5944] = "Taelan Fordring", [6132] = "Melizza Brimbuzzle", [6403] = "Reginald Windsor", [6482] = "Ruul",
+    [6523] = "Kaya Flathoof", [6544] = "Torek", [6641] = "Muglash",
+}
+local GUARD = {    -- ... or who you stand and fight for
+    [667] = "Shakes O'Breen", [731] = "Prospector Remtravel", [1651] = "Daphne Stilwell", [3382] = "Captain Vanessa Beltis", [3525] = "Belnistrasz",
+    [3982] = "Gor'shak", [4901] = "Ranshalla", [4966] = "Kanati Greycloud", [5713] = "Sentinel Aynasha",
+}
+local escCache = {}
+-- who, guard?  Quests that aren't on the lists: "Escort Somebody ..." in the quest text
+function B.EscortOf(id)
+    if not id then return end
+    if ESCORT[id] then return ESCORT[id] end
+    if GUARD[id] then return GUARD[id], true end
+    if escCache[id] ~= nil then return escCache[id] or nil end
+    local text
+    pcall(function()
+        local i = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id) or GetQuestLogIndexByID and GetQuestLogIndexByID(id)
+        local _, o = GetQuestLogQuestText(i)
+        text = o
+    end)
+    text = ns.Known(text)
+    if type(text) ~= "string" or text == "" then return end   -- not loaded yet: ask again later
+    local who = text:match("^Escort ([^,%.!]+)") or text:match("^Safely escort ([^,%.!]+)")
+    if who then
+        for _, w in ipairs({ " to ", " from ", " out ", " back ", " through ", " past ", " safely", " across ", " until ", " as ", " while ", " on ", " and " }) do
+            local at = who:find(w, 1, true)
+            if at then who = who:sub(1, at - 1) end
+        end
+        if #who > 32 then who = "your friend" end
+    end
+    escCache[id] = who or false
+    return who
+end
+local function QuestFailed(id)
+    if C_QuestLog.IsFailed then
+        local ok, v = pcall(C_QuestLog.IsFailed, id)
+        if ok then return ns.Truthy(v) and true or false end
+    end
+    if GetQuestLogIndexByID and GetQuestLogTitle then
+        local ok, v = pcall(function() return (select(6, GetQuestLogTitle(GetQuestLogIndexByID(id)))) end)
+        return ok and N(v) == -1 or false
+    end
+    return false
+end
+B.QuestFailed = QuestFailed
+local function LogQuest(id)   -- on your quest log?, done?
+    local on, done
+    if C_QuestLog.IsOnQuest then local ok, v = pcall(C_QuestLog.IsOnQuest, id) on = ok and ns.Truthy(v) and true or false end
+    if C_QuestLog.IsComplete then local ok, v = pcall(C_QuestLog.IsComplete, id) done = ok and ns.Truthy(v) and true or false end
+    if on == nil or done == nil then
+        for _, q in ipairs((ns.QuestZoneInfo and ns.QuestZoneInfo() or {}).quests or {}) do
+            if q.id == id then if on == nil then on = true end if done == nil then done = q.done and true or false end end
+        end
+    end
+    return on or false, done or false
+end
+-- you just accepted a quest: is it an escort? Remembers where, in case it has to be done over
+function B.EscortStart(id, tries)
+    local who, guard = B.EscortOf(id)
+    if not who then
+        if (tries or 0) < 3 and escCache[id] == nil and C_Timer then   -- the quest text can be a moment late
+            C_Timer.After(0.7, function() if LogQuest(id) then B.EscortStart(id, (tries or 0) + 1) end end)
+        end
+        return
+    end
+    local ch = B.Char()
+    local ok, t = pcall(function() return C_QuestLog.GetTitleForQuestID(id) end)
+    local map, x, y = B.Me()
+    ch.escort = { id = id, who = who, guard = guard, t = time(), title = ok and ns.Known(t) or nil, m = x and map or nil, x = x, y = y }
+    if ch.mission and ch.mission.skip then ch.mission.skip["esc" .. id] = nil end
+    if ns.MissionRefresh then ns.MissionRefresh() end
+end
+local ESC_MAX = 1800
+local function EscortStep(c, me)
+    local ch = B.Char()
+    local e = ch.escort
+    if not e then return end
+    local age = time() - (e.t or 0)
+    local on, done = LogQuest(e.id)
+    if done or age < 0 or age > ESC_MAX or Skipped(c, "esc" .. e.id) then ch.escort = nil return end
+    local up = e.who:upper()
+    if not e.failed and on and QuestFailed(e.id) then e.failed, e.t = true, time() end
+    if e.failed then
+        if c.kind ~= "quest" and c.kind ~= "level" then ch.escort = nil return end   -- not what you're here for
+        return { key = "esc" .. e.id, phase = "|failed", title = e.title, radius = 40,
+            spot = e.m and { map = e.m, mx = e.x, my = e.y } or nil,
+            go = "GO BACK AND TRY AGAIN", goSub = "THE ESCORT FAILED: " .. up, here = "TAKE THE QUEST AGAIN", hereSub = e.title or ("find " .. e.who),
+            todo = { { "Abandon the failed quest", not on }, { "Take it again where you got it", false } },
+            hint = "They can take a few minutes to come back. Not worth it? Skip." }
+    end
+    if not on then
+        if age > 6 then ch.escort = nil return end   -- abandoned (right after you accept, the log can be a moment behind)
+    elseif age > 6 and UnitOnTaxi and ns.Truthy(UnitOnTaxi("player")) then ch.escort = nil return end   -- flew off
+    local todo = on and Objectives(e.id) or {}
+    if #todo == 0 then todo = { { "Get " .. e.who .. (e.guard and " through it alive" or " there alive"), false } } end
+    c.quest, c.questDone = e.id, false
+    return { key = "esc" .. e.id, quest = e.id, title = e.title, noTravel = true, escort = true,
+        here = (e.guard and "PROTECT " or "ESCORT ") .. up,
+        hereSub = e.guard and "stay put and fight off whatever comes" or "stay close and keep them alive", todo = todo,
+        tag = "escort", icon = "Interface\\Icons\\Ability_Rogue_Sprint", hint = "Nothing else to do until this is over. Lost them? Skip." }
+end
+
+---------------------------------------------------------------------------
 -- What to do right now: the mission's step, unless something more urgent comes first; then how to get there
 ---------------------------------------------------------------------------
 local WALK = 900   -- closer than this, just walk
@@ -677,6 +924,12 @@ local function Travel(s, me, c)
     if s.noTravel then s.arrived = true return s end
     local d, far = B.Dist(s.spot, me)
     s.dist = d
+    if s.legs then   -- it already knows how to get there (flight points)
+        s.arrived = d ~= nil and s.radius > 0 and d <= ((c.at == s.key) and s.radius * 1.7 or s.radius)
+        c.at = s.arrived and s.key or nil
+        s.lost = s.lost or not d
+        return s
+    end
     if far then
         s.go = "CROSS TO " .. (s.spot.cont == 0 and "THE EASTERN KINGDOMS" or s.spot.cont == 1 and "KALIMDOR" or "ANOTHER CONTINENT")
         s.goSub, s.hint, s.lost = s.goSub or "", "Take a boat or zeppelin (or your hearthstone, if it's set over there). Then this points the way.", true
@@ -739,6 +992,10 @@ function B.Now(c, opts)
         if not s.spot then s.here = s.go end
         return Travel(s, me, c), me
     end
+    if not opts or opts.escort ~= false then
+        local e = EscortStep(c, me)
+        if e then c.lastTodo = e.todo return Travel(e, me, c), me end
+    end
     local free = B.FreeSlots()
     if opts and opts.bagStop and c.kind ~= "town" and c.kind ~= "dungeon" then
         if free <= BAGSTOP then c.full = true elseif free >= 6 then c.full = nil end
@@ -753,6 +1010,7 @@ function B.Now(c, opts)
     if not s then return nil, me, err end
     c.lastTodo = s.todo
     if UnitOnTaxi and ns.Truthy(UnitOnTaxi("player")) then
+        if s.route then s.arrived = nil end
         s.go, s.goSub, s.taxi = "ENJOY THE FLIGHT", "next: " .. (s.go or ""):lower():gsub("^%l", string.upper), true
     end
     if not s.warn then

@@ -778,7 +778,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
         if unit == "target" and action == "WOUND" then
             local mine = (GetTime() - lastCast < 1.2) or (IsCurrentSpell and IsCurrentSpell(6603))
             if not mine then return end
-            local guid = UnitGUID("target")
+            local guid = ns.Known(UnitGUID("target"))   -- hidden in some places: can't be used as a key then
             if guid then damaged[guid] = true end
             if fight then fight.hits = fight.hits + 1 fight.dealt = fight.dealt + Num(amount) end
             Act()
@@ -814,7 +814,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
             return
         end
         if event == "UNIT_HEALTH" and unit ~= "target" then return end
-        local guid = UnitGUID("target")
+        local guid = ns.Known(UnitGUID("target"))   -- hidden in some places: can't be used as a key then
         if guid and damaged[guid] and UnitIsDead("target") then
             damaged[guid] = nil
             if fight then fight.kills = fight.kills + 1 end
