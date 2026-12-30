@@ -2,6 +2,15 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.25-beta (2026-12-29)
+- **Missions skip quests that are too low for you.** Quests 7 or more levels under you pay 60% of their XP or less, so a leveling mission leaves them out unless you're right next to one, and a questing mission does them last. Hand-ins and important quests always count. It tells you once which ones it left out, and clicking a quest in the tracker does it anyway. The switch is "Skip quests that are too low" in the Missions settings.
+- **Missions find more quest spots.** When the game doesn't mark a quest, they use the last spot it showed, a hand-in you've used before, the camp where its mobs live, or Uggo's notes if you have him. You get a note when the spot is a best guess.
+- **Smarter about what's closest.** If another quest is now less than half as far as the one you're heading to, the mission takes it first. Quests you just picked up are placed properly even when the game is slow to say where they are.
+- **The arrow finds quests in other zones** by also checking the zone they're listed under in your quest log.
+- **Quest XP estimates fixed:** quests pay in full until you're 5 levels above them, then 20% less per level.
+- **Gear scores fixed for crit and hit.** The game gives them as rating, and each point was being counted as a full 1%.
+- **The chat line about your layer changing is off now.** You can turn it back on in the settings, and it stays the way you leave it.
+
 ## 1.5.24-beta (2026-12-29)
 New files, so restart the game fully after updating.
 - **Fixed a flood of Lua errors.** The pets kept measuring nameplates, which the game blocks. Several smaller errors in tooltips, gear scores, quests and fishing are fixed too.

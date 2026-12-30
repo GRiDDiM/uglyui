@@ -127,13 +127,16 @@ local STAT_KEYS = {
 local TEXT_STATS = {
     { "damage and healing done by magical spells and effects by up to (%d+)", "SP" },
     { "healing done by spells and effects by up to (%d+)", "HEAL" },
-    { "chance to get a critical strike with spells by (%d+)%%", "CRIT" },
-    { "chance to get a critical strike by (%d+)%%", "CRIT" },
-    { "chance to hit with spells by (%d+)%%", "HIT" },
-    { "chance to hit by (%d+)%%", "HIT" },
+    { "chance to get a critical strike with spells by ([%d%.]+)%%", "CRIT" },
+    { "chance to get a critical strike by ([%d%.]+)%%", "CRIT" },
+    { "chance to hit with spells by ([%d%.]+)%%", "HIT" },
+    { "chance to hit by ([%d%.]+)%%", "HIT" },
     { "[Rr]estores (%d+) mana per 5 sec", "MP5" },
     { "%+(%d+) [Aa]ttack [Pp]ower", "AP" },
 }
+
+-- Crit and hit come from the game as rating ("+14 Critical Strike"), but our weights are per 1%.
+local RATING = { CRIT = 14, HIT = 10 }   -- rating for 1%
 
 local scanTip
 local function ScanTip()
@@ -208,12 +211,15 @@ local function Stats(link)
             end
         end
     end
+    local rated = {}
+    for k, per in pairs(RATING) do if out[k] then rated[k], out[k] = out[k] / per, nil end end
     for _, line in ipairs(TooltipLines(link)) do
         for _, p in ipairs(TEXT_STATS) do
             local n = line:match(p[1])
             if n and not out[p[2]] then out[p[2]] = tonumber(n) end
         end
     end
+    for k, pct in pairs(rated) do out[k] = out[k] or pct end   -- the tooltip's own % wins
     -- only cache once the item's data has loaded
     if GII(link) and Settle(link, out) then statCache[link] = out end
     return out

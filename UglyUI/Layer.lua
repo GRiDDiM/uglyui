@@ -14,7 +14,7 @@ local M = {
     key = "layer",
     defaults = {
         enabled = true,    -- the tag on the minimap
-        chat    = true,    -- a chat line when your layer changes in the same zone
+        chat    = false,   -- a chat line when your layer changes in the same zone
         seen    = {},      -- ["Realm:mapID"] = { { id = "zoneUID", t = time }, ... }
     },
 }
@@ -185,6 +185,7 @@ end
 function M.apply()
     db = ns.GetDB()
     if type(L().seen) ~= "table" then L().seen = {} end
+    if not L().chatOff then L().chatOff, L().chat = true, false end   -- was on by default: off once, then it stays as picked
     if not M.pruned then M.pruned = true Prune() end
     Show()
 end

@@ -15,7 +15,7 @@ local db
 local M = {
     key = "mission",
     defaults = {
-        enabled = true, scale = 1, alpha = 1, pointer = true, arrow = true, splash = true, sound = true, dimCombat = true, bagStop = true, escort = true,
+        enabled = true, scale = 1, alpha = 1, pointer = true, arrow = true, splash = true, sound = true, dimCombat = true, bagStop = true, escort = true, lowSkip = true,
         mapTrail = true, miniTrail = true, loginAsk = false, point = { "TOP", "TOP", 0, -30 },
     },
 }
@@ -993,7 +993,7 @@ ev:SetScript("OnEvent", function(_, e, a1, a2)
     if e == "QUEST_ACCEPTED" then   -- new quests: look again at what's closest, and at where your quests are
         local z, now = GetRealZoneText and GetRealZoneText() or "", GetTime()
         if not (c.got and c.got.z == z and now >= c.got.t and now - c.got.t < 1200) then c.got = { z = z, n = 0 } end
-        c.got.n, c.got.t, c.repick = c.got.n + 1, now, true
+        c.got.n, c.got.t, c.repick = c.got.n + 1, now, now
     end
     if e == "QUEST_TURNED_IN" and c.kind == "quest" then c.did = (c.did or 0) + 1 end
     -- gold: what you post at the auction house still counts; when the mail pays out, it turns into cash

@@ -151,6 +151,13 @@ local function ForcedSpot(id, pMap)
         local ok, m = pcall(C_QuestLog.GetQuestUiMapID, id)
         if ok and m and m ~= 0 and m ~= pMap then maps[#maps + 1] = m end
     end
+    -- and the zone it's listed under in the log (its map shows the quest even while you're somewhere else)
+    for _, q in ipairs((ns.QuestZoneInfo and ns.QuestZoneInfo() or {}).quests or {}) do
+        if q.id == id and q.zone and ns.ZoneMapID then
+            local m = ns.ZoneMapID(q.zone.name)
+            if m and m ~= maps[1] and m ~= maps[2] then maps[#maps + 1] = m end
+        end
+    end
     for _, m in ipairs(maps) do
         for _, s in ipairs(QuestsOnMap(m)) do if s[1] == id then return m, s[2], s[3] end end
     end

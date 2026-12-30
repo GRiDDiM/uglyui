@@ -9,6 +9,13 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.25-beta", lines = {
+        "|cffffd200Missions skip quests that are too low|r - 7 or more levels under you pays 60% of the XP or less. Click one in the tracker to do it anyway, or switch it off in the Missions settings.",
+        "|cffffd200Better quest spots|r - when the game doesn't mark a quest, missions use what they know to point you to the right area, and take a much closer quest first.",
+        "|cffffd200Gear scores|r count crit and hit rating properly now, so some items will score lower than before.",
+        "Quest XP estimates match the game: full pay until you're 5 levels above a quest, then 20% less per level.",
+        "The chat line about your |cffffd200layer|r changing is off now. You can turn it back on in the settings.",
+    } },
     { version = "1.5.24-beta", lines = {
         "|cffffd200Fixed a flood of Lua errors|r from the pets, plus several smaller ones. UglyUI's own errors don't pop up anymore. To report one: |cffffd200/ugly log|r, Ctrl+C, then paste it on our Discord (|cffffd200/ugly discord|r).",
         "|cffffd200Flight points mission|r - collects the flight points you're missing by the quickest route. |cffffd200/umission|r",

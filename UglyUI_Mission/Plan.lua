@@ -292,14 +292,57 @@ local function PickZone(c, List)
     return cur
 end
 
+-- Where a quest wants you: map, x, y, guess?  The game's own spot if it has one right now. If not: the spot it gave
+-- before, a hand-in you've used or Uggo knows, or the camp where the mobs in its objectives live.
+local function WhereIs(q)
+    local done = q.done and true or false
+    local ch = B.Char()
+    ch.spots = ch.spots or {}
+    local old = ch.spots[q.id]
+    local m, x, y
+    if ns.QuestSpot then m, x, y = ns.QuestSpot(q.id) end
+    if m and x and y then
+        if not old or old.d ~= done or old.m ~= m or math.abs(old.x - x) > 0.01 or math.abs(old.y - y) > 0.01 then
+            local n = 0
+            for _ in pairs(ch.spots) do n = n + 1 end
+            if n > 80 then ch.spots = {} end
+            ch.spots[q.id] = { m = m, x = x, y = y, d = done }
+        end
+        return m, x, y
+    end
+    if old and old.d == done then return old.m, old.x, old.y end
+    local note = ns.UGGO_QUESTS and ns.UGGO_QUESTS[q.id]
+    if done or (q.nObj or 0) == 0 then
+        local set = ns.GetDB and ns.GetDB()
+        local e = set and set.quests and set.quests.enders_db and set.quests.enders_db[q.id]
+        if e and e.m and e.x and e.y then return e.m, e.x, e.y, true end
+        e = note and note.e
+        local em = e and e[3] and e[4] and ns.ZoneMapID and ns.ZoneMapID(e[2])
+        if em then return em, e[3] / 100, e[4] / 100, true end
+    else
+        local ok, list = pcall(C_QuestLog.GetQuestObjectives, q.id)
+        for _, o in ipairs(ok and type(list) == "table" and list or {}) do
+            local t = not o.finished and ns.Known(o.text)
+            local mob = type(t) == "string" and (t:match("^%s*%d+/%d+%s+(.-)%s+slain") or t:match("^%s*(.-)%s+slain"))
+            if mob and #mob > 3 then
+                for _, e in ipairs(CAMPS) do
+                    if e[7]:find(mob, 1, true) and (not q.zone or q.zone.name == e[3]) then
+                        local cm = ns.ZoneMapID and ns.ZoneMapID(e[3])
+                        if cm then return cm, e[4] / 100, e[5] / 100, true end
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- how far a quest is, in yards along the ground as the crow flies, and where. Looked up fresh every 10 seconds.
 local qSpots = {}
 local function QuestAt(q)
     local e, now = qSpots[q.id], GetTime()
     local done = q.done and true or false
-    if not e or e.done ~= done or now < e.t or now - e.t > 10 then
-        local m, x, y
-        if ns.QuestSpot then m, x, y = ns.QuestSpot(q.id) end
+    if not e or e.done ~= done or now < e.t or now - e.t > (e.s and 10 or 1) then   -- a new quest's spot can come in a moment late
+        local m, x, y = WhereIs(q)
         e = { done = done, t = now, s = m and { map = m, mx = x, my = y } or nil }
         if e.s then e.c, e.x, e.y = B.Locate(e.s) end
         qSpots[q.id] = e
@@ -339,14 +382,30 @@ local function HandInFirst(list, nxt, me)
     return best
 end
 
+-- Too low to be worth a trip? Quests pay in full until you're 5 levels above them (green ones too), then 20% less per
+-- level, so at 7 levels under you it's 60% or less. Not when you're right next to it, or it leads somewhere important.
+local LOW, NEARBY = 7, 250
+local function TooLow(q)
+    local set = ns.GetDB and ns.GetDB()
+    if set and set.mission and set.mission.lowSkip == false then return false end
+    return not q.done and (q.level or 0) > 0 and Level() - q.level >= LOW and not (ns.QuestImportant and ns.QuestImportant(q.id))
+end
+
 local function QuestStep(c, me)
     if not (ns.XPSteps and ns.XPBestZone) then return nil, "Missions need the XP & focus and Quest tracker modules for quests: switch them on in /ugly > Modules." end
+    local left   -- the too-low ones the last List left out
     local function List(zone)
         local out = {}
+        left = {}
         local lvl, near = Level(), false
+        local drop = c.kind == "level" and not (ns.FocusZone and ns.FocusZone())
         for _, x in ipairs(zone and ns.XPSteps(zone) or {}) do
             local tooHard = not x.q.done and ((x.q.level or lvl) >= lvl + 5 or x.q.tag == 81 or x.q.tag == 62)   -- red, dungeon, raid: not now
             if not tooHard and not Skipped(c, "q" .. x.q.id) and (x.q.done or not B.QuestFailed(x.q.id)) then
+                x.low = TooLow(x.q) and c.lowOn ~= x.q.id and (QuestYards(x.q, me) or math.huge) > NEARBY
+            else tooHard = true end
+            if x.low and drop and not tooHard then left[#left + 1] = x.q end
+            if not tooHard and not (x.low and drop) then
                 out[#out + 1] = x
                 if x.d < math.huge then near = true end
             end
@@ -392,11 +451,7 @@ local function QuestStep(c, me)
     for _, x in ipairs(list) do
         if x.q.id == c.quest and (x.q.done and true or false) == (c.questDone or false) then cur = x end
     end
-    -- just picked up new ones: start over from what's closest, unless you're right on top of the current one
-    if c.repick then
-        if cur and not (cur.d < 250 * 250) then cur = nil end
-        c.repick = nil
-    end
+    if cur and cur.low then for _, x in ipairs(list) do if not x.low then cur = nil break end end end   -- better things to do
     -- closest first, measured the same way for all of them; ones without a known spot keep their place at the end
     if me.cont then
         local pos = {}
@@ -404,12 +459,24 @@ local function QuestStep(c, me)
         table.sort(list, function(a, b)
             local da, dd = a.q.done and 1 or 0, b.q.done and 1 or 0
             local fa, fb = a.y and 0 or 1, b.y and 0 or 1
+            if (a.low and 1 or 0) ~= (b.low and 1 or 0) then return not a.low end
             if fa ~= fb then return fa < fb end
             if da ~= dd then return da < dd end
             if a.y and b.y and a.y ~= b.y then return a.y < b.y end
             return pos[a] < pos[b]
         end)
     end
+    -- just picked up new ones: start over from what's closest, unless you're right on top of the current one. Keeps
+    -- looking for a bit, because the game says where a new quest is a moment after you accept it.
+    if c.repick then
+        local ago = type(c.repick) == "number" and GetTime() - c.repick or 99
+        if cur and (cur.y or math.huge) > NEARBY then cur = nil end
+        if ago < 0 or ago > 12 then c.repick = nil end
+    end
+    -- still on the way, and another one is less than half as far by now: take that one first (not halfway through one)
+    local n = list[1]
+    if cur and not cur.q.done and cur.y and n ~= cur and n.y and not n.q.done and not n.low
+        and cur.y > ((cur.q.frac or 0) > 0 and 600 or NEARBY) and n.y < cur.y / 2 and cur.y - n.y > 200 then cur = n end
     if not picked and not (cur and cur.q.done) then
         local handin = HandInFirst(list, cur or (not list[1].q.done and list[1]) or nil, me)
         if handin then cur = handin c.handId, c.handN = cur.q.id, cur.n end
@@ -417,12 +484,24 @@ local function QuestStep(c, me)
     cur = picked or cur or list[1]
     local q = cur.q
     c.quest, c.questDone = q.id, q.done and true or false
+    c.lowOn = TooLow(q) and q.id or nil   -- once you're on one, walking around it doesn't drop it
+    if c.kind == "level" then             -- say it once per quest
+        local names = {}
+        c.lowTold = c.lowTold or {}
+        List(zone)
+        for _, lq in ipairs(left) do
+            if lq.id ~= q.id and not c.lowTold[lq.id] then c.lowTold[lq.id] = true names[#names + 1] = lq.title end
+        end
+        if #names > 0 then
+            ns.P(("leaving out %d quest%s that pay%s too little XP at your level: %s. Click one in the tracker to do it anyway."):format(#names,
+                #names == 1 and "" or "s", #names == 1 and "s" or "", table.concat(names, ", ")))
+        end
+    end
     local s = { key = "q" .. q.id, quest = q.id, title = q.title, zone = zone, radius = q.done and 35 or 90, count = #list,
         tag = picked and "your pick" or #list > 1 and (c.base == zone and "clearing %s, %d left" or "%s, %d left"):format(zone, #list) or nil }
     if not c.spotQ or c.spotQ.id ~= q.id or c.spotQ.done ~= c.questDone or (GetTime() - c.spotQ.t) > 10 then
-        local m, x, y
-        if ns.QuestSpot then m, x, y = ns.QuestSpot(q.id) end
-        c.spotQ = { id = q.id, done = c.questDone, t = GetTime(), s = m and { map = m, mx = x, my = y } or nil }
+        local m, x, y, guess = WhereIs(q)
+        c.spotQ = { id = q.id, done = c.questDone, t = GetTime() - (m and 0 or 8), guess = guess, s = m and { map = m, mx = x, my = y } or nil }
     end
     s.spot = c.spotQ.s
     local where = s.spot and MapName(s.spot.map) or zone
@@ -444,7 +523,14 @@ local function QuestStep(c, me)
     end
     s.next = list[1] == cur and list[2] or list[1]
     if s.next and s.next ~= cur then s.hint = s.hint or ("After this: " .. s.next.q.title) end
-    if not s.spot then s.noTravel, s.hint = true, "The game doesn't say where this one is: read the quest text." end
+    if s.spot and c.spotQ.guess then s.hint = "The game doesn't mark this one. It should be around here." end
+    if not s.spot then
+        local note = ns.UGGO_QUESTS and ns.UGGO_QUESTS[q.id]
+        local e = note and (q.done or (q.nObj or 0) == 0) and note.e
+        if e and e[1] and e[2] then s.here, s.hereSub = "GO FIND " .. e[1], e[2] .. ", for " .. q.title end
+        s.noTravel = true
+        s.hint = note and note.h and (note.h:match("^(.-%.)%s") or note.h) or "The game doesn't say where this one is: read the quest text."
+    end
     return s
 end
 

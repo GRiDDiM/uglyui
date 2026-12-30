@@ -245,11 +245,9 @@ local function EstimateXP(level, p)
     level = (level and level > 0) and level or p
     local xp = 100 + 60 * level + 1.2 * level * level
     local under = p - level
-    if under >= 10 then xp = xp * 0.05
-    elseif under >= 5 then xp = xp * 0.2
-    elseif under >= 4 then xp = xp * 0.4
-    elseif under >= 3 then xp = xp * 0.6
-    elseif under >= 2 then xp = xp * 0.8 end
+    -- quests pay in full until you're 5 levels above them, then 20% less per level
+    if under >= 10 then xp = xp * 0.1
+    elseif under >= 6 then xp = xp * (1 - 0.2 * (under - 5)) end
     return math.floor(xp)
 end
 
