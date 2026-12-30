@@ -1,5 +1,10 @@
 # Ugly Uggo AI changelog
 
+## 1.0.10-beta
+- **41 more quests in his notes**, 463 in all. Mostly Desolace (both centaur sides, the Valley of Bones, the Gizelton caravan, Rackmore's treasure), the Shattered Necklace and Platinum Discs quests for Uldaman, and more Tiger, Panther and Raptor Mastery and The Bloodsail Buccaneers in Stranglethorn Vale. He says where to start, where to hand in and how to do it.
+- **Better details for 8 quests he already knew**, like hand-in spots and quest levels in Desolace.
+- **He knows what Arathi Echo is for now:** it's one of four Echoes for the Scarlet Banner camp decoration, any class can use it, and he has the order to use them in.
+
 ## 1.0.9-beta
 - **61 more quests in his notes**, 422 in all. Mostly Desolace (Centaur Bounty, Kodo Roundup, Sceptre of Light, the Vahlarriel chain and Carved Centaur Totems), the Badlands and Uldaman, and the Tiger, Panther and Raptor Mastery quests in Stranglethorn Vale. He says where to start, where to hand in and how to do it.
 - **He answers questions in combat now**, and the answer stays up instead of being covered by his combat calls.
