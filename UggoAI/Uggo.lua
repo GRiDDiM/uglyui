@@ -86,6 +86,10 @@ local ACT = {
     goals     = { "Attunements", function() Slash("UGLYUIGOALS", "") end },
     mission   = { "Pick a mission", function() Slash("UGLYUIMISSION", "") end },
     xp        = { "XP & focus", function() Slash("UGLYUIXP", "focus") end },
+    summons   = { "Get a ride", function() if ns.ShowBoard then ns.ShowBoard("summon", "find", true) end end },
+    eats      = { "Order some", function() if ns.ShowBoard then ns.ShowBoard("eats", "find", true) end end },
+    services  = { "Services", function() if ns.ShowBoard then ns.ShowBoard("service", nil, true) end end },
+    battles   = { "Find a battle", function() if ns.ShowBoard then ns.ShowBoard("battle", nil, true) end end },
     gold      = { "Gold farming", function() Slash("UGLYUIGOLD", "") end },
     games     = { "Play a game", function() Slash("UGLYUIGAMES", "") end },
     config    = { "Open settings", function() Slash("UGLYUI", "") end },
@@ -1079,7 +1083,7 @@ local function AuctionWorthy()
     local out = {}
     if not ns.AHPrice then return out end
     local seen = {}
-    for bag = 0, 4 do
+    for bag = 0, (ns.LastBag and ns.LastBag() or 4) do
         local n = (C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots)(bag) or 0
         for slot = 1, n do
             local id, count, bound
@@ -1087,7 +1091,8 @@ local function AuctionWorthy()
                 local t = C_Container.GetContainerItemInfo(bag, slot)
                 if t then id, count, bound = t.itemID, N(t.stackCount), t.isBound end
             end
-            if id and not bound and not seen[id] then
+            local call = id and type(ns.GetDB().treasurer) == "table" and ns.GetDB().treasurer.calls and ns.GetDB().treasurer.calls[id]
+            if id and not bound and not seen[id] and call ~= "keep" and call ~= "vendor" and not (ns.IsTool and ns.IsTool(id)) then
                 seen[id] = true
                 local p = ns.AHPrice(id)
                 local name, _, _, _, _, _, _, _, _, _, sell = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(id)
@@ -1236,6 +1241,11 @@ local function Picks(force)
         local wtxt = #where > 0 and (" (in " .. table.concat(where, ", ") .. ")") or ""
         Add(ctx == "town" and 75 or 40, "farturnins", ("%d quest%s ready to hand in somewhere else%s - worth the trip when you head back; %s."):format(
             #farDone, #farDone == 1 and "" or "s", wtxt, HearthText()), { PointAct(farDone[1], "Point at one"), "questlog" })
+    end
+
+    if ns.UggoPlacePick then
+        local s, k, t, a = ns.UggoPlacePick(ctx)
+        if s then Add(s, k, t, a) end
     end
 
     -- leveling
@@ -1635,11 +1645,11 @@ local function BagAsk(low)
     if not (info and numSlots and C_Container and C_Container.GetContainerItemInfo) then return end
     local c = { food = 0, drink = 0, pot = 0, elix = 0, band = 0, reag = 0, trade = 0, tradeKinds = 0, junk = 0, junkValue = 0, free = 0 }
     local seenTrade = {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for bag = 0, (ns.LastBag and ns.LastBag() or 4) do
         for slot = 1, (numSlots(bag) or 0) do
             local t = C_Container.GetContainerItemInfo(bag, slot)
             if not t or not t.itemID then
-                c.free = c.free + 1
+                if bag <= (NUM_BAG_SLOTS or 4) then c.free = c.free + 1 end
             else
                 local id, n = t.itemID, N(t.stackCount) or 1
                 local _, _, _, _, _, classID, subID = info(id)
@@ -1913,7 +1923,9 @@ local function Answer(q)
         if questText then return Direct(questText, questActs) end
     end
     if not bareNo then
-        local dunText, dunActs = DungeonAsk(low)
+        local dunText, dunActs
+        if ns.UggoPlaceAsk then dunText, dunActs = ns.UggoPlaceAsk(low) end   -- the new zones and dungeons (UggoPlaces.lua)
+        if not dunText then dunText, dunActs = DungeonAsk(low) end
         if dunText then return Direct(dunText, dunActs) end
         local live, liveActs = LiveAnswer(low)
         if not live then live = BagAsk(low) or PriceAsk(low) or LevelAsk(low) end
@@ -2428,6 +2440,12 @@ local function DungeonTips(lvl, quietCatchUp)
         local have = DungeonQuests(d[1])
         msg = ("%s is open to you now (%d-%d)! Its quests are spread around the world, not at the door - grab them before you go "
             .. "(your guild knows where, or look up its quest list). You have %d of its quests right now."):format(d[1], d[2], d[3], have)
+        local nt, na
+        if ns.UggoPlaceDungeon then nt, na = ns.UggoPlaceDungeon(d[1]) end
+        if nt then
+            if db.places and db.places.dungeons and #open == 1 then return end   -- the card says it already
+            msg, dalaran = nt, na and na[1]
+        end
         if #open > 1 then
             local more = {}
             for i = 2, math.min(4, #open) do more[#more + 1] = open[i][1] end
@@ -2436,7 +2454,7 @@ local function DungeonTips(lvl, quietCatchUp)
         for _, x in ipairs(open) do
             if x[1] == "City of Dalaran" then
                 local t, a = U.Dalaran(" City of Dalaran needs a key. ")
-                if t then msg = msg .. t dalaran = a and a[1] end
+                if t then msg = msg .. t dalaran = a and a[1] or dalaran end
             end
         end
     end

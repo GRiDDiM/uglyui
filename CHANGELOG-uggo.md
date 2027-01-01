@@ -1,5 +1,13 @@
 # Ugly Uggo AI changelog
 
+## 1.0.11-beta
+- **92 more quests in his notes**, 555 in all. Mostly Stranglethorn Vale (Colonel Kurzen, Bad Medicine, the Green Hills of Stranglethorn, Venture Company Mining, Water Elementals and Stoley's Debt) and the new Riverglades (Saving Sunnyglade, Foal Play, Bring Me His Head and more). He says where to start, where to hand in and how to do it.
+- **Better details for 12 quests he already knew**, like Blackrock Blockade, Crocs of the Sky and the hand-in spots for the Winter Veil quests.
+- **He knows the new zones and dungeons of WoW Forever** (needs UglyUI 1.5.26): ask him about the Riverglades, Shen'dralas, Mount Hyjal or a new dungeon, and he says when to go and how to get there.
+- **He knows the Ugly Board** (needs UglyUI 1.5.26): ask for a summon, conjured food and water, a crafter or a pet battle, and he has a button for it.
+- **6 new answers**, like getting a hidden minimap back, where the Greench roams and the Strahnbrad Mystery forge.
+- He leaves your tools and the items you've set to keep alone when he suggests what to sell.
+
 ## 1.0.10-beta
 - **41 more quests in his notes**, 463 in all. Mostly Desolace (both centaur sides, the Valley of Bones, the Gizelton caravan, Rackmore's treasure), the Shattered Necklace and Platinum Discs quests for Uldaman, and more Tiger, Panther and Raptor Mastery and The Bloodsail Buccaneers in Stranglethorn Vale. He says where to start, where to hand in and how to do it.
 - **Better details for 8 quests he already knew**, like hand-in spots and quest levels in Desolace.
