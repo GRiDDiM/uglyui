@@ -112,7 +112,7 @@ function ns.TreasurerTicker(max)
     if not (db and db.treasurer and db.treasurer.prices) then return {} end
     local out = {}
     for id, e in pairs(db.treasurer.prices) do
-        if e.prev and e.prev > 0 and e.p and (Now() - (e.t or 0)) < STALE then
+        if e.prev and e.prev > 0 and e.p and not e.w and (Now() - (e.t or 0)) < STALE then
             local name = GII(id)
             if name then
                 out[#out + 1] = { sym = Sym(name), name = name, price = e.p, pct = (e.p - e.prev) / e.prev * 100 }
@@ -148,7 +148,32 @@ local function Remember(id, unit)
         e = { p = unit }
         db.treasurer.prices[id] = e
     end
-    e.t = Now()
+    e.t, e.w = Now(), nil
+end
+-- The whole-auction-house scans (Vendor trash, Outliers) pass thousands of items by: keep every price they see.
+-- Gear comes back once per version ("of the Bear"...) and only the cheapest is kept, so for gear that's a rough price:
+-- fine for a tooltip, but it never replaces your own scan of it and never decides what gets sold.
+-- w = only ever seen this way (the price ticker leaves those out, it's about your own things).
+local function Versions(id)
+    local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local class = inst and select(6, inst(id))
+    return class == 2 or class == 4
+end
+function ns.AHRough(id)
+    local e = db and db.treasurer and db.treasurer.prices[id]
+    return e and e.w and Versions(id) or false
+end
+local function RememberWide(id, unit, run)
+    unit = ns.Known(unit)
+    if not (id and unit and unit > 0) or (run[id] and run[id] <= unit) then return end
+    run[id] = unit
+    local old = db.treasurer.prices[id]
+    local gear = Versions(id)
+    if gear and old and not old.w and Now() - (old.t or 0) < STALE then return end
+    local wide = gear or not old or old.w
+    Remember(id, unit)
+    db.treasurer.prices[id].w = wide or nil
+    db.treasurer.empty[id] = nil
 end
 
 ---------------------------------------------------------------------------
@@ -214,7 +239,7 @@ local function JudgeCall(e)
             or "some \"Scroll: ...\" items freeze the auction house when posted - this one hasn't posted fine yet. Vendor it, or Shift-click to try anyway"
         return
     end
-    local p = ns.AHPrice(e.id)
+    local p = not ns.AHRough(e.id) and ns.AHPrice(e.id) or nil
     e.ah = p
     e.vendorTotal = e.sell * e.count
     local tr = db.treasurer.tries[e.id]
@@ -258,7 +283,7 @@ function ns.TreasurerOld(id)
 end
 -- what you picked for an item beats the scan. Auction needs a price from a scan; try asks above vendor price.
 function ns.TreasurerPrice(e, call)
-    local p, tr = ns.AHPrice(e.id), db.treasurer.tries[e.id]
+    local p, tr = not ns.AHRough(e.id) and ns.AHPrice(e.id) or nil, db.treasurer.tries[e.id]
     local under = p and math.max(1, p - (db.treasurer.undercut or 1))
     if call == "auction" then return under end
     if under and under > e.sell then return under end
@@ -483,7 +508,7 @@ local function StartScan()
     for _, e in ipairs(SellableItems()) do
         local pr = db.treasurer.prices[e.id]
         local em = db.treasurer.empty[e.id]
-        local seen = math.max(pr and pr.t or 0, em or 0)
+        local seen = math.max(pr and not ns.AHRough(e.id) and pr.t or 0, em or 0)
         if fresh or seen == 0 or Now() - seen > 6 * 3600 then scan.queue[#scan.queue + 1] = e end
     end
     table.sort(scan.queue, function(a, b) return a.name < b.name end)
@@ -637,7 +662,7 @@ end
 -- a price for posting something the Treasurer wouldn't pick itself (you clicked its row)
 local function ForcePrice(e)
     if e.post then return e.post end
-    local p = ns.AHPrice(e.id)
+    local p = not ns.AHRough(e.id) and ns.AHPrice(e.id) or nil
     if p then return math.max(1, p - (db.treasurer.undercut or 1)) end
     return math.max(1, math.floor((e.sell or 0) * (db.treasurer.tryMult or 3)))
 end
@@ -1075,6 +1100,7 @@ barg = { running = false, pages = 0, list = {}, seen = {}, pending = {}, checked
 local function BargainFrom(r)
     local key = r and r.itemKey
     local id = key and key.itemID
+    if id then barg.low = barg.low or {} RememberWide(id, r.minPrice, barg.low) end
     if not id or barg.seen[id] then return end
     local name, link, quality, _, _, _, _, _, _, icon, sell, classID = GII(id)
     if not name then
@@ -1087,9 +1113,6 @@ local function BargainFrom(r)
     barg.seen[id] = true
     barg.checked = barg.checked + 1
     local price = r.minPrice or 0
-    -- recipes (patterns, plans...): remember what they go for, so the crafting helper can say
-    -- "on the auction house for ~2g" when it suggests learning one
-    if classID == 9 and price > 0 then Remember(id, price) end
     local profit = (sell or 0) - price
     if price > 0 and profit >= 1 then
         barg.list[#barg.list + 1] = { id = id, name = name, link = link, icon = icon, price = price, sell = sell,
@@ -1850,6 +1873,7 @@ local function T() return db.treasurer end
 local function Candidate(r)
     local key = r and r.itemKey
     local id = key and key.itemID
+    if id then outl.low = outl.low or {} RememberWide(id, r.minPrice, outl.low) end
     if not id or (r.totalQuantity or 0) < (T().outlierPosted or 4) then return end
     local sk = id .. ":" .. (key.itemSuffix or 0) .. ":" .. (key.itemLevel or 0)
     if outl.seen[sk] then return end
@@ -4983,6 +5007,19 @@ local function Ago(sec)
     if sec < 3600 then return "just now" elseif sec < 86400 then return math.floor(sec / 3600) .. "h ago" end
     return math.floor(sec / 86400) .. "d ago"
 end
+-- why there's no price, for things that could be sold at all
+local function NoPrice(tip, id)
+    local looked = db.treasurer.empty[id]
+    if looked then return ("nobody's selling |cff888888(%s)|r"):format(Ago(Now() - looked)) end
+    local name, _, _, _, _, _, _, _, _, _, _, classID, _, bind = GII(id)
+    if not name or classID == 12 or bind == 1 or bind == 4 or ns.IsToolItem(id) then return end
+    for i = 2, 7 do   -- already soulbound
+        local line = tip.GetName and tip:GetName() and _G[tip:GetName() .. "TextLeft" .. i]
+        local t = line and ns.Known(line:GetText())
+        if t and (t == ITEM_SOULBOUND or t == ITEM_BIND_QUEST or t == ITEM_CONJURED) then return end
+    end
+    return "|cff888888not scanned yet|r"
+end
 local function AddTip(tip)
     if not (db and db.treasurer.enabled and db.treasurer.tooltip) or not tip.GetItem then return end
     local _, link = tip:GetItem()
@@ -4993,8 +5030,15 @@ local function AddTip(tip)
         if shopDone then tip:AddLine(shopLine, 0.2, 1, 0.2) else tip:AddLine(shopLine, 1, 1, 1) end
     end
     local p, age, stale = ns.AHPrice(id)
-    if not p then if shopLine then tip:Show() end return end
-    tip:AddDoubleLine("|cff33ccffUglyUI|r Auction", ("%s%s |cff888888(%s)|r"):format(stale and "|cffaaaaaa" or "", Money(p), Ago(age)), 1, 1, 1, 1, 1, 1)
+    if not p then
+        local why = NoPrice(tip, id)
+        if why then tip:AddDoubleLine("|cff33ccffUglyUI|r Auction", why, 1, 1, 1, 1, 1, 1) end
+        if why or shopLine then tip:Show() end
+        return
+    end
+    local none = db.treasurer.empty[id]   -- a later scan found none of them up
+    none = none and Now() - none < age and ", none up " .. Ago(Now() - none) or ""
+    tip:AddDoubleLine("|cff33ccffUglyUI|r Auction", (ns.AHRough(id) and "from " or "") .. ("%s%s |cff888888(%s%s)|r"):format(stale and "|cffaaaaaa" or "", Money(p), Ago(age), none), 1, 1, 1, 1, 1, 1)
     tip:Show()
 end
 local function HookTips()

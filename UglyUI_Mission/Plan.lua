@@ -188,9 +188,28 @@ end
 local function Skipped(c, key) return c.skip and c.skip[key] end
 
 -- nearest vendor who repairs (a mailbox next door is worth a bit of a walk)
+-- Every repair vendor you open is remembered (mission.repairs, all your characters), so places missing from the list
+-- above fix themselves. One seen in person beats the list's spot for the same name.
+local function Repairs() local d = ns.GetDB and ns.GetDB() return d and d.mission and d.mission.repairs or {} end
+function B.SawRepairs(name, map, x, y)
+    local d = ns.GetDB and ns.GetDB()
+    if not (d and d.mission and type(name) == "string" and map and x and y) or name:find("Repair Bot", 1, true) then return end
+    d.mission.repairs = type(d.mission.repairs) == "table" and d.mission.repairs or {}
+    local key, side = name .. "@" .. map, Side()
+    local old = d.mission.repairs[key]
+    d.mission.repairs[key] = { n = name, m = map, x = x, y = y, s = old and old.s:find(side, 1, true) and old.s or (old and old.s or "") .. side }
+end
 local function RepairSpot(me)
     local side = Side()
-    local e = Pick(REPAIR, function(r)
+    local list, seen = {}, {}
+    for _, r in pairs(Repairs()) do
+        if r.s:find(side, 1, true) then
+            seen[r.n] = true
+            list[#list + 1] = { MapName(r.m) or "town", 0, 0, r.n, r.s, spot = { map = r.m, mx = r.x, my = r.y } }
+        end
+    end
+    for _, r in ipairs(REPAIR) do if not seen[r[4]] then list[#list + 1] = r end end
+    local e = Pick(list, function(r)
         if not r[5]:find(side, 1, true) then return end
         r.spot = r.spot or Spot(r[1], r[2], r[3])
         local d, far = B.Dist(r.spot, me)
@@ -294,8 +313,14 @@ end
 
 -- Where a quest wants you: map, x, y, guess?  The game's own spot if it has one right now. If not: the spot it gave
 -- before, a hand-in you've used or Uggo knows, or the camp where the mobs in its objectives live.
+-- HANDIN = hand-ins where the game's spot isn't where you end up: { map, x, y, tip }
+local HANDIN = {
+    [94618] = { 2548, 0.537, 0.664, "Feed the Lost Horse, by the river bend north of the Grange. Not there? Someone's escorting it: it's back in 1 to 5 minutes." },
+}
 local function WhereIs(q)
     local done = q.done and true or false
+    local fix = (done or (q.nObj or 0) == 0) and HANDIN[q.id]
+    if fix then return fix[1], fix[2], fix[3] end
     local ch = B.Char()
     ch.spots = ch.spots or {}
     local old = ch.spots[q.id]
@@ -532,6 +557,7 @@ local function QuestStep(c, me)
     s.next = list[1] == cur and list[2] or list[1]
     if s.next and s.next ~= cur then s.hint = s.hint or ("After this: " .. s.next.q.title) end
     if s.spot and c.spotQ.guess then s.hint = "The game doesn't mark this one. It should be around here." end
+    if (q.done or (q.nObj or 0) == 0) and HANDIN[q.id] then s.hint = HANDIN[q.id][4] end
     if not s.spot then
         local note = ns.UGGO_QUESTS and ns.UGGO_QUESTS[q.id]
         local e = note and (q.done or (q.nObj or 0) == 0) and note.e
@@ -1122,6 +1148,9 @@ function B.Now(c, opts)
     if UnitOnTaxi and ns.Truthy(UnitOnTaxi("player")) then
         if s.route then s.arrived = nil end
         s.go, s.goSub, s.taxi = "ENJOY THE FLIGHT", "next: " .. (s.go or ""):lower():gsub("^%l", string.upper), true
+        local left, to, sure = nil, nil, nil
+        if ns.FlightLeft then left, to, sure = ns.FlightLeft() end
+        if left and left > 0 then s.hint = ("Landing at %s in %s%s."):format(to, sure and "" or "about ", ns.FlightTime.Clock(left)) end
     end
     if not s.warn then
         if Durability() < 0.2 then s.warn = "Your gear is about to break: repair soon."

@@ -39,11 +39,16 @@ The core addon (`UglyUI`) gives you controller-style, mouse-wheel, touchpad and 
 | `UglyUI_WorldMap` | **World Map** — World map size, moving, fading, coordinates and map pins. |
 | `UglyUI_XPBar` | **Energy XP Bar** — Animated energy-tube XP and reputation bar. |
 | `UglyUI_Pets` | **Ugly Pets** — Uggo walks behind you (WoW-style 3D model), and you see other UglyUI players' pets beside their nameplates. |
+| `UglyUI_Cool` | **Super Cool** — Remember players who helped you out: a note, a tag and a heads-up when you meet them again. |
 | `UglyUI_Losers` | **Total Losers** — Mark players you never want to deal with again: ignored, chat hidden, invites and duels turned down. |
 
 ## Optional: Ugly Pets Pack
 
 **Ugly Pets Pack** (`UglyPets_Pack`) is a separate, optional download that needs UglyUI. It adds 19 more pets (Baby Maxwell, Biscuit, Gizmo, Ember, Sprout, Waddles, Bones, Ribbit, Gloop, Pip, Frosty, Hoot, Wraps, Nugget, Glimmer, Pebble, Bandit, Inky and Tick), **3v3 team pet battles** against other UglyUI players, and three practice **bosses** (Milktea, Mecha-Uggo, King Gloop): each pet has its own family, stats and three abilities, every pet has its own 3D arena, battles play out turn by turn with an animation, effect and sound for every ability, and you can practice against the computer. Right-click a player and pick *Challenge to pet battle*, or use `/upets battle`. It lives in this repo too and is released as its own CurseForge project; UglyUI works the same without it.
+
+## Optional: Ugly Announcer Pack
+
+**Ugly Announcer Pack** (`UglyAnnouncer_Pack`) is a separate, optional download that needs UglyUI. It gives the announcer real recorded arcade voices: combos, crits, finishers, victories, level-ups and GAME OVER. A stadium announcer talks outdoors, a monster in dungeons and a demon in raids, and they get wilder the longer you play. Without it, your computer's text-to-speech does the talking. It lives in this repo too and is released as its own CurseForge project.
 
 ## Install
 

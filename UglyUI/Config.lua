@@ -1862,7 +1862,7 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
     Note(p, L, -24, "Open the auction house and a Treasurer panel shows up next to it: scan your bags, see what each item "
         .. "is worth at auction vs a vendor, and post the good stuff with one click per auction.")
     Checkbox(p, L, -62, "Treasurer", "treasurer.enabled", "Turn the whole thing on or off.")
-    Checkbox(p, L, -86, "Auction price in tooltips", "treasurer.tooltip", "Adds the last scanned auction price (and how old it is) to item tooltips.")
+    Checkbox(p, L, -86, "Auction price in tooltips", "treasurer.tooltip", "Adds the last scanned auction price (and how old it is) to item tooltips, or why there is none. The Vendor trash and Outliers scans go through the whole auction house and save every price they see.")
     Heading(p, R, -226, "Outliers (button at the auction house)")
     Stepper(p, R, -246, "Under the usual price by %", "treasurer.outlierPct", 5, 10, 90, nil,
         "An outlier is a listing at least this much cheaper than what the rest of that item usually goes for. "
@@ -2184,18 +2184,34 @@ PAGES[#PAGES + 1] = { "Sound & Voice", function(p)
 
     Heading(p, L, -132, "Announcer voice")
     Checkbox(p, L, -150, "Announcer", "fun.voice.enabled",
-        "Arcade announcer lines (CRITICAL!, SUPER COMBO!, VICTORY!, LEVEL UP!) spoken with WoW's built-in text-to-speech voice.")
+        "Arcade announcer lines: CRITICAL!, SUPER COMBO!, VICTORY!, LEVEL UP!")
     Checkbox(p, L, -174, "Crits", "fun.voice.crits", "Call out crits.")
     Checkbox(p, L + 110, -174, "Combos", "fun.voice.combos", "Call out combo milestones.")
-    Checkbox(p, L, -198, "Victory", "fun.voice.victory", "Victory / Perfect!")
+    Checkbox(p, L, -198, "Victory", "fun.voice.victory", "Victory! / Perfect! / Game over")
+    Checkbox(p, R, -198, "Finishers", "fun.voice.finish", "KO!, FINISHED!, OVERKILL! or OBLITERATED! when you kill something at the end of a combo of 6, 10, 15 or 25.")
     Checkbox(p, L + 110, -198, "Level up", "fun.voice.levelup", "Level up!")
-    Stepper(p, L, -226, "Volume", "fun.voice.volume", 10, 0, 100, nil, "Announcer volume.")
-    Stepper(p, L, -252, "Speed", "fun.voice.rate", 1, -10, 10, nil, "Speaking speed (0 = normal, higher = faster).")
-    Stepper(p, L, -278, "Voice", "fun.voice.voice", 1, 1, 10, nil, "Which of your system's text-to-speech voices to use.")
-    PushButton(p, L, -308, 206, "Test announcer", function() ns.Say("Super combo!") end, "Test", "Speak a sample line.")
+    Stepper(p, L, -226, "Robot volume", "fun.voice.volume", 10, 0, 100, nil, "How loud the robot voice is. Recorded lines follow the game's master volume.")
+    Stepper(p, L, -252, "Robot speed", "fun.voice.rate", 1, -10, 10, nil, "How fast the robot talks (0 = normal, higher = faster).")
+    Stepper(p, L, -278, "Robot voice", "fun.voice.voice", 1, 1, 10, nil, "Which of your system's text-to-speech voices to use.")
+    Heading(p, R, -222, ns.announcerFile and "Who's talking" or "Who's talking (needs Ugly Announcer Pack)")
+    local who = " Arena: stadium announcer. Monster: deep and gravelly. Demon: deeper and slower. Robot: your computer's text-to-speech voice."
+    Choice(p, R, -242, 206, "Outdoors", "fun.voice.outdoors", ns.ANNOUNCERS, "Everywhere that isn't a dungeon or raid, battlegrounds too." .. who)
+    Choice(p, R, -268, 206, "Dungeons", "fun.voice.dungeons", ns.ANNOUNCERS, "In dungeons." .. who)
+    Choice(p, R, -294, 206, "Raids", "fun.voice.raids", ns.ANNOUNCERS, "In raids." .. who)
+    Checkbox(p, R, -324, "Gets wilder as you play", "fun.voice.hype", "More stutter, echo and bass the longer your session goes and the more you kill. Dungeons and raids start a step up. Starts over when you log in.")
+    local says, at = { "Ugly combo!", "Obliterated!", "Legendary!", "Game over" }, 0
+    PushButton(p, L, -308, 206, "Test announcer", function()
+        at = at + 1
+        local i = math.floor((at - 1) / 3) % #says + 1
+        local r = ns.Say(says[i], nil, (at - 1) % 3 + 1)
+        if r == "robot" and not ns.announcerFile then ns.P("that's the robot. For the real announcers, install |cffffd200Ugly Announcer Pack|r.") end
+        if r == "novoice" then ns.P("no text-to-speech voices found on this computer. Windows: Settings > Time & language > Speech.")
+        elseif r == "none" then ns.P("the game won't play text-to-speech right now.")
+        elseif not ns.GetDB().fun.voice.enabled then ns.P("that's how it sounds. Tick Announcer to hear it while you play.") end
+    end, "Test", "Click again and again: each line at all three levels, calm to wild, in the voice for where you are.")
     Note(p, R, -24, "Sounds play for UglyUI events only: procs and imbue warnings from the class helpers, combos, victories "
         .. "and level-ups from the Fanfare module, and button clicks. Hazard alarms and whispers have their own sound switches "
-        .. "on their tabs.\n\nThe announcer uses WoW's built-in text-to-speech voices from your computer.")
+        .. "on their tabs.\n\nThe announcer voices come with Ugly Announcer Pack, an addon of its own, and play at the game's master volume. Without it, your computer's text-to-speech does the talking.")
 end }
 
 
@@ -2496,7 +2512,7 @@ PAGES[#PAGES + 1] = { "Nameplates", function(p)
     Checkbox(p, R, -48, "Quest sparkle", "plates.questGlow", "A pulsing gold sparkle on those quest markers.")
     Checkbox(p, R, -72, "Cursor sparkle", "plates.cursorFX",
         "When your mouse finds something with quest progress (a mob or a clickable quest object), it sparkles with a quest marker.")
-    Checkbox(p, R, -96, "Cursor chime", "plates.cursorSound", "A little chime with the cursor sparkle.")
+    Checkbox(p, R, -96, "Cursor chime", "plates.cursorSound", "A little chime with the cursor sparkle. Off by default.")
     Note(p, R, -130, "WoW doesn't let addons see quest objects lying in the world, so they light up when your mouse "
         .. "passes over them instead. Quest mobs are marked on their nameplates.")
 end }
@@ -2597,6 +2613,7 @@ PAGES[#PAGES + 1] = { "Missions", function(p)
         "Level up, make gold, quest after quest, gather materials, collect flight points, a dungeon run or a town run.")
     PushButton(p, L, -94, 206, "Stop the mission", function() if ns.MissionStop then ns.MissionStop() end end, "Stop", "Ends the mission you're on.")
     Heading(p, L, -128, "The overlay")
+    Choice(p, R, -410, 206, "Look", "mission.style", { "bar", "circle" }, "Bar: the wide bar with its own pointer. Circle: a ring around your waypoint arrow that fills up as you get closer to your goal, with what to do right under it.")
     Stepper(p, L, -148, "Scale", "mission.scale", 0.05, 0.5, 2, "%.2f", "Size of the overlay.")
     Stepper(p, L, -174, "Opacity", "mission.alpha", 0.05, 0.2, 1, "%.2f", "How solid the overlay is.")
     Checkbox(p, L, -204, "Pointer", "mission.pointer", "The arrow on the overlay that points where to go.")
@@ -2843,6 +2860,7 @@ PAGES[#PAGES + 1] = { "World Map", function(p)
         .. "which ones this character has). Click one to pin it - the waypoint arrow takes you there.")
     Checkbox(p, R, -280, "Flight path names", "worldmap.fpNames", "Their names under them on zone maps (continent maps show names on hover).")
     Checkbox(p, R, -304, "Other faction's flight paths", "worldmap.fpEnemy", "Show the other faction's flight masters too.")
+    Checkbox(p, R, -328, "Flight times", "worldmap.flightTimes", "How long each flight takes, on the flight master's map, and a landing countdown while you fly. ~ = an estimate. UglyUI times every flight you take, so it gets exact after the first one.")
     PushButton(p, L, -312, 206, "Put the map back", function()
         ns.GetDB().worldmap.point = nil
         ns.P("the map goes back to its normal spot the next time you open it (or /reload).")
@@ -2924,6 +2942,24 @@ PAGES[#PAGES + 1] = { "Total Losers", function(p)
         .. "|cffff3333Mark as Total Loser|r, then type what they did. Or |cffffd200/loser Name reason|r, or target them and type "
         .. "|cffffd200/loser|r. |cffffd200/loser list|r opens the list, |cffffd200/loser forgive Name|r takes someone off.\n\n"
         .. "It's all private: nothing is posted or sent to anyone, they never know.")
+end }
+
+PAGES[#PAGES + 1] = { "Super Cool", function(p)
+    Heading(p, L, -6, "Super Cool")
+    Checkbox(p, L, -24, "Super Cool", "cool.enabled", "Turn the whole thing on or off (your list is kept either way).")
+    PushButton(p, L, -54, 206, "Open my Super Cool list", function() if ns.CoolListToggle then ns.CoolListToggle() end end,
+        "Super Cool", "Everyone you've marked and why, with buttons to invite them, whisper them or add a note.")
+    Note(p, L, -92, "For people worth remembering, whether or not they're on your friends list.\n\n"
+        .. "Right-click a player and pick |cff33ff99Mark as Super Cool|r, then type what they did. Or type "
+        .. "|cffffd200/cool First Surname what they did|r, or target them and type |cffffd200/cool|r.\n\n"
+        .. "|cffffd200/cool list|r opens the list, |cffffd200/cool note Name text|r adds a note, |cffffd200/cool remove Name|r takes someone off.\n\n"
+        .. "It's all private: nothing is posted or sent to anyone.", 236)
+    Heading(p, R, -6, "When you run into them")
+    Checkbox(p, R, -24, "Tooltip line", "cool.tooltip", "A green 'SUPER COOL - your note' line when you mouse over them.")
+    Checkbox(p, R, -48, "Tag over their head", "cool.plates", "'SUPER COOL' over their nameplate (needs nameplates showing for them).")
+    Checkbox(p, R, -72, "Heads-up when one is near", "cool.spotted", "A chat line when you target, mouse over or see one (once per 10 minutes each).")
+    Checkbox(p, R, -96, "Heads-up when one is in my group", "cool.group", "A chat line when one of them joins your group or you join theirs.")
+    Checkbox(p, R, -120, "Sound", "cool.sound", "A soft sound with the heads-ups.")
 end }
 
 PAGES[#PAGES + 1] = { "Markers", function(p)
@@ -3146,7 +3182,7 @@ local HELP = table.concat({
     Q("Whisper windows") .. "Each whisper conversation gets its own window with buttons to invite, add friend, who, ignore, clear, minimize and close. Minimized chats wait in the dock. /uw name starts one.",
     Q("Hazard alarms") .. "'GET OUT!' when repeated magic or elemental damage ticks hit you (standing in fire, poison, void zones), 'HEAVY DAMAGE!' on big bursts, plus breath and fatigue warnings and your own debuff list.",
     Q("Minimap button drawer") .. "All the other minimap buttons tucked into one drawer. Hover the UglyUI button on the minimap to open it.",
-    Q("Nameplates & quest sparkles") .. "Enemy health bars in your theme, with a quest marker and sparkle on mobs you still need. When your mouse passes over anything with quest progress - a mob or a clickable quest object - it sparkles and chimes.",
+    Q("Nameplates & quest sparkles") .. "Enemy health bars in your theme, with a quest marker and sparkle on mobs you still need. When your mouse passes over anything with quest progress - a mob or a clickable quest object - it sparkles (and chimes, if you want).",
     Q("Combat text") .. "Floating numbers with Minimal, Basic and Extravagant presets. Can switch off Blizzard's own numbers so you don't see double.",
     Q("Waypoint arrow") .. "Points at your map pin, else your tracked quest, else the closest quest objective. /uway 45 62 pins a spot on your current map.",
     Q("Can Uggo talk to my own AI?") .. "Yes, through Uggo Link: a companion addon you install plus a small sync program on your PC. Uggo himself stays offline. /ugly > Uggo Link has the guide and copy-ready prompts.",
@@ -3326,7 +3362,7 @@ local PAGE_GROUPS = {
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Markers", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
     { name = "Map, info & tools", pages = { "Missions", "XP & Focus", "XP Bar", "Quests", "Quest log", "Quest callouts", "Attunements",
         "World Map", "Minimap", "Button Drawer", "Waypoint", "Bags", "Bank", "Treasurer", "Vendors", "Gold Farming",
-        "Gear", "Talents", "Crafting", "Fishing", "Chat", "Chat Pane", "Friends", "Total Losers", "Ugly Board", "Ugly Summons", "Ugly Eats", "Ugly Services" } },
+        "Gear", "Talents", "Crafting", "Fishing", "Chat", "Chat Pane", "Friends", "Total Losers", "Super Cool", "Ugly Board", "Ugly Summons", "Ugly Eats", "Ugly Services" } },
     { name = "Look & sound",   pages = { "Graphics", "Viewport", "Fanfare", "Sound & Voice", "Games", "Pets" } },
     { name = "Uggo",           pages = { "Uggo", "Uggo FAQ", "Uggo Link" } },   -- Ugly Uggo AI: his own section, easy to find
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
@@ -3341,7 +3377,7 @@ local FAMILIES = {
     { name = "Gold & auctions", { "Treasurer", "Treasurer" }, { "Vendors", "Vendors & shopping" }, { "Gold Farming", "Gold farming" } },
     { name = "Gear & talents",  { "Gear", "Gear" }, { "Talents", "Talents" } },
     { name = "Professions",     { "Crafting", "Crafting" }, { "Fishing", "Fishing" } },
-    { name = "Chat & friends",  { "Chat", "Whispers" }, { "Chat Pane", "Chat pane" }, { "Friends", "Friends" }, { "Total Losers", "Total Losers" } },
+    { name = "Chat & friends",  { "Chat", "Whispers" }, { "Chat Pane", "Chat pane" }, { "Friends", "Friends" }, { "Total Losers", "Losers" }, { "Super Cool", "Cool" } },
     { name = "Ugly Board",      { "Ugly Board", "The board" }, { "Ugly Summons", "Summons" }, { "Ugly Eats", "Eats" }, { "Ugly Services", "Services" } },
 }
 local PAGE_FAMILY = {}   -- [page name] = its family
@@ -3358,7 +3394,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer", ["Vendors"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Attunements"] = "goals", ["Gold Farming"] = "gold", ["XP & Focus"] = "xpfarm", ["Missions"] = "mission", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Ugly Summons"] = "summons", ["Ugly Eats"] = "eats", ["Ugly Services"] = "services", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Markers"] = "spot",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Attunements"] = "goals", ["Gold Farming"] = "gold", ["XP & Focus"] = "xpfarm", ["Missions"] = "mission", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Super Cool"] = "cool", ["Ugly Summons"] = "summons", ["Ugly Eats"] = "eats", ["Ugly Services"] = "services", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Markers"] = "spot",
 }
 do
     local rank = {}
@@ -3591,6 +3627,7 @@ local TAB_ICONS = {
     ["Chat Pane"]   = "Interface\\Icons\\INV_Letter_02",
     ["Friends"]     = "Interface\\Icons\\INV_Misc_GroupNeedMore",
     ["Total Losers"] = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
+    ["Super Cool"] = "Interface\\Icons\\INV_ValentinesCandy",
     ["Markers"]     = "Interface\\Icons\\Ability_Hunter_SniperShot",
     ["Debug"]       = "Interface\\Icons\\INV_Misc_Wrench_01",
     ["Talents"]     = "Interface\\Icons\\Ability_Marksmanship",

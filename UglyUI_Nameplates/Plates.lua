@@ -22,7 +22,7 @@ local M = {
         questIcons = true,
         questGlow  = true,
         cursorFX   = true,
-        cursorSound = true,
+        cursorSound = false,
         debuffs    = true,     -- your debuffs (DoTs, shocks) above each enemy's nameplate
         debuffSize = 20,
         castBars   = true,     -- what each enemy is casting, under its health bar
@@ -636,6 +636,7 @@ end)
 
 function M.apply()
     db = ns.GetDB()
+    if not db.plates.chimeOff then db.plates.chimeOff, db.plates.cursorSound = true, false end   -- was on by default: off once, then it stays as picked
     if not registered then
         for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_HEALTH", "UNIT_MAXHEALTH",
                              "PLAYER_TARGET_CHANGED", "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "PLAYER_REGEN_ENABLED",

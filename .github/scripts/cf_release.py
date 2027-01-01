@@ -39,7 +39,8 @@ def changelog_for(version, path="CHANGELOG.md"):
 
 
 # separate addons: --pack / --uggo -> (folder, changelog, zip prefix)
-EXTRAS = {"pack": ("UglyPets_Pack", "CHANGELOG-pack.md", "UglyPets_Pack"), "uggo": ("UggoAI", "CHANGELOG-uggo.md", "UglyUggoAI")}
+EXTRAS = {"pack": ("UglyPets_Pack", "CHANGELOG-pack.md", "UglyPets_Pack"), "uggo": ("UggoAI", "CHANGELOG-uggo.md", "UglyUggoAI"),
+          "announcer": ("UglyAnnouncer_Pack", "CHANGELOG-announcer.md", "UglyAnnouncer_Pack")}
 
 
 def build_zip(version, pack=False):
@@ -117,8 +118,9 @@ def main():
     ap.add_argument("--game-versions", default="1.60.1", help="comma-separated CurseForge game version names")
     ap.add_argument("--pack", action="store_true", help="build and upload the Ugly Pets Pack instead of UglyUI")
     ap.add_argument("--uggo", action="store_true", help="build and upload Ugly Uggo AI instead of UglyUI")
+    ap.add_argument("--announcer", action="store_true", help="build and upload the Ugly Announcer Pack instead of UglyUI")
     a = ap.parse_args()
-    kind = "uggo" if a.uggo else ("pack" if a.pack else None)
+    kind = "announcer" if a.announcer else "uggo" if a.uggo else ("pack" if a.pack else None)
 
     if kind:
         folder, log, _ = EXTRAS[kind]

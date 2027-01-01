@@ -16,7 +16,7 @@ local M = {
     key = "losers",
     defaults = {
         enabled   = true,
-        list      = {},     -- ["Name-Realm"] = { why = "reason", t = time marked, class = "SHAMAN", seen = n, last = time, zone = "" }
+        list      = {},     -- ["first surname"] = { why = "reason", t = time marked, class = "SHAMAN", seen = n, last = time, zone = "" }
         ignore    = true,   -- also put them on the game's ignore list
         hideChat  = true,   -- hide what they say in public chat and whispers (group chat stays, tagged)
         noInvites = true,   -- turn down their group invites
@@ -35,30 +35,8 @@ local function S() return db and db.losers end
 local function On() return S() and S().enabled end
 local function Now() return time and time() or 0 end
 
-local function MyRealm()
-    local r = GetNormalizedRealmName and GetNormalizedRealmName()
-    if not r or r == "" then r = (GetRealmName and GetRealmName() or ""):gsub("[%s%-]", "") end
-    return r
-end
-
--- "Name" or "Name-Realm" -> lowercase "name-realm" key, plus the name as written. Forever allows spaces in
--- names ("Claw Dio"), so spaces stay; case doesn't matter.
-local function Split(name, realm)
-    if type(name) ~= "string" then return end
-    name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s+", ""):gsub("%s+$", "")
-    local n, r = name:match("^([^%-]+)%-(.+)$")
-    n = n or name
-    r = (realm and realm ~= "" and realm) or r or MyRealm()
-    r = r:gsub("[%s%-]", "")
-    if n == "" then return end
-    return n, r
-end
-
--- Forever has one realm per ruleset, so the name alone is the key (a "-Realm" on it is ignored)
-local function Key(name, realm)
-    local n = Split(name, realm)
-    return n and n:lower()
-end
+-- the full name is the key: "First Surname" (the game hands the surname over where a realm used to be)
+local function Key(name, surname) return ns.PersonKey(name, surname) end
 
 local function Short(key)
     local e = db and S().list[key]
@@ -69,7 +47,10 @@ end
 local function Entry(name, realm)
     if not On() then return end
     local k = Key(name, realm)
-    return k and S().list[k], k
+    if not k then return end
+    if S().list[k] then return S().list[k], k end
+    local first = k:match("^(%S+) ")   -- marked before full names counted: only the first name was saved
+    return first and S().list[first], first and S().list[first] and first or k
 end
 ns.LoserEntry = Entry
 
@@ -78,7 +59,7 @@ local function UnitEntry(unit)
     if not (unit and UnitExists(unit) and UnitIsPlayer(unit)) then return end
     local n, r = UnitName(unit)
     n, r = ns.Known(n), ns.Known(r)
-    return n and Entry(n, r) or nil
+    if n then return Entry(n, r) end   -- (both values: the entry and its key)
 end
 
 local function Warn(text, key)
@@ -106,10 +87,11 @@ local function GameIgnore(key, on)
 end
 
 function ns.LoserMark(name, why, realm, class)
-    local k = Key(name, realm)
+    local _, k = Entry(name, realm)
+    k = k or Key(name, realm)
     if not k then ns.P("who? /loser Name reason") return end
     local e = S().list[k] or { t = Now(), seen = 0 }
-    e.name, e.realm = Split(name, realm)
+    e.name = ns.PersonName(name, realm)
     e.why = (why and why:match("%S")) and why or e.why or "no reason given"
     e.class = class or e.class
     S().list[k] = e
@@ -119,7 +101,8 @@ function ns.LoserMark(name, why, realm, class)
 end
 
 function ns.LoserUnmark(name, realm)
-    local k = Key(name, realm)
+    local _, k = Entry(name, realm)
+    k = k or Key(name, realm)
     if not (k and S().list[k]) then ns.P((name or "?") .. " isn't on your loser list.") return end
     GameIgnore(k, false)
     local who = Short(k)
@@ -149,7 +132,7 @@ StaticPopupDialogs["UGLYUI_LOSER_MARK"] = {
 local function AskMark(name, realm, class)
     if not name then return end
     if Entry(name, realm) then ns.LoserUnmark(name, realm) return end
-    local dlg = StaticPopup_Show("UGLYUI_LOSER_MARK", name)
+    local dlg = StaticPopup_Show("UGLYUI_LOSER_MARK", ns.PersonName(name, realm) or name)
     if dlg then dlg.data = { name = name, realm = realm, class = class } end
 end
 
@@ -215,7 +198,7 @@ local function HookMenus()
             local marked = Entry(name, realm)
             root:CreateDivider()
             if marked then
-                root:CreateButton("|cffff8c33Add a loser note|r", function() ns.Try("Total Losers", AskNote, name) end)
+                root:CreateButton("|cffff8c33Add a loser note|r", function() ns.Try("Total Losers", AskNote, ns.PersonName(name, realm)) end)
             end
             root:CreateButton(marked and "|cff88ff88Not a loser after all|r" or "|cffff3333Mark as Total Loser|r", function()
                 ns.Try("Total Losers", AskMark, name, realm, class)

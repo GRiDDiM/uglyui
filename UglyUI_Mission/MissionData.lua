@@ -980,6 +980,15 @@ ns.MISSION_GOLD = {
 
 -- vendors who repair: { zone, x, y, name, side, mailbox close by }
 ns.MISSION_REPAIR = {
+{"Riverglades",64.3,82,"Paige Armstrong","A",true},
+{"Riverglades",37.8,76,"Goren Grayfellow","A"},
+{"Riverglades",59.9,46,"Kreza Darkthorn","H",true},
+{"Riverglades",67.2,21.8,"Hamur","H"},
+{"Riverglades",77.8,52,"Mika Darby","AH"},
+{"Riverglades",78.6,53.6,"Fizzix Boomshot","AH"},
+{"Mount Hyjal",21,78.7,"Dala Fairmaw","AH"},
+{"Mount Hyjal",68.9,47.4,"Toron Rockhoof","AH",true},
+{"Mount Hyjal",13.7,52.6,"Chagrak Hammerstrike","H"},
 {"Alterac Mountains",58.9,88.8,"Ott","H",true},
 {"Alterac Mountains",62.8,59.3,"Jekyll Flandring","H"},
 {"Alterac Mountains",39.4,81.7,"Thanthaldis Snowgleam","A"},

@@ -29,6 +29,7 @@ local M = {
         fpNames     = true,    -- their names on zone maps
         fpEnemy     = false,   -- the other faction's flight masters too
         fpKnown     = {},      -- ["Name-Realm"] = { ["Sentinel Hill, Westfall"] = true } from flight master visits
+        flightTimes = true,    -- how long flights take: on the flight master's map, and a countdown while you fly
         fpSpots     = {},      -- [node name] = { m = mapID, x, y } where you met each flight master (backup when the game has no list)
     },
 }
@@ -1001,6 +1002,7 @@ end)
 
 function M.apply()
     db = ns.GetDB()
+    if ns.FlightTime then ns.FlightTime.Apply() end
     Build()
     if not WM then return end
     local W = db.worldmap
@@ -1022,4 +1024,5 @@ end
 
 function M.resetPositions()
     ns.GetDB().worldmap.point = nil
+    ns.GetDB().worldmap.flightPoint = nil
 end

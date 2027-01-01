@@ -50,6 +50,8 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\INV_Letter_02", desc = "Themed main chat: backdrop, tabs, input box, short channel names, timestamps, bigger text and a copy button." },
     { key = "losers", cat = "social", addon = "UglyUI_Losers",      name = "Total Losers",     data = "losers",   default = true,
       icon = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras", desc = "An ignore list that doubles down: right-click someone and mark them a Total Loser - ignored, chat hidden, their invites, trades and duels turned down, and a red tag in their tooltip and over their head. /loser" },
+    { key = "cool",   cat = "social", addon = "UglyUI_Cool",        name = "Super Cool",       data = "cool",     default = true,
+      icon = "Interface\\Icons\\INV_ValentinesCandy", desc = "The opposite of Total Losers: remember people who helped you out, friends list or not. Right-click someone to mark them, write down why, and get a heads-up when you run into them again. /cool" },
     { key = "summons", cat = "social", addon = "UglyUI_Summons",     name = "Ugly Summons",     data = "summons",  default = true,
       icon = "Interface\\Icons\\Spell_Shadow_Twilight", desc = "Find a Warlock who can summon you where you want to go: the place, the price and how long you'd travel yourself. Warlocks: open up, set a price (or free) and get a one-click Summon button. /usummon" },
     { key = "eats",    cat = "social", addon = "UglyUI_Eats",        name = "Ugly Eats",        data = "eats",     default = true,
@@ -258,8 +260,8 @@ end
 ns.RegisterModule({
     key = "fun",
     defaults = {
-        voice  = { enabled = false, volume = 80, rate = 1, voice = 1,
-                   crits = true, combos = true, levelup = true, victory = true, highscore = true },
+        voice  = { enabled = false, outdoors = "arena", dungeons = "monster", raids = "demon", hype = true, volume = 80, rate = 1, voice = 1,
+                   crits = true, combos = true, finish = true, levelup = true, victory = true, highscore = true },
         sounds = { enabled = true, clicks = false, procs = true, warnings = false, crits = true,
                    levelup = true, victory = true, combos = true },
     },
@@ -291,19 +293,86 @@ local function Voices()
 end
 ns.TtsVoices = Voices
 
-function ns.Say(text, cat)
+-- The announcer gets more worked up the longer you play: a point a minute, half a point a kill, one per combo call.
+-- 1 = warming up, 2 = into it, 3 = lost it. Dungeons and raids start at 2. Kept over a /reload, back to zero when you log in.
+local HYPE2, HYPE3 = 30, 90
+local hypeSeen
+local function HypeState()
+    local d = _G.UglyUICharDB
+    if not d then return { p = 0 } end
+    if type(d.hype) ~= "table" then d.hype = { p = 0 } end
+    return d.hype
+end
+local function Place()
+    local _, kind
+    if IsInInstance then _, kind = IsInInstance() end
+    return kind == "raid" and "raids" or kind == "party" and "dungeons" or "outdoors"
+end
+function ns.HypeLevel()
     local V = F() and F().voice
-    if not V or not V.enabled or (cat and not V[cat]) then return end
-    if not (C_VoiceChat and C_VoiceChat.SpeakText) then return end
+    if not V or V.hype == false then return 2 end
+    local p = HypeState().p or 0
+    local l = p >= HYPE3 and 3 or p >= HYPE2 and 2 or 1
+    return math.max(l, Place() ~= "outdoors" and 2 or 1)
+end
+function ns.Hype(n)
+    local h = HypeState()
+    h.p = (h.p or 0) + n
+    local V = F() and F().voice
+    local l = h.p >= HYPE3 and 3 or h.p >= HYPE2 and 2 or 1
+    if hypeSeen and l > hypeSeen and V and V.enabled and V.hype ~= false and ns.Banner then
+        ns.Banner(l == 3 and "THE CROWD GOES WILD" or "THE CROWD IS WARMING UP", 1, 0.5, 0.1, "the announcer just turned it up")
+    end
+    hypeSeen = l
+end
+do
+    local ev, t = CreateFrame("Frame"), 0
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:SetScript("OnEvent", function(_, _, login) if login == true then HypeState().p = 0 hypeSeen = 1 end end)
+    ev:SetScript("OnUpdate", function(_, dt)
+        t = t + dt
+        if t < 60 then return end
+        t = 0
+        if not (UnitIsAFK and ns.Truthy(UnitIsAFK("player"))) then ns.Hype(1) end
+    end)
+end
+
+-- The recorded voices are an addon of their own, Ugly Announcer Pack: it hands over a function (line, voice, level) -> sound
+-- file, or nil when it doesn't have that line. Without it, the robot does the talking.
+-- One line at a time: a new one cuts the old one off, but crits only speak up when it's been quiet for a bit.
+ns.ANNOUNCERS = { "arena", "monster", "demon", "robot" }
+function ns.AnnouncerPack(find) ns.announcerFile = find end
+local lastLine, lineHandle, lastKO = -99, nil, -99
+local function Recorded(text, cat, who, test)
+    if not ns.announcerFile then return false end
+    local now, lv = GetTime(), test or ns.HypeLevel()
+    local line = text:lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
+    local file = ns.announcerFile(line, who, lv)
+    if not file then return false end
+    if cat == "crits" and now - lastLine < (lv == 1 and 4 or lv == 2 and 2.5 or 1.5) and now >= lastLine then return true end
+    if cat == "victory" and text ~= "Game over" and now - lastKO < 3 and now >= lastKO then return true end   -- the finisher said it better
+    local ok, will, handle = pcall(PlaySoundFile, file, "Master")
+    if not (ok and will) then return false end
+    if lineHandle and StopSound then pcall(StopSound, lineHandle, 80) end
+    lastLine, lineHandle = now, handle
+    if cat == "finish" then lastKO = now end
+    return true
+end
+
+-- what happened, for the Test button: "recorded", "robot", or why it stayed quiet
+function ns.Say(text, cat, test, who)   -- test = how worked up (1-3), who = which voice
+    local V = F() and F().voice
+    if not V or not (V.enabled or test) or (cat and not V[cat]) then return "off" end
+    if cat == "combos" then ns.Hype(1) end
+    who = who or V[Place()] or "monster"
+    if who ~= "robot" and Recorded(text, cat, who, test) then return "recorded" end
+    if not (C_VoiceChat and C_VoiceChat.SpeakText) then return "none" end
     local list = Voices()
     local v = list[V.voice] or list[1]
-    local id = v and v.voiceID or 0
-    local dest = Enum and Enum.VoiceTtsDestination and Enum.VoiceTtsDestination.LocalPlayback
-    if dest then
-        pcall(C_VoiceChat.SpeakText, id, text, dest, V.rate, V.volume)
-    else
-        pcall(C_VoiceChat.SpeakText, id, text, V.rate, V.volume)
-    end
+    if not v then return "novoice" end
+    -- the game dropped the "where to play it" argument: id, text, speed, volume, over other speech
+    local ok = pcall(C_VoiceChat.SpeakText, v.voiceID, text, V.rate, V.volume, true)
+    return ok and "robot" or "none"
 end
 
 ---------------------------------------------------------------------------
@@ -326,6 +395,9 @@ function ns.Banner(text, r, g, b, sub)
     banner.text:SetText(text)
     banner.text:SetTextColor(r or 1, g or 0.85, b or 0.2)
     banner.sub:SetText(sub or "")
+    local V = F() and F().voice
+    local lv = V and V.enabled and ns.HypeLevel() or 2
+    banner.big = lv == 3 and 1.3 or lv == 1 and 0.9 or 1   -- bigger when the announcer is worked up
     banner.t = 0
     banner:SetAlpha(1)
     banner:Show()
@@ -333,7 +405,7 @@ end
 banner:SetScript("OnUpdate", function(self, dt)
     self.t = self.t + dt
     local t = self.t
-    self:SetScale(t < 0.15 and (1.6 - t / 0.15 * 0.6) or 1)
+    self:SetScale((t < 0.15 and (1.6 - t / 0.15 * 0.6) or 1) * (self.big or 1))
     if t > 1.1 then self:SetAlpha(math.max(0, 1 - (t - 1.1) / 0.5)) end
     if t > 1.6 then self:Hide() end
 end)
@@ -821,6 +893,19 @@ function ns.LastBag()
     if reagent then last = math.max(last, reagent) end
     return last
 end
+
+-- Players are "First Surname" in WoW Forever. UnitName gives the two apart, chat gives "First Surname" or "First-Surname",
+-- sometimes with a realm behind it. PersonName = how to show it, PersonKey = the same key for all of them.
+function ns.PersonName(name, surname)
+    name, surname = ns.Known(name), ns.Known(surname)
+    if type(name) ~= "string" then return end
+    name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    if type(surname) == "string" and surname ~= "" and not name:find("[%s%-]") then name = name .. " " .. surname end
+    local t = {}
+    for w in name:gmatch("[^%s%-]+") do t[#t + 1] = w end
+    if t[1] then return t[2] and t[1] .. " " .. t[2] or t[1] end
+end
+function ns.PersonKey(name, surname) local n = ns.PersonName(name, surname) return n and n:lower() end
 
 -- Things you work with and shouldn't sell: mining picks, skinning knives, hammers, spanners, enchanting rods, fishing poles.
 -- "Leave my tools alone" in the Treasurer settings turns it off.

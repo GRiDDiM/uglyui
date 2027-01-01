@@ -818,6 +818,12 @@ ev:SetScript("OnEvent", function(_, event, ...)
         if guid and damaged[guid] and UnitIsDead("target") then
             damaged[guid] = nil
             if fight then fight.kills = fight.kills + 1 end
+            if ns.Hype then ns.Hype(0.5) end
+            -- a kill at the end of a combo: the bigger the combo, the bigger the finisher
+            local n = session.combo or 0
+            if n >= 6 then
+                ns.Say(n >= 25 and "Obliterated!" or n >= 15 and "Overkill!" or n >= 10 and "Finished!" or "KO!", "finish")
+            end
             AddScore(150 + math.max(0, (UnitLevel("target") or 0) - UnitLevel("player")) * 30)
         end
     elseif event == "PLAYER_XP_UPDATE" then
@@ -1090,7 +1096,7 @@ local function ShowGameOver(mode, test)
         if mode ~= "corpse" then
             ns.Sfx("defeat", "victory")
             ns.Say("Game over", "victory")
-        end
+        else ns.Say("Continue?", "victory") end
     end
     if not test then HideBlizzardPopups() end
 end

@@ -9,6 +9,14 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.27-beta", lines = {
+        "|cffffd200Flight times|r - how long each flight takes, on the flight master's map, and a countdown while you fly. It learns from every flight you take.",
+        "|cffffd200Super Cool|r (|cffffd200/cool|r) - a list of people worth remembering, with a note about why. Right-click a player to add them.",
+        "|cffffd200Ugly Announcer Pack|r - a new separate addon with recorded arcade voices. New finishers too: KO!, FINISHED!, OVERKILL! and OBLITERATED!",
+        "|cffffd200Auction prices|r on a lot more tooltips after a Vendor trash or Outliers scan, and a reason when there isn't one.",
+        "|cffffd200Missions|r know the repair vendors in the new zones, and there's a round look in the Missions settings if you want it.",
+        "Total Losers goes by full names now, and the quest chime under your mouse is off. Turn it back on in the Nameplates settings.",
+    } },
     { version = "1.5.26-beta", lines = {
         "|cffffd200The Ugly Board|r (|cffffd200/uboard|r) - find other UglyUI players: Warlocks who summon (|cffffd200/usummon|r), Mages with food and water (|cffffd200/ueats|r), crafters and other services (|cffffd200/uservices|r), and pet battles.",
         "|cffffd200New places|r (|cffffd200/uplaces|r) - the zones and dungeons WoW Forever added. A card tells you when one fits your level and how to get there.",

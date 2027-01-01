@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffGold farming|r
 ## Notes: Where to farm gold at your level, which dungeons pay (solo and in a group), and saving up for training and riding. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.26-beta
+## Version: 1.5.27-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01

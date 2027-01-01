@@ -16,7 +16,7 @@ local M = {
     key = "mission",
     defaults = {
         enabled = true, scale = 1, alpha = 1, pointer = true, arrow = true, splash = true, sound = true, dimCombat = true, bagStop = true, escort = true, hunt = true, lowSkip = true,
-        mapTrail = true, miniTrail = true, loginAsk = false, idle = true, point = { "TOP", "TOP", 0, -30 },
+        mapTrail = true, miniTrail = true, loginAsk = false, idle = true, style = "bar", ringPoint = { "TOP", "TOP", 0, -130 }, point = { "TOP", "TOP", 0, -30 },
     },
 }
 ns.RegisterModule(M)
@@ -193,7 +193,139 @@ for i, d in ipairs(toolDefs) do
     b:SetPoint("LEFT", (i - 1) * 74, 0)
 end
 
-ns.CreateMover(H, "Mission overlay", function(p) db.mission.point = p end)
+---------------------------------------------------------------------------
+-- Two looks: a circle around the waypoint arrow (one arrow, not two), or the wide bar with a pointer of its own.
+-- In the circle the goal bar is the thick ring, and the words sit under it.
+---------------------------------------------------------------------------
+local SEGS, RING, HUB = 48, 176, 94   -- blocks in the ring, its size, from the top of the overlay to its middle
+local R = CreateFrame("Frame", nil, H)
+R:SetSize(RING, RING)
+R:SetPoint("CENTER", H, "TOP", 0, -HUB)
+R:SetFrameLevel(18)   -- behind the arrow
+R:Hide()
+R.disc = R:CreateTexture(nil, "BACKGROUND", nil, -1)
+R.disc:SetTexture(MEDIA .. "disc.tga")
+R.disc:SetAllPoints()
+R.disc:SetVertexColor(0.03, 0.03, 0.05, 1)
+R.rim = R:CreateTexture(nil, "ARTWORK", nil, 1)
+R.rim:SetTexture(MEDIA .. "rim.tga")
+R.rim:SetBlendMode("ADD")
+R.rim:SetAllPoints()
+R.seg = {}
+for i = 1, SEGS do
+    local s = R:CreateTexture(nil, "BORDER")
+    s:SetTexture(MEDIA .. "seg.tga")
+    s:SetAllPoints()
+    s:SetRotation(-(i - 0.5) * 2 * math.pi / SEGS)   -- clockwise from the top
+    R.seg[i] = s
+end
+R.spark = R:CreateTexture(nil, "OVERLAY")
+R.spark:SetTexture(ns.SOFT)
+R.spark:SetBlendMode("ADD")
+R.spark:SetSize(34, 34)
+R.prog = Text(H, 11)
+R.prog:SetPoint("TOP", 0, -HUB * 2 - 57)
+R.prog:SetWidth(330)
+R.prog:SetJustifyH("CENTER")
+R.prog:Hide()
+local function Ring() return Opt().style == "circle" end
+-- the arrow module's arrow goes in the middle when it's on and follows the mission; else the overlay's own pointer
+local function ArrowF()
+    local f = _G.UglyUIArrow
+    return f and ns.ArrowDock and db and db.arrow and db.arrow.enabled and Opt().arrow ~= false and f or nil
+end
+-- at, extra: how full (0-1), and the part that's still loot
+local function PaintRing(at, extra, r, g, b)
+    local key = ("%.4f %.3f %.2f%.2f%.2f"):format(at, extra, r, g, b)
+    if R.key == key then return end
+    R.key = key
+    for i, s in ipairs(R.seg) do
+        local on = math.max(0, math.min(1, at * SEGS - (i - 1)))
+        local ex = math.max(0, math.min(1, (at + extra) * SEGS - (i - 1)))
+        local v = 0.13 + 0.87 * math.max(on, ex * 0.42)
+        s:SetVertexColor(r * v + 0.03, g * v + 0.03, b * v + 0.03, 1)
+    end
+    local a = math.min(at, 0.9999) * 2 * math.pi
+    R.spark:ClearAllPoints()
+    R.spark:SetPoint("CENTER", R, "CENTER", math.sin(a) * RING * 0.43, math.cos(a) * RING * 0.43)
+    R.spark:SetVertexColor(r, g, b, 0.9)
+end
+local laidOut
+local function Layout()
+    local ring = Ring()
+    if laidOut == ring then return end
+    laidOut = ring
+    H.bg:ClearAllPoints()
+    for i, t in ipairs({ H.label, H.head, H.sub, H.hint }) do
+        t:ClearAllPoints()
+        t:SetJustifyH(ring and "CENTER" or "LEFT")
+        if ring then t:SetPoint("TOP", 0, -HUB * 2 - ({ -2, 9, 29, 44 })[i]) else t:SetPoint("TOPLEFT", 96, -({ 5, 17, 42, 59 })[i]) end
+    end
+    for i, row in ipairs(H.todo) do
+        row:ClearAllPoints()
+        row:SetWidth(ring and 320 or 176)
+        row.t:SetWidth(ring and 320 or 176)
+        row.t:SetJustifyH(ring and "CENTER" or "LEFT")
+        if ring then row:SetPoint("TOP", H, "TOP", 0, -HUB * 2 - 73 - (i - 1) * 13) else row:SetPoint("TOPLEFT", H, "TOPLEFT", 438, -6 - (i - 1) * 13) end
+    end
+    H.glow:ClearAllPoints()
+    H.dist:ClearAllPoints()
+    tools:ClearAllPoints()
+    if ring then
+        H:SetWidth(340)
+        H.bg:SetPoint("TOPLEFT", H, "TOPLEFT", -45, -HUB * 2 + 10)
+        H.bg:SetPoint("BOTTOMRIGHT", 45, -4)
+        H.glow:SetPoint("CENTER", H, "TOP", 0, -HUB + 9)
+        H.dist:SetPoint("TOP", H, "TOP", 0, -HUB - 25)
+        tools:SetPoint("TOP", H, "BOTTOM", 0, -3)
+    else
+        H:SetSize(620, 98)
+        H.bg:SetPoint("TOPLEFT", -50, 6)
+        H.bg:SetPoint("BOTTOMRIGHT", 50, -6)
+        H.glow:SetPoint("CENTER", H, "LEFT", 48, 14)
+        H.dist:SetPoint("TOP", H.glow, "CENTER", 0, -26)
+        tools:SetPoint("TOP", H, "BOTTOM", 40, -3)
+    end
+    R:SetShown(ring)
+    for _, l in ipairs(H.lines) do l:SetShown(not ring) end
+end
+-- put it on the screen. Around the arrow, the arrow's own spot decides: move either one, both go
+local function Dock()
+    local O = Opt()
+    local f = Ring() and H:IsShown() and ArrowF() or nil
+    if ns.ArrowDock then ns.ArrowDock(f and (O.scale or 1) or nil) end
+    H.docked = f and true or false
+end
+local function Place()
+    local O = Opt()
+    Layout()
+    H:ClearAllPoints()
+    local f = Ring() and ArrowF() or nil
+    H.around = f or false
+    H:SetClampedToScreen(not f)
+    H:SetScale((O.scale or 1) * (f and db.arrow.scale or 1))
+    if f then H:SetPoint("TOP", f, "CENTER", 0, HUB)
+    else
+        local p = Ring() and O.ringPoint or O.point
+        H:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    end
+    Dock()
+end
+local function Around() if Ring() and (ArrowF() or false) ~= H.around then Place() end end   -- the arrow was switched on or off
+H:HookScript("OnShow", Dock)
+H:HookScript("OnHide", Dock)
+ns.CreateMover(H, "Mission overlay", function(p)
+    local f = Ring() and ArrowF()
+    if f then
+        local x, y = R:GetCenter()
+        local k = R:GetEffectiveScale() / f:GetEffectiveScale()
+        db.arrow.point = { "CENTER", "BOTTOMLEFT", x * k, y * k }
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * k, y * k)
+        Place()
+    elseif Ring() then db.mission.ringPoint = p
+    else db.mission.point = p end
+end)
 
 ---------------------------------------------------------------------------
 -- No mission on: the overlay is the mission picker. Click a kind, then a goal. What needs more choices (materials,
@@ -206,12 +338,10 @@ local I = CreateFrame("Frame", nil, H)
 I:SetAllPoints()
 I:Hide()
 I.title = Text(I, 15, "THICKOUTLINE")
-I.title:SetPoint("TOPLEFT", 14, -7)
 I.note = Text(I, 11)
-I.note:SetPoint("LEFT", I.title, "RIGHT", 12, -1)
 I.note:SetTextColor(0.78, 0.78, 0.82)
 local idleKind, idleHead, idleAway   -- the kind being picked from, what was just finished, put away with the x
-local mission = { H.glow, H.label, H.head, H.sub, H.hint, H.dist, bar }
+local mission = { H.glow, H.label, H.head, H.sub, H.hint, H.dist }
 local DrawIdle
 I.x = Btn(I, 18, 18, "x", function()
     idleAway = true
@@ -219,7 +349,6 @@ I.x = Btn(I, 18, 18, "x", function()
     ns.P("mission picker away. |cffffd200/ugo|r brings it back, or switch it off for good in /ugly > Missions.")
 end, "Put this away until your next mission, or /ugo.")
 I.x.t:SetJustifyH("CENTER")
-I.x:SetPoint("TOPRIGHT", -8, -5)
 I.cards, I.chips = {}, {}
 local function IdleStart(kind, goal)
     local g = {}   -- a copy: the mission writes its own notes into it
@@ -236,10 +365,26 @@ local function IdlePick(key)
 end
 function DrawIdle()
     local key = idleKind
+    local ring = Ring()
+    Layout()
+    I.title:ClearAllPoints()
+    I.note:ClearAllPoints()
+    I.x:ClearAllPoints()
+    if ring then
+        I.title:SetPoint("TOP", 0, -HUB * 2 - 3)
+        I.note:SetPoint("TOP", I.title, "BOTTOM", 0, -2)
+        I.x:SetPoint("TOPRIGHT", -14, -HUB * 2 - 2)
+    else
+        I.title:SetPoint("TOPLEFT", 14, -7)
+        I.note:SetPoint("LEFT", I.title, "RIGHT", 12, -1)
+        I.x:SetPoint("TOPRIGHT", -8, -5)
+    end
     local r, g, b = 1, 0.82, 0.2
     if key then r, g, b = unpack(K[key].color) end
     H.tint:SetVertexColor(r, g, b, 0.07)
     for _, l in ipairs(H.lines) do l:SetVertexColor(r, g, b, 0.9) end
+    R.rim:SetVertexColor(r, g, b, 1)
+    if ring then PaintRing(0, 0, 0.5, 0.5, 0.6) R.spark:Hide() end
     I.title:SetTextColor(r, g, b)
     I.title:SetText(key and (K[key].name):upper() or idleHead or "PICK A MISSION")
     I.note:SetText(key and "" or idleHead and "What's next?" or "")
@@ -267,9 +412,20 @@ function DrawIdle()
             I.cards[i] = c
         end
         local w = math.min(74, math.floor((596 - (#B.ORDER - 1) * 3) / #B.ORDER))
-        c:SetWidth(w)
         c:ClearAllPoints()
-        c:SetPoint("TOPLEFT", 12 + (i - 1) * (w + 3), -32)
+        if ring then   -- round the circle, on top of the ring
+            local a = (i - 1) * 2 * math.pi / #B.ORDER
+            c:SetSize(38, 38)
+            c:SetPoint("CENTER", R, "CENTER", math.sin(a) * RING * 0.42, math.cos(a) * RING * 0.42)
+            c.ic:SetPoint("TOP", 0, -4)
+            c.ic:SetSize(30, 30)
+        else
+            c:SetSize(w, 56)
+            c:SetPoint("TOPLEFT", 12 + (i - 1) * (w + 3), -32)
+            c.ic:SetPoint("TOP", 0, -5)
+            c.ic:SetSize(28, 28)
+        end
+        c.t:SetShown(not ring)
         c.key = k
         c.ic:SetTexture(K[k].icon)
         c.t:SetText(SHORT[k] or K[k].name)
@@ -283,9 +439,11 @@ function DrawIdle()
         if not c then
             c = Btn(I, 115, 20, "", nil)
             c.t:SetJustifyH("CENTER")
-            c:SetPoint("TOPLEFT", 12 + ((n - 1) % 5) * 120, -29 - math.floor((n - 1) / 5) * 22)
             I.chips[n] = c
         end
+        c:ClearAllPoints()
+        if ring then c:SetPoint("TOPLEFT", 20 + ((n - 1) % 2) * 153, -HUB * 2 - 26 - math.floor((n - 1) / 2) * 22) c:SetWidth(147)
+        else c:SetPoint("TOPLEFT", 12 + ((n - 1) % 5) * 120, -29 - math.floor((n - 1) / 5) * 22) c:SetWidth(115) end
         c.t:SetText(text)
         c.edge:SetColorTexture(r * 0.6, g * 0.6, b * 0.6, 1)
         c:SetScript("OnClick", onClick)
@@ -301,12 +459,19 @@ function DrawIdle()
         Chip("< Back", function() Sound("click") idleKind = nil DrawIdle() end)
     end
     for i = n + 1, #I.chips do I.chips[i]:Hide() end
+    if ring then
+        if not key and not idleHead then I.note:SetText("Hover a picture, click to choose.") end
+        H:SetHeight(HUB * 2 + (key and 32 + math.ceil(n / 2) * 22 or 40))
+    end
 end
 -- switch the overlay between the two
 local function Idle(on)
     if I:IsShown() == on then return end
     I:SetShown(on)
     for _, t in ipairs(mission) do t:SetShown(not on) end
+    bar:SetShown(not on and not Ring())
+    R.prog:SetShown(not on and Ring())
+    R.spark:SetShown(not on)
     if on then
         H.arrow:Hide()
         H.icon:Hide()
@@ -323,9 +488,11 @@ local function IdleCheck()
     local want = On() and Opt().idle ~= false and not idleAway and not InCombatLockdown()
         and not (UnitOnTaxi and ns.Truthy(UnitOnTaxi("player"))) and GetTime() - (M.t0 or GetTime()) > 2
     if not want then H:Hide() return end
+    Around()
     Idle(true)
     H:SetAlpha(Opt().alpha or 1)
     H:Show()
+    Dock()
 end
 
 ---------------------------------------------------------------------------
@@ -414,6 +581,10 @@ local function Draw()
     local c = Cur()
     if not (c and step and prog) then return end
     Idle(false)
+    local ring = Ring()
+    Layout()
+    bar:SetShown(not ring)
+    R.prog:SetShown(ring)
     local kind = K[c.kind]
     local r, g, b = unpack(step.urgent and { 1, 0.35, 0.25 } or kind.color)
     H.tint:SetVertexColor(r, g, b, 0.07)
@@ -425,9 +596,9 @@ local function Draw()
     H.head:SetText(Upper(there and step.here or step.go))
     H.head:SetTextColor(1, 1, 1)
     -- long headlines shrink rather than get cut off
-    for _, size in ipairs({ 22, 19, 16, 14 }) do
+    for _, size in ipairs(ring and { 19, 17, 15, 13 } or { 22, 19, 16, 14 }) do
         H.head:SetFont(FONT, size, "THICKOUTLINE")
-        if (H.head.GetUnboundedStringWidth and H.head:GetUnboundedStringWidth() or H.head:GetStringWidth() or 0) <= 330 then break end
+        if (H.head.GetUnboundedStringWidth and H.head:GetUnboundedStringWidth() or H.head:GetStringWidth() or 0) <= (ring and 334 or 330) then break end
     end
     H.sub:SetText(there and (step.hereSub or "") or Upper(step.goSub or ""))
     H.sub:SetTextColor(r, g, b)
@@ -459,6 +630,20 @@ local function Draw()
     bar.m:SetText(prog.text or "")
     bar.target = math.max(0, math.min(1, prog.frac or 0))
     bar.targetX = math.max(0, math.min(1 - bar.target, prog.extra or 0))
+    bar.col = { r, g, b }
+    if ring then
+        R.rim:SetVertexColor(r, g, b, 1)
+        local a, z, m = prog.left or "", prog.right or "", prog.text or ""
+        local ends = a ~= "" and z ~= "" and a .. " |cff888888to|r " .. z or a .. z
+        R.prog:SetText(ends .. (ends ~= "" and m ~= "" and "  |cff888888-|r  " or "") .. m)
+        R.prog:SetTextColor(r, g, b)
+        for _, size in ipairs({ 11, 10, 9 }) do
+            R.prog:SetFont(FONT, size, "OUTLINE")
+            if (R.prog.GetUnboundedStringWidth and R.prog:GetUnboundedStringWidth() or R.prog:GetStringWidth() or 0) <= 330 then break end
+        end
+        H:SetHeight(HUB * 2 + 76 + n * 13)
+        return
+    end
     local w = bar:GetWidth() or 500
     for i, t in ipairs(bar.ticks) do
         t:ClearAllPoints()
@@ -494,6 +679,7 @@ local function Finish(c, why)
 end
 
 local function Think()
+    Around()
     local c = Cur()
     if not c then step = nil IdleCheck() return end
     local kind = K[c.kind]
@@ -516,6 +702,7 @@ local function Think()
     end
     prog = kind.progress(c)
     H:SetShown(true)
+    Dock()
     BuildPath()
     Draw()
     if ns.MissionSyncArrow then ns.MissionSyncArrow() end
@@ -861,6 +1048,10 @@ tick:SetScript("OnUpdate", function(_, dt)
     if bar.target then
         local w = bar:GetWidth() or 0
         bar.at = bar.at + (bar.target - bar.at) * math.min(1, dt * 4)
+        if Ring() and bar.col then
+            PaintRing(bar.at, bar.targetX or 0, bar.col[1], bar.col[2], bar.col[3])
+            R.spark:SetAlpha(0.6 + 0.4 * math.sin(GetTime() * 5))
+        end
         bar.fill:SetWidth(math.max(0.01, w * bar.at))
         bar.extra:SetWidth(math.max(0.01, w * (bar.targetX or 0)))
         bar.extra:SetShown((bar.targetX or 0) > 0.001)
@@ -886,14 +1077,21 @@ tick:SetScript("OnUpdate", function(_, dt)
         if facing then H.arrow:SetRotation(math.atan2(dw, dn) - facing) end
     end
     local point = O.pointer and yards and facing and not step.taxi and (not step.arrived or (step.loop and yards > 12))
+    -- in the circle the waypoint arrow does the pointing; with nowhere to point (or once you're there), the icon
+    local docked, own = H.docked, false
+    if docked then
+        own = ns.ArrowHasTarget()
+        point = false
+    end
     H.arrow:SetShown(point and true or false)
-    H.icon:SetShown(not point)
+    H.icon:SetShown(not point and not own)
+    H.glow:SetShown(not own)
     if point then
         local r, g, b = unpack(step.urgent and { 1, 0.35, 0.25 } or K[c.kind].color)
         H.arrow:SetVertexColor(r, g, b)
         H.arrow:SetSize(52 + 3 * math.sin(GetTime() * 5), 52 + 3 * math.sin(GetTime() * 5))
     end
-    H.dist:SetText(yards and (not step.arrived or step.loop) and (yards >= 1000 and ("%.1fk yards"):format(yards / 1000) or math.floor(yards + 0.5) .. " yards")
+    H.dist:SetText(own and "" or yards and (not step.arrived or step.loop) and (yards >= 1000 and ("%.1fk yards"):format(yards / 1000) or math.floor(yards + 0.5) .. " yards")
         or step.arrived and not step.noTravel and "You're here" or "")
     local phase = (GetTime() * 0.9) % 1
     DrawMinimap(phase, cont and to and cont == to.c and wx, wy, facing or 0)
@@ -1142,6 +1340,14 @@ local cash
 ev:SetScript("OnEvent", function(_, e, a1, a2)
     if e == "QUEST_ACCEPTED" then pcall(B.EscortStart, N(a2) or N(a1)) end
     if e == "PLAYER_ENTERING_WORLD" and a1 == true and B.Char().escort then B.Char().escort = nil end   -- logged out: they're gone
+    if e == "MERCHANT_SHOW" then
+        if CanMerchantRepair and ns.Truthy(CanMerchantRepair()) and C_Map and C_Map.GetBestMapForUnit then
+            local m = N(C_Map.GetBestMapForUnit("player"))
+            local p = m and C_Map.GetPlayerMapPosition(m, "player")
+            if p then pcall(B.SawRepairs, ns.Known(UnitName("npc")), m, N(p.x), N(p.y)) end
+        end
+        return
+    end
     local c = Cur()
     if e == "PLAYER_ENTERING_WORLD" then M.t0 = GetTime() mapT.id = nil if c then c.spotQ, c.at, c.got = nil, nil, nil end end
     if not c and e == "PLAYER_LEVEL_UP" and I:IsShown() then C_Timer.After(1, function() if I:IsShown() then DrawIdle() end end) end   -- goals by level
@@ -1174,13 +1380,14 @@ ev:SetScript("OnEvent", function(_, e, a1, a2)
     tThink = math.max(tThink, 0.7)   -- look again in a moment
 end)
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
-                     "PLAYER_MONEY", "MERCHANT_CLOSED", "MAIL_CLOSED", "TRAINER_CLOSED", "AUCTION_HOUSE_CLOSED", "ZONE_CHANGED_NEW_AREA",
+                     "PLAYER_MONEY", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MAIL_CLOSED", "TRAINER_CLOSED", "AUCTION_HOUSE_CLOSED", "ZONE_CHANGED_NEW_AREA",
                      "PLAYER_DEAD", "PLAYER_UNGHOST", "PLAYER_CONTROL_GAINED", "TAXIMAP_CLOSED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 
 function M.init()
     db = ns.GetDB()
+    if not db.mission.barBack then db.mission.barBack, db.mission.style = true, "bar" end   -- the circle was the default for a day: an option now
     M.t0 = GetTime()
     local c = B.Char().mission
     if c then c.spotQ, c.at = nil, nil end
@@ -1188,10 +1395,13 @@ end
 function M.apply()
     db = ns.GetDB()
     local O = Opt()
-    H:SetScale(O.scale or 1)
-    H:ClearAllPoints()
-    H:SetPoint(O.point[1], UIParent, O.point[2], O.point[3], O.point[4])
+    Place()
+    if I:IsShown() then DrawIdle() end
+    if Cur() and step then ns.MissionRefresh() end
     if not Cur() then IdleCheck() end
     if not On() then H:Hide() W:Hide() mini:Hide() if mapF then mapF:Hide() end end
 end
-function M.resetPositions() ns.GetDB().mission.point = CopyTable(M.defaults.point) end
+function M.resetPositions()
+    ns.GetDB().mission.point = CopyTable(M.defaults.point)
+    ns.GetDB().mission.ringPoint = CopyTable(M.defaults.ringPoint)
+end

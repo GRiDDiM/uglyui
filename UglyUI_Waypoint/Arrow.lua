@@ -73,6 +73,39 @@ f.title:SetPoint("TOP", f.dist, "BOTTOM", 0, -2)
 f.title:SetTextColor(1, 0.82, 0.2)
 ns.CreateMover(f, "Waypoint arrow", function(p) db.arrow.point = p end)
 
+-- The mission circle (UglyUI_Mission) draws itself around this arrow: k = its size. The distance stays right under the
+-- arrow, inside the circle, and the name only shows when it's not the mission's own target (a pin, your corpse).
+-- nil = on its own again.
+function ns.ArrowDock(k)
+    if f.dock == k then return end
+    f.dock = k
+    local s = k or 1
+    f.arrow:ClearAllPoints()
+    f.dist:ClearAllPoints()
+    f.title:ClearAllPoints()
+    if k then
+        f.arrow:SetPoint("CENTER", 0, 9 * s)
+        f.arrow:SetSize(66 * s, 66 * s)
+        f.dist:SetPoint("TOP", f, "CENTER", 0, -25 * s)
+        f.title:SetPoint("TOP", f.dist, "BOTTOM", 0, -1)
+        f.dist:SetWidth(104 * s)
+        f.title:SetWidth(88 * s)
+    else
+        f.arrow:SetAllPoints()
+        f.dist:SetPoint("TOP", f, "BOTTOM", 0, -2)
+        f.title:SetPoint("TOP", f.dist, "BOTTOM", 0, -2)
+        f.dist:SetWidth(0)
+        f.title:SetWidth(0)
+    end
+    f.dist:SetFont(font, 13 * s, "OUTLINE")
+    f.title:SetFont(font, (k and 10 or 11) * s, "OUTLINE")
+    f.glow:SetSize(110 * s, 110 * s)
+    f.level = f.level or f:GetFrameLevel()
+    f:SetFrameLevel(k and 24 or f.level)   -- over the circle
+end
+-- does it have somewhere to point right now?
+function ns.ArrowHasTarget() return f:IsShown() and f.c and f.c[1] and true or false end
+
 ---------------------------------------------------------------------------
 -- Positions (all wrapped: some of these APIs may not exist on every client)
 ---------------------------------------------------------------------------
@@ -338,6 +371,11 @@ f:SetScript("OnUpdate", function(self, dt)
         end
     end
     if pMap and self.c then tMap, tx, ty, label, isPin = self.c[1], self.c[2], self.c[3], self.c[4], self.c[5] end
+    if self.dock and label and ns.MissionArrow and label == select(4, ns.MissionArrow()) then label = "" end   -- the circle says it already
+    if not tMap and self.dock then   -- the circle shows the mission's icon instead
+        self.arrow:SetAlpha(0) self.glow:SetAlpha(0) self.dist:SetText("") self.title:SetText("")
+        return
+    end
     if not tMap then
         self.arrow:SetAlpha(db.locked and 0 or 0.3)
         self.glow:SetAlpha(0)

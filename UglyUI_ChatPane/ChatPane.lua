@@ -337,6 +337,8 @@ QA_ITEMS = {
     { "Map overlay", "INV_Misc_Map_01", function()
         if ns.ToggleMapOverlay then ns.ToggleMapOverlay() else Slash("UGLYUIMAPOVERLAY", "", "Minimap style") end end, "See-through map over the screen" },
     { "Damage meter", "Ability_DualWield", function() Slash("UGLYUIMETER", "", "Damage meter") end, "/umeter" },
+    { "Super Cool", "INV_ValentinesCandy", function()
+        if ns.CoolListToggle then ns.CoolListToggle() else Slash("UGLYUICOOL", "list", "Super Cool") end end, "/cool: people worth remembering" },
     { "Total Losers", "Spell_Shadow_CurseOfSargeras", function()
         if ns.LoserListToggle then ns.LoserListToggle() else Slash("UGLYUILOSER", "list", "Total Losers") end end, "/loser list" },
     { "Uggo", "INV_Gizmo_02", function()

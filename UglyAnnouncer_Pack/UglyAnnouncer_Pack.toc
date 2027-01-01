@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Ugly |cffb36bffAnnouncer Pack|r
+## Notes: Arcade announcer voices for UglyUI: combos, crits, finishers, victories and GAME OVER. A different voice outdoors, in dungeons and in raids, and it gets wilder the longer you play. Needs UglyUI.
+## Author: Ugly Shammy
+## Version: 1.0.0-beta
+## Dependencies: UglyUI
+## IconTexture: Interface\Icons\Ability_Warrior_BattleShout
+## Category: UglyUI
+## Group: UglyUI
+
+Announcer.lua

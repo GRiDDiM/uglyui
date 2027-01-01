@@ -2,6 +2,20 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.27-beta (2027-01-01)
+New files and a new module, so restart the game fully after updating.
+- **Flight times.** The flight master's map shows how long each flight takes, and hovering adds when you'd land and the stops on the way. In the air, a bar counts down to landing. A ~ means it's an estimate: UglyUI times every flight you take, so a route is exact after the first time. The switch is "Flight times" in the World Map settings.
+- **New: Super Cool** (`/cool`). A list of people worth remembering, even when they're not on your friends list, with a note about why. Right-click a player, or type `/cool Name why they're cool`.
+- **New: Ugly Announcer Pack**, a separate download with recorded arcade voices for combos, crits, finishers, victories and GAME OVER. Without it, your computer's text-to-speech does the talking, which works again.
+  - New finishers when you kill something at the end of a combo: KO!, FINISHED!, OVERKILL! and OBLITERATED!
+  - The longer you play, the more worked up it gets.
+- **Auction prices on a lot more tooltips.** The Vendor trash and Outliers scans save every price they see. When there's no price, the tooltip says why: not scanned yet, or nobody's selling.
+- **Selling and repairing in the new zones.** Missions know the repair vendors in the Riverglades and on Mount Hyjal, and remember every repair vendor you open.
+- **A circle for your mission.** Set "Look" to circle in the Missions settings to put your mission around the waypoint arrow, with a ring that fills up as you get closer to your goal. The bar stays the default.
+- **Total Losers uses full names**, so marking one player no longer tags everyone with the same first name. The "nearby" and "in your group" warnings work again.
+- **The chime when your mouse finds a quest mob or object is off now.** Turn it back on with "Cursor chime" in the Nameplates settings.
+- The mission for Wheeler's Fleeing Steeds points to the Lost Horse.
+
 ## 1.5.26-beta (2026-12-31)
 New files and modules, so restart the game fully after updating.
 - **New: the Ugly Board** (`/uboard`). One window where players with UglyUI find each other, anywhere on your faction:
