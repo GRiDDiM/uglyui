@@ -9,6 +9,14 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.26-beta", lines = {
+        "|cffffd200The Ugly Board|r (|cffffd200/uboard|r) - find other UglyUI players: Warlocks who summon (|cffffd200/usummon|r), Mages with food and water (|cffffd200/ueats|r), crafters and other services (|cffffd200/uservices|r), and pet battles.",
+        "|cffffd200New places|r (|cffffd200/uplaces|r) - the zones and dungeons WoW Forever added. A card tells you when one fits your level and how to get there.",
+        "|cffffd200Missions go by road|r - passes, boats and flights instead of straight through the mountains. With no mission on, pick one from the overlay. |cffffd200/ugo|r brings it back if you close it.",
+        "|cffffd200Treasurer|r - right-click an item for auction, try, vendor or keep, and it remembers. The letters in your bags come off a day after a scan. Your picks, knives, hammers and fishing poles are never for sale.",
+        "|cffffd200Saved things are back|r - gear sets, talent plans and high scores that started over when the game hid the realm name are moved to where they belong.",
+        "The reagent bag counts now, the world map fits your screen, and the layer tag is gone.",
+    } },
     { version = "1.5.25-beta", lines = {
         "|cffffd200Missions skip quests that are too low|r - 7 or more levels under you pays 60% of the XP or less. Click one in the tracker to do it anyway, or switch it off in the Missions settings.",
         "|cffffd200Better quest spots|r - when the game doesn't mark a quest, missions use what they know to point you to the right area, and take a much closer quest first.",

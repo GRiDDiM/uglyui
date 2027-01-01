@@ -129,7 +129,8 @@ W.bg:SetPoint("BOTTOMRIGHT", -2, 2)
 W.bg:SetColorTexture(0.03, 0.03, 0.05, 0.95)
 W.title = W:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 W.title:SetPoint("TOPLEFT", 12, -10)
-W.title:SetText("Attunements")
+W.title:SetText("To do")
+local tab = "attune"   -- or "places"
 
 local function Btn(parent, w, h, text, onClick)
     local b = CreateFrame("Button", nil, parent)
@@ -178,7 +179,16 @@ local function Row(i)
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.06)
     r:SetScript("OnEnter", function(self)
-        local e = self.e
+        local e, p = self.e, self.place
+        if p then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(p.name, 1, 0.82, 0)
+            GameTooltip:AddLine(p.why, 1, 1, 1, true)
+            GameTooltip:AddLine(ns.PlaceHow(p), 0.6, 0.85, 1, true)
+            GameTooltip:AddLine("Click for more, or to be taken there.", 1, 0.82, 0)
+            GameTooltip:Show()
+            return
+        end
         if not e then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine(e.title, 1, 0.82, 0)
@@ -205,6 +215,7 @@ local function Row(i)
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r:SetScript("OnClick", function(self)
+        if self.place then ns.PlaceCard(self.place) return end
         local s = self.e and self.e.step and ns[self.e.step] and ns[self.e.step]()
         if s and s.pin and ns.PinDungeon and ns.PinDungeon(s.pin) then
             ns.P(("pinned %s: %s, %.1f, %.1f."):format(s.pin[1], s.pin[2], s.pin[3], s.pin[4]))
@@ -221,6 +232,60 @@ local function Head(i)
     h = W:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     heads[i] = h
     return h
+end
+
+-- the tabs
+local tabs = {}
+local function Tab(i, key, text)
+    local b = Btn(W, 110, 20, text, function() tab = key Refresh() end)
+    b:SetPoint("TOPRIGHT", -34 - (i - 1) * 114, -7)
+    b.key = key
+    tabs[i] = b
+end
+Tab(1, "attune", "Attunements")
+Tab(2, "places", "New places")
+
+-- the new zones and dungeons (UglyUI/Places.lua)
+local PICON = { been = ICON.done, now = "Interface\\GossipFrame\\AvailableQuestIcon", later = ICON.todo, past = ICON.todo }
+local function ShowPlaceList()
+    local y, n, h = -40, 0, 0
+    for _, grp in ipairs({ { "New zones", "zone" }, { "New dungeons", "dungeon" } }) do
+        h = h + 1
+        local hd = Head(h)
+        hd:ClearAllPoints()
+        hd:SetPoint("TOPLEFT", 12, y)
+        hd:SetText(grp[1])
+        hd:Show()
+        y = y - 18
+        for _, p in ipairs(ns.PLACES or {}) do
+            if p.kind == grp[2] then
+                n = n + 1
+                local r = Row(n)
+                local st = ns.PlaceState(p)
+                r.e, r.status, r.place = nil, nil, p
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", 12, y)
+                r:SetPoint("RIGHT", W, "RIGHT", -12, 0)
+                r.icon:SetTexture(PICON[st])
+                r.icon:SetDesaturated(st == "later" or st == "past")
+                r.name:SetText(p.name)
+                if st == "now" then r.name:SetTextColor(1, 0.82, 0.2) elseif st == "been" then r.name:SetTextColor(0.5, 0.85, 0.5)
+                else r.name:SetTextColor(0.8, 0.8, 0.8) end
+                r.lvl:SetText("|cffaaaaaaLv " .. p.range .. "|r")
+                local ready, have = 0, 0
+                for _, x in ipairs(ns.PlaceQuests(p)) do if x.st == "ready" then ready = ready + 1 elseif x.st == "log" then have = have + 1 end end
+                r.info:SetText(st == "been" and "|cff66ff66been there|r" or st == "past" and "you've outgrown it"
+                    or st == "later" and ("come back at level " .. p.lo)
+                    or "|cffffd200Go now!|r Click for how to get there" .. (p.kind == "dungeon" and (", %d quest%s to grab, %d in your log"):format(ready, ready == 1 and "" or "s", have) or ""))
+                r:Show()
+                y = y - 32
+            end
+        end
+        y = y - 6
+    end
+    for i = n + 1, #rows do rows[i]:Hide() end
+    for i = h + 1, #heads do heads[i]:Hide() end
+    W:SetHeight(math.max(200, -y + 14))
 end
 
 local function ShowAttune()
@@ -247,7 +312,7 @@ local function ShowAttune()
                 n = n + 1
                 local r = Row(n)
                 local st, cur = Status(e)
-                r.e, r.status = e, st
+                r.e, r.status, r.place = e, st, nil
                 r:ClearAllPoints()
                 r:SetPoint("TOPLEFT", 12, y)
                 r:SetPoint("RIGHT", W, "RIGHT", -12, 0)
@@ -283,12 +348,27 @@ function Refresh()
     local r, g, b = ns.BorderRGB()
     W.edge:SetColorTexture(r, g, b, 0.95)
     close.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1)
-    ShowAttune()
+    for _, t in ipairs(tabs) do
+        local on = t.key == tab
+        t.bg:SetColorTexture(r * (on and 0.5 or 0.12), g * (on and 0.5 or 0.12), b * (on and 0.5 or 0.12), 1)
+        t:SetShown(ns.PLACES ~= nil)
+    end
+    if tab == "places" and ns.PLACES then ShowPlaceList() else ShowAttune() end
 end
 
+function ns.ShowPlaces()
+    if W:IsShown() and tab == "places" then W:Hide() return end
+    db = ns.GetDB()
+    tab = "places"
+    W:Show()
+    W:Raise()
+    Refresh()
+    if ns.ToFront then ns.ToFront(W) end
+end
 function ns.ShowGoals(show)
     db = ns.GetDB()
-    if W:IsShown() and not show then W:Hide() return end
+    if W:IsShown() and tab == "attune" and not show then W:Hide() return end
+    tab = "attune"
     W:Show()
     Refresh()
 end

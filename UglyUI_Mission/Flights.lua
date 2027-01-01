@@ -222,7 +222,7 @@ local function Hearth()
 end
 
 local CITY = { SW = "Stormwind", IF = "Ironforge", UC = "Undercity", OG = "Orgrimmar", TB = "Thunder Bluff" }
-local function Here(me)   -- the starting point: edges to every dot you can reach on foot (or by hearthstone)
+local function Here(me, foot)   -- the starting point: edges to every dot you can reach on foot (or by hearthstone)
     local key = ALIAS[GetRealZoneText and GetRealZoneText() or ""]
     if not key and me.map and C_Map.GetMapInfo then
         local i = C_Map.GetMapInfo(me.map)
@@ -252,7 +252,8 @@ local function Here(me)   -- the starting point: edges to every dot you can reac
         s.c = s.city.c
         s.edges[1] = { to = s.city, t = 45, kind = "walk" }
     else return end
-    local hv, hk = Hearth()
+    local hv, hk
+    if not foot then hv, hk = Hearth() end
     if hv and not (hv.c == s.c and s.x and Yards(hv, s) < 800) then
         s.edges[#s.edges + 1] = { to = hv, t = 260, kind = hk }   -- counted as 4 minutes, so it's only used when it really saves time
     end
@@ -507,6 +508,143 @@ local function FlightStep(c, me)
         s.route[i] = { spot = v.spot, name = v.fp, legs = i > 1 and Legs(PathTo(Row(p.order[i - 1], p.st), v), {}) or {} }
         if s.route[i].legs[1] and s.route[i].legs[1][1] == "me" then s.route[i].legs[1][1] = p.order[i - 1].spot end
     end
+    return s
+end
+
+-- Anywhere, not just flight points: the quickest way from where you stand to { zone, x, y } with what you have right now.
+-- Returns the path ({ { dot, kind }, ... } ending in the spot itself) and the seconds it takes; nil = can't tell.
+-- foot = no hearthstone. t.spot = a spot that's already worked out (t.zone still says which zone it's in).
+local reaches = {}
+function F.Path(t, me, foot)
+    if not (t and t.zone and (t.x or t.spot) and Build()) then return end
+    local R = reaches[foot and 1 or 2] or { t = -99 }
+    reaches[foot and 1 or 2] = R
+    local reach, reachT, reachMe = R.reach, R.t, R.me
+    Walks()
+    local moved = reachMe and me.wx and (reachMe.c ~= me.cont or (reachMe.x - me.wx) ^ 2 + (reachMe.y - me.wy) ^ 2 > 60 ^ 2)
+    if not reach or moved or GetTime() - reachT > 5 or GetTime() < reachT then
+        local here = Here(me, foot)
+        if not here then R.reach = nil return end
+        local st = F.State()
+        reach, reachT = { here = here, run = Dijkstra(here, st and st.have or {}) }, GetTime()
+        R.reach, R.t, R.me = reach, reachT, me.wx and { c = me.cont, x = me.wx, y = me.wy } or nil
+    end
+    local key = ALIAS[t.zone]
+    local spot = t.spot or Spot(t.zone, t.x, t.y)
+    local c, x, y = B.Locate(spot)
+    if not (c and key) then return end
+    local T, goal, sp = { spot = spot, x = x, y = y, c = c, zone = key, name = t.name or t.zone }, { [key] = true }, Speed()
+    local here, run, best, via = reach.here, reach.run, INF, nil
+    if here.key and here.x and here.c == c then
+        local z, bend = Shared({ [here.key] = true }, goal)
+        if z then best = Yards(here, T) * bend / sp * Danger(z) end
+    elseif here.city and here.key == key then best = 60 end
+    for _, v in ipairs(V) do
+        if v.c == c and run.d[v.i] < best then
+            local z, bend = Shared(v.zones, goal)
+            local d = z and run.d[v.i] + Yards(v, T) * bend / sp * Danger(z)
+            if d and d < best then best, via = d, v end
+        end
+    end
+    if best >= INF then return end
+    local straight = here.key and here.x and here.c == c and here.key == key and Yards(here, T) * 1.25 / sp or nil
+    local path = via and PathTo(run, via) or {}
+    path[#path + 1] = { T, "walk" }
+    return path, best, here, straight
+end
+-- For any mission: the way to a spot by road. Where to go right now (a flight master, a pass, a dock) and the whole route,
+-- or nil when you can just walk straight there. Flight points only count when they're in the quest's own zone or a road
+-- leads from there, so never the one behind the mountains.
+function F.Road(spot, me)
+    local zone = F.ZoneAt(spot)
+    if not zone then return end
+    local path, secs, here, straight = F.Path({ spot = spot, zone = zone }, me, true)
+    if not path then return end
+    while path[2] and path[1][2] == "walk" and path[2][2] == "walk" and not path[1][1].pass do table.remove(path, 1) end
+    if #path == 1 then return end
+    local r = { secs = secs }
+    for i, e in ipairs(path) do
+        if e[2] ~= "walk" then
+            r.how, r.from, r.to = e[2], path[i - 1] and path[i - 1][1] or here.city, e[1]
+            if e[2] == "fly" then for j = i + 1, #path do if path[j][2] == "fly" then r.to = path[j][1] else break end end end
+            break
+        end
+    end
+    if straight and (not r.how or secs > straight * 0.7) then return end   -- same zone: only fly when it really saves time
+    r.first, r.legs = path[1][1], Legs(path, {})
+    if r.how and r.how ~= "fly" then r.ride, r.toName = HOW[r.how] or r.how:upper(), Place(r.to.name) end
+    return r
+end
+-- the zone a spot is really in: zone maps show a bit of their neighbors as well
+function F.ZoneAt(spot)
+    if spot.zoneAt ~= nil then return spot.zoneAt or nil end
+    local name
+    if not (spot.map or B.Locate(spot)) then return end
+    if C_Map.GetMapInfoAtPosition then
+        local ok, i = pcall(C_Map.GetMapInfoAtPosition, spot.map, spot.mx, spot.my)
+        name = ok and i and ALIAS[i.name] and i.name or nil
+    end
+    if not name then
+        local i = C_Map.GetMapInfo and C_Map.GetMapInfo(spot.map)
+        name = i and ALIAS[i.name] and i.name or spot.zone and ALIAS[spot.zone] and spot.zone or nil
+    end
+    spot.zoneAt = name or false
+    return name
+end
+-- how far by road, as yards on foot (a flight counts for the time it takes); nil = no idea
+function F.RoadYards(spot, me)
+    local zone = F.ZoneAt(spot)
+    if not zone or ALIAS[zone] == ALIAS[GetRealZoneText and GetRealZoneText() or ""] then return end
+    local _, secs = F.Path({ spot = spot, zone = zone }, me, true)
+    return secs and secs * Speed() / 1.25
+end
+-- the step that gets you closer to { zone, x, y, name }: fills in where to go now. what = "FOR ..." line
+function F.Lead(s, t, me, what)
+    local path, secs, here = F.Path(t, me)
+    if not path then   -- no idea where you are (or it is): point straight at it
+        s.spot, s.radius, s.go, s.goSub = Spot(t.zone, t.x, t.y), t.radius or 40, "GO TO " .. t.zone, what
+        return s
+    end
+    while path[2] and path[1][2] == "walk" and path[2][2] == "walk" and not path[1][1].pass do table.remove(path, 1) end
+    local T = path[#path][1]
+    s.secs, s.legs = secs, Legs(path, {})
+    if UnitOnTaxi and ns.Truthy(UnitOnTaxi("player")) then
+        s.go, s.goSub, s.spot, s.radius, s.route = "GO TO " .. t.name, "", T.spot, 0, {}
+        return s
+    end
+    local act, u, dest
+    for i, e in ipairs(path) do
+        if e[2] ~= "walk" then
+            act, u, dest = e[2], path[i - 1] and path[i - 1][1], e[1]
+            if act == "fly" then for j = i + 1, #path do if path[j][2] == "fly" then dest = path[j][1] else break end end end
+            break
+        end
+    end
+    local first = path[1][1]
+    s.spot, s.radius = first.spot, 0
+    if (act == "hearth" or act == "recall") and not u then
+        s.noTravel, s.phase, s.spot = true, act, nil
+        s.here = act == "recall" and "CAST ASTRAL RECALL" or "USE YOUR HEARTHSTONE"
+        s.hereSub = "to " .. dest.fp .. ", then on to " .. t.name
+    elseif act == "fly" then
+        s.go, s.goSub, s.phase = "FLY TO " .. dest.fp, "THEN ON TO " .. t.name, "fly" .. dest.fp
+        s.here, s.hereSub = s.go, "Talk to the flight master, then on to " .. t.name
+        s.hint = "Flight master: " .. (u and u.fp or here.city and here.city.fp or "") .. "."
+        if first == u then s.radius = 14 end
+        if here.city and first == here.city then s.noTravel = true end
+    elseif act and act ~= "hearth" and act ~= "recall" then
+        local kind = HOW[act] or act:upper()
+        s.go, s.goSub, s.phase = "TAKE THE " .. kind .. " TO " .. Place(dest.name), "ON THE WAY TO " .. t.name, "boat" .. dest.name
+        s.here, s.hereSub = "TAKE THE " .. kind, "to " .. Place(dest.name)
+        s.hint = u and "It leaves from " .. u.name .. "." or nil
+        if first == u then s.radius = 45 end
+    elseif first ~= T then
+        s.go, s.goSub, s.phase = "GO TO " .. t.name, what, "via" .. (first.name or "")
+    else
+        s.go, s.goSub, s.radius = "GO TO " .. t.name, what, t.radius or 40
+    end
+    if first.pass and not s.noTravel then s.hint = "Head for " .. first.name .. "." end
+    s.land = dest and dest.spot
     return s
 end
 

@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cffffb347Services|r
+## Notes: Ugly Services: crafters, healers, portals, lockpicking and more. Find one, or offer yours. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.26-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\Trade_LeatherWorking
+## Category: UglyUI
+## Group: UglyUI
+
+Services.lua

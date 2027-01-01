@@ -136,7 +136,18 @@ local ZONE_LEVELS = {
     ["Blasted Lands"] = { 45, 55 }, ["Un'Goro Crater"] = { 48, 55 }, ["Felwood"] = { 48, 55 },
     ["Burning Steppes"] = { 50, 58 }, ["Western Plaguelands"] = { 51, 58 }, ["Eastern Plaguelands"] = { 53, 60 },
     ["Winterspring"] = { 53, 60 }, ["Deadwind Pass"] = { 55, 60 }, ["Moonglade"] = { 55, 60 }, ["Silithus"] = { 55, 60 },
+    ["Riverglades"] = { 36, 44 }, ["The Riverglades"] = { 36, 44 }, ["Shen'dralas"] = { 38, 45 }, ["Mount Hyjal"] = { 55, 60 },
 }
+-- a new zone it's time to see: marked on the continent map until you've been there
+local function NewTag(name)
+    for _, p in ipairs(ns.PLACES or {}) do
+        if p.zone and name and name:gsub("^The ", "") == p.zone then
+            local st = ns.PlaceState(p)
+            return st == "now" and "\n|cffffd200NEW ZONE - GO!|r" or st == "later" and "\n|cffbbbbbbnew zone|r" or ""
+        end
+    end
+    return ""
+end
 
 local zoneTex, zoneTex2, zoneText, zoneUsed = {}, {}, {}, 0
 local ZONE_COLORS = { green = { 0.15, 1, 0.2 }, orange = { 1, 0.5, 0 }, red = { 1, 0.08, 0.05 }, grey = { 0.55, 0.55, 0.6 } }
@@ -287,7 +298,7 @@ local function ZoneLevels()
                     fs:SetFont(font, math.max(10, math.min(20, W * 0.0145)), "THICKOUTLINE")
                     fs:SetShadowColor(0, 0, 0, 1)
                     fs:SetShadowOffset(1, -1)
-                    fs:SetText((lo == hi and tostring(lo) or (lo .. "-" .. hi)) .. (ns.QuestZoneMapTag and ns.QuestZoneMapTag(z.name) or ""))
+                    fs:SetText((lo == hi and tostring(lo) or (lo .. "-" .. hi)) .. (ns.QuestZoneMapTag and ns.QuestZoneMapTag(z.name) or "") .. NewTag(z.name))
                     fs:SetTextColor(col[1], col[2], col[3])
                     fs:ClearAllPoints()
                     fs:SetPoint("CENTER", canvas, "TOPLEFT", x * W, -y * H)
@@ -936,17 +947,26 @@ local function Build()
         end
     end)
     WM:HookScript("OnShow", function() C_Timer.After(0, M.Place) C_Timer.After(0, ZoneLevels) end)
+    WM:HookScript("OnSizeChanged", function() C_Timer.After(0, M.Place) end)   -- full size <-> window
     if WM.OnMapChanged then hooksecurefunc(WM, "OnMapChanged", function() C_Timer.After(0, ZoneLevels) end) end
     local canvas = WM.ScrollContainer and WM.ScrollContainer.Child
     if canvas then canvas:HookScript("OnSizeChanged", function() C_Timer.After(0, ZoneLevels) end) end
     BuildGear()
 end
 
+-- never bigger than the screen: the full-size map already fills it, so a size over 1 pushed the bottom off
+function ns.WorldMapFit(v)
+    if not WM then return v end
+    local w, h, sw, sh = ns.Known(WM:GetWidth()), ns.Known(WM:GetHeight()), UIParent:GetWidth(), UIParent:GetHeight()
+    if not (w and h and sw and sh) or w < 1 or h < 1 then return v end
+    return math.min(v, sw / w, sh / h)
+end
+
 function M.Place()
     if not WM or InCombatLockdown() then return end
     local W = db.worldmap
     if W.enabled then
-        pcall(WM.SetScale, WM, W.scale)
+        pcall(WM.SetScale, WM, ns.WorldMapFit(W.scale))
         if W.movable and W.point then
             WM:ClearAllPoints()
             WM:SetPoint(W.point[1], UIParent, W.point[2], W.point[3], W.point[4])

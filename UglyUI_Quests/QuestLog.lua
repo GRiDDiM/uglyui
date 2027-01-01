@@ -948,6 +948,8 @@ local function Post(msg)
     ns.P(("posted in %s (/%d): %s"):format(label, id, msg))
 end
 
+ns.ChatAdvert, ns.ChatAdvertLabel = Post, ChannelLabel   -- the services board posts through this too
+
 local function LevelTag(q) return (q.level and q.level > 0) and (" (" .. q.level .. ")") or "" end
 
 function ns.QuestLFG(q)

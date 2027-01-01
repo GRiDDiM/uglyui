@@ -2,6 +2,26 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.26-beta (2026-12-31)
+New files and modules, so restart the game fully after updating.
+- **New: the Ugly Board** (`/uboard`). One window where players with UglyUI find each other, anywhere on your faction:
+  - **Ugly Summons** (`/usummon`): find a Warlock who can summon you where you want to go, with the price and how long you'd travel yourself. Warlocks set a price (or free) and get a one-click Summon button.
+  - **Ugly Eats** (`/ueats`): order conjured water and food from Mages. Mages take orders at their own price, with an arrow to each customer and a button that fills the trade.
+  - **Ugly Services** (`/uservices`): crafters, enchanters, healers, portals, lockpicking and more. Find someone, or offer what you do and post it in chat.
+  - **Pet battles** (`/upets find`): everyone who's looking for a pet battle right now (needs the Ugly Pets Pack).
+  - It uses a small hidden chat channel, and only while the board is open, an alert is on or you're open yourself. Others only see where you are while you're open or asking for something. UglyUI never puts gold in a trade and never presses Trade for you. Each part has its own switch in the settings.
+- **New places** (`/uplaces`). The zones and dungeons WoW Forever added are easy to miss: the Riverglades, Shen'dralas, Mount Hyjal and nine dungeons. When one fits your level, a card tells you how to get there and can take you. They're also marked on the world map, and there's a list next to Attunements.
+- **Missions go by road.** They know the passes between zones, boats, flights and your hearthstone, instead of pointing straight through the mountains. When your quests run out, leveling and questing missions can take you to a new zone for your level.
+- **Pick your next mission from the overlay.** With no mission on, it shows the ones to choose from. The x puts it away, `/ugo` brings it back.
+- **Hunts for wandering bosses.** Have the quest for the Greench at Winter Veil? In his zone, the mission takes you past each of his spots until you find him, then back to what you were doing.
+- **Treasurer: you decide.** Right-click an item in its list for auction, try, vendor or keep, and it remembers. The letters on your bags come off a day after the last scan, so you don't sell on old prices.
+- **Your tools are safe.** Mining picks, skinning knives, hammers, enchanting rods and fishing poles are never marked for sale, and never count as gear upgrades. The switch is "Never sell my tools" in the Vendors settings.
+- **The reagent bag counts now** in the Treasurer, crafting, gear sets and the PANIC bar.
+- **Your characters' saved things are back.** The game stopped telling addons the realm's name, so things saved per character, like gear sets, talent plans, shopping lists and high scores, started over. They're moved to the new name when you log in.
+- **The world map never gets bigger than your screen.**
+- **New "Party on the side" button** puts the party frames back after "Party under me".
+- **The layer tag is gone.** WoW Forever hides which layer an NPC is on.
+
 ## 1.5.25-beta (2026-12-29)
 - **Missions skip quests that are too low for you.** Quests 7 or more levels under you pay 60% of their XP or less, so a leveling mission leaves them out unless you're right next to one, and a questing mission does them last. Hand-ins and important quests always count. It tells you once which ones it left out, and clicking a quest in the tracker does it anyway. The switch is "Skip quests that are too low" in the Missions settings.
 - **Missions find more quest spots.** When the game doesn't mark a quest, they use the last spot it showed, a hand-in you've used before, the camp where its mobs live, or Uggo's notes if you have him. You get a note when the spot is a best guess.

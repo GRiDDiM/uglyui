@@ -50,6 +50,12 @@ ns.MODULE_LIST = {
       icon = "Interface\\Icons\\INV_Letter_02", desc = "Themed main chat: backdrop, tabs, input box, short channel names, timestamps, bigger text and a copy button." },
     { key = "losers", cat = "social", addon = "UglyUI_Losers",      name = "Total Losers",     data = "losers",   default = true,
       icon = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras", desc = "An ignore list that doubles down: right-click someone and mark them a Total Loser - ignored, chat hidden, their invites, trades and duels turned down, and a red tag in their tooltip and over their head. /loser" },
+    { key = "summons", cat = "social", addon = "UglyUI_Summons",     name = "Ugly Summons",     data = "summons",  default = true,
+      icon = "Interface\\Icons\\Spell_Shadow_Twilight", desc = "Find a Warlock who can summon you where you want to go: the place, the price and how long you'd travel yourself. Warlocks: open up, set a price (or free) and get a one-click Summon button. /usummon" },
+    { key = "eats",    cat = "social", addon = "UglyUI_Eats",        name = "Ugly Eats",        data = "eats",     default = true,
+      icon = "Interface\\Icons\\INV_Drink_18", desc = "Order conjured water and food from Mages near you. Mages: take orders at your price, with an arrow to each customer. /ueats" },
+    { key = "services", cat = "social", addon = "UglyUI_Services",   name = "Ugly Services",    data = "services", default = true,
+      icon = "Interface\\Icons\\Trade_LeatherWorking", desc = "Crafters, enchanters, healers for hire, portals, lockpicking, Water Walking... Find someone, or offer what you do. /uservices" },
     { key = "friends", cat = "social", addon = "UglyUI_Friends",     name = "Friends list",     data = "friends",  default = true,
       icon = "Interface\\Icons\\INV_Misc_GroupNeedMore", desc = "The friends window in your theme: names in class colors, a readable level / class / zone line, online dots and an online count." },
     { key = "talents",  addon = "UglyUI_Talents",       name = "Talents", cat = "bags", data = "talents", default = true,
@@ -65,7 +71,7 @@ ns.MODULE_LIST = {
     { key = "meter",    addon = "UglyUI_Meter",         name = "Damage meter", cat = "combat", data = "meter", default = true,
       icon = "Interface\\Icons\\Ability_DualWield", desc = "Damage, DPS, healing, HPS, damage taken, interrupts and dispels for you and your group, from the game's own fight totals." },
     { key = "goals",    addon = "UglyUI_Goals",         name = "Attunements", cat = "quests", under = "quests", data = "goals", default = true,
-      icon = "Interface\\Icons\\INV_Misc_Book_09", desc = "Attunements and keys, your class's important quests and class mounts: done, in progress, or where they start. /uattune" },
+      icon = "Interface\\Icons\\INV_Misc_Book_09", desc = "Attunements and keys, your class's important quests and class mounts: done, in progress, or where they start. Plus the new zones and dungeons of WoW Forever, and when to go. /uattune, /uplaces" },
     { key = "gold",     addon = "UglyUI_Gold",          name = "Gold farming", cat = "bags", under = "treasurer", data = "gold", default = true, from = "goals",
       icon = "Interface\\Icons\\INV_Misc_Coin_01", desc = "Where to farm at your level, which dungeons pay best solo and in a group, and a savings bar for training and riding. /ugold" },
     { key = "mission",  addon = "UglyUI_Mission",       name = "Missions", cat = "quests", data = "mission", default = true,
@@ -508,7 +514,7 @@ local GRIP_PANELS = {
     "UglyUIConfig", "UglyUIBags", "UglyUIUggo", "UglyUIUggoLink", "UglyUIQuests", "UglyUITalents",
     "UglyUITreasurer", "UglyUITreasurerVendor", "UglyUITreasurerMail", "UglyUIMailGold",
     "UglyUICraftHelper", "UglyUICraftLeftovers", "UglyUIFishing", "UglyUIGames", "UglyUIGoalsFrame", "UglyUIGoldFrame", "UglyUIXPFrame", "UglyUIMissionPick",
-    "UglyUIRotation", "UglyUIMeter", "UglyUILoserList", "UglyUILeetFrame", "UglyUIGroupRadar",
+    "UglyUIBoard", "UglyUIRotation", "UglyUIMeter", "UglyUILoserList", "UglyUILeetFrame", "UglyUIGroupRadar",
     "UglyUIAdvertise", "UglyUIGearCheck", "UglyUIQuickAccess", "UglyUIChatCopy", "UglyUIWhatsNew", "UglyUIWelcome",
 }
 -- Blizzard windows (whichever this client has; the ones that load later are picked up when they appear)
@@ -558,7 +564,9 @@ local function ApplyFactor(name)
     if G.blizz then
         -- never touch a Blizzard window you haven't resized (other addons may size it)
         if Factor(name) == 1 and not G.touched then return end
-        G.f:SetScale(Factor(name))
+        local v = Factor(name)
+        if name == "WorldMapFrame" and ns.WorldMapFit then v = ns.WorldMapFit(v) end
+        G.f:SetScale(v)
     else G.raw(G.f, (G.base or 1) * Factor(name)) end
 end
 
@@ -741,10 +749,16 @@ local zoneIds = {}
 function ns.ZoneMapID(name)
     if not name then return end
     if zoneIds[name] ~= nil then return zoneIds[name] or nil end
+    local function Plain(s) return (s:lower():gsub("[^%a]", ""):gsub("^the", "")) end
     local ZONE = Enum and Enum.UIMapType and Enum.UIMapType.Zone
     for m = 1, 3000 do   -- one look through all maps remembers every zone, not just this one
         local i = C_Map.GetMapInfo and C_Map.GetMapInfo(m)
         if i and i.name and not zoneIds[i.name] and (not ZONE or i.mapType == ZONE or i.mapType == (Enum.UIMapType.City or -1)) then zoneIds[i.name] = m end
+    end
+    if not zoneIds[name] then   -- "The Riverglades" / "Riverglades", "Shen'dralas" / "Shen'Dralas"
+        local want, hit = Plain(name), nil
+        for n, m in pairs(zoneIds) do if m and Plain(n) == want then hit = m end end
+        zoneIds[name] = hit
     end
     zoneIds[name] = zoneIds[name] or false
     return zoneIds[name] or nil
@@ -797,4 +811,94 @@ function ns.PinDungeon(e)
     if ns.ArrowSetQuest then pcall(ns.ArrowSetQuest, nil) end
     if ns.ArrowPointPin then pcall(ns.ArrowPointPin) end
     return true
+end
+
+-- The last bag you carry. The reagent bag has a slot of its own after the four normal ones, so counting to 4 misses it.
+function ns.LastBag()
+    local normal = NUM_BAG_SLOTS or 4
+    local last = math.max(NUM_TOTAL_EQUIPPED_BAG_SLOTS or 0, normal + (NUM_REAGENTBAG_SLOTS or 0))
+    local reagent = CharacterReagentBag0Slot and Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    if reagent then last = math.max(last, reagent) end
+    return last
+end
+
+-- Things you work with and shouldn't sell: mining picks, skinning knives, hammers, spanners, enchanting rods, fishing poles.
+-- "Leave my tools alone" in the Treasurer settings turns it off.
+local TOOL_IDS = { [2901] = true, [7005] = true, [5956] = true, [6219] = true, [10498] = true, [6948] = true, [4471] = true, [9149] = true,
+                   [6218] = true, [6339] = true, [11130] = true, [11145] = true, [16207] = true, [12709] = true, [5060] = true, [20815] = true,
+                   [6256] = true, [6365] = true, [6366] = true, [6367] = true, [12225] = true, [19022] = true, [19970] = true }
+local TOOL_WORDS = { "skinning knife", "mining pick", "blacksmith hammer", "blacksmith's hammer", "arclight spanner", "micro%-adjustor", "fishing pole",
+                     "army knife", "philosopher's stone", "^runed .+ rod$" }
+local toolSeen = {}
+function ns.IsTool(id)   -- a tool that's not for sale
+    local db = ns.GetDB()
+    if db and type(db.treasurer) == "table" and db.treasurer.keepTools == false then return id == 6948 end
+    return ns.IsToolItem(id)
+end
+function ns.IsToolItem(id)   -- a tool, whatever that setting says
+    if not id then return false end
+    if TOOL_IDS[id] then return true end
+    if toolSeen[id] ~= nil then return toolSeen[id] end
+    local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local name, _, _, _, _, _, _, _, _, _, _, class, sub = info(id)
+    if not name then return false end   -- not loaded yet: ask again next time
+    local yes = class == 19 or (class == 2 and sub == 20)   -- profession gear, fishing poles
+    name = name:lower()
+    for _, w in ipairs(TOOL_WORDS) do if name:find(w) then yes = true end end
+    toolSeen[id] = yes
+    return yes
+end
+
+-- WoW Forever stopped telling addons the realm's name (Nov 20 2026), so "Name-Realm" became "Name-" and everything saved
+-- per character started over. Once per character: move the old entry to the new name. What's newer wins, high scores keep
+-- the best. Two old characters with the same name on different realms are left alone: no telling whose is whose.
+local function Empty(v) return v == nil or (type(v) == "table" and next(v) == nil) end
+local function Keep(new, old) if Empty(new) then return old end return new end
+local function Best(new, old)
+    if type(new) ~= "table" or type(old) ~= "table" then return Keep(new, old) end
+    local function N(v) return tonumber(v) or 0 end
+    new.score, new.combo = math.max(N(new.score), N(old.score)), math.max(N(new.combo), N(old.combo))
+    new.deaths = N(new.deaths) + N(old.deaths)
+    return new
+end
+local function Newest(new, old)
+    if type(new) ~= "table" or type(old) ~= "table" then return Keep(new, old) end
+    return (old.t or 0) > (new.t or 0) and old or new
+end
+local PER_CHAR = {
+    { Newest, "bags", "alts" }, { Best, "highscores" }, { Keep, "talents", "plans" }, { Keep, "talents", "build" }, { Keep, "talents", "mine" },
+    { Keep, "gear", "sets" }, { Keep, "gear", "lastSet" }, { Keep, "panic", "filledFor" }, { Keep, "panic", "removed" },
+    { Keep, "treasurer", "shopping" }, { Keep, "treasurer", "recent" }, { Keep, "treasurer", "writDone" }, { Keep, "worldmap", "fpKnown" }, { Keep, "worldmap", "fpSeen" },
+}
+local function MergeOne(d)
+    for _, p in ipairs(PER_CHAR) do
+        local t = d
+        for i = 2, #p do t = type(t) == "table" and t[p[i]] or nil end
+        if type(t) == "table" then
+            local old = {}   -- [name] = its key with a realm, false = more than one
+            for k in pairs(t) do
+                local name = type(k) == "string" and k:match("^([^%-]+)%-.+$")
+                if name then old[name] = old[name] == nil and k or false end
+            end
+            for name, k in pairs(old) do
+                if k then
+                    t[name .. "-"], t[k] = p[1](t[name .. "-"], t[k]), nil
+                end
+            end
+        end
+    end
+    local b = type(d.treasurer) == "table" and d.treasurer.bankAlt   -- by realm only
+    if type(b) == "table" then
+        local k = next(b)
+        if b[""] == nil and k and next(b, k) == nil then b[""], b[k] = b[k], nil
+        elseif b[""] ~= nil then for r in pairs(b) do if r ~= "" then b[r] = nil end end end
+    end
+end
+function ns.MergeRealms()
+    if not GetRealmName or GetRealmName() ~= "" then return end
+    local done = {}
+    local function Do(d) if type(d) == "table" and not done[d] then done[d] = true pcall(MergeOne, d) end end
+    Do(UglyUIDB)
+    Do(type(UglyUICharDB) == "table" and UglyUICharDB.settings)
+    for name, d in pairs(type(UglyUIProfiles) == "table" and UglyUIProfiles or {}) do if name ~= "__chars" then Do(d) end end
 end

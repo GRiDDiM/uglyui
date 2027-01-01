@@ -2027,7 +2027,7 @@ local function SlotItem(bag, slot)
     return id, count or 1, link, locked
 end
 local function EachBagItem(fn)
-    for bag = 0, 4 do
+    for bag = 0, ns.LastBag() do
         for slot = 1, NumSlots(bag) do
             local id, count, link, locked = SlotItem(bag, slot)
             if id then fn(bag, slot, id, count, link, locked) end

@@ -58,8 +58,10 @@ local M = {
         outlierMin    = 5000, -- ...and flipping it makes at least this much (copper)
         typical   = {},       -- [itemID] = { p = usual unit price (median of the listings), t = time seen }
         marks     = {},       -- [itemID] = "A" auction / "V" vendor / "T" try: the last scan's call (letters on bag items)
+        calls     = {},       -- [itemID] = "auction" / "try" / "vendor" / "keep": what you picked by right-clicking it (beats the scan)
         bagMarks  = true,     -- show those letters on your bag items
         vendorList = true,    -- at a vendor: list of items marked vendor, with checkboxes and "Sell all marked"
+        keepTools = true,     -- picks, skinning knives, hammers, rods and poles are never for sale
         vendorKeep = {},      -- [itemID] = true: unchecked in that list (stays unchecked)
         recentList = true,    -- "Recent buys" tab on that panel: your last 20 purchases, click to buy again
         recentAH   = true,    -- ...also beside the auction house when you've bought something there
@@ -166,10 +168,10 @@ end
 -- one entry per different sellable item: total count + where the stacks are
 local function SellableItems()
     local byID, list = {}, {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for bag = 0, ns.LastBag() do
         for slot = 1, NumSlots(bag) do
             local id, count, quality, bound, link, locked = SlotInfo(bag, slot)
-            if id and not bound and (quality or 1) >= 1 then
+            if id and not bound and (quality or 1) >= 1 and not ns.IsTool(id) then
                 local name, _, _, _, _, _, _, _, _, _, sell, classID = GII(id)
                 -- skip quest items (12) and things that can't be sold at all
                 if name and classID ~= 12 then
@@ -245,13 +247,56 @@ end
 
 -- remember the call as a letter for the bag window (A auction, V vendor, T try); a fresh "nobody lists it,
 -- not trying" clears it, an item not scanned yet keeps whatever it had
+-- Tags last a day: then the letter comes off the bag item and the list says "scan again". Vendor and keep picks of your
+-- own stay; auction and try picks are remembered, and count again after the next scan.
+function ns.TreasurerOld(id)
+    local T = db.treasurer
+    local mine = T.calls and T.calls[id]
+    if mine == "vendor" or mine == "keep" then return false end
+    local seen = math.max(T.prices[id] and T.prices[id].t or 0, T.empty[id] or 0)
+    return seen > 0 and Now() - seen > 24 * 3600
+end
+-- what you picked for an item beats the scan. Auction needs a price from a scan; try asks above vendor price.
+function ns.TreasurerPrice(e, call)
+    local p, tr = ns.AHPrice(e.id), db.treasurer.tries[e.id]
+    local under = p and math.max(1, p - (db.treasurer.undercut or 1))
+    if call == "auction" then return under end
+    if under and under > e.sell then return under end
+    if tr and tr.sold then return tr.sold end
+    if e.sell > 0 then
+        return math.floor(e.sell * math.max(1.2, (db.treasurer.tryMult or 3) * TRY_STEPS[math.min(#TRY_STEPS, (tr and tr.n or 0) + 1)]))
+    end
+    return under
+end
+local function YourCall(e)
+    local want = db.treasurer.calls and db.treasurer.calls[e.id]
+    e.mine = nil
+    if not want or e.call == "buggy" then return end
+    if want == "keep" or want == "vendor" then
+        e.call, e.ahTotal = want, e.ahTotal or 0   -- its auction price stays in the tooltip
+    else
+        local unit = ns.TreasurerPrice(e, want)
+        if not unit then return end   -- no price to go on yet: scan it first
+        e.call, e.post = want, unit
+        e.ahTotal = unit * e.count * AH_CUT
+    end
+    e.why, e.mine = "you picked this", true
+end
 local MARK = { auction = "A", vendor = "V", buggy = "V", try = "T" }
-Judge = function(e)
+Judge = function(e, anyAge)   -- anyAge: old prices are good enough, and no letters (the bank alt's mail)
     JudgeCall(e)
+    YourCall(e)
+    if anyAge then return end
+    e.old = e.call ~= "buggy" and ns.TreasurerOld(e.id) or nil
+    if e.old then
+        e.call, e.why = "unscanned", "its last scan was more than a day ago"
+        if db.treasurer.marks then db.treasurer.marks[e.id] = nil end
+        return
+    end
     local T = db.treasurer
     T.marks = T.marks or {}
     local m = MARK[e.call]
-    if m then T.marks[e.id] = m elseif e.call == "none" then T.marks[e.id] = nil end
+    if m then T.marks[e.id] = m elseif e.call == "none" or e.call == "keep" then T.marks[e.id] = nil end
 end
 -- forget the letter (and the vendor-list checkbox) of anything that's no longer in your bags.
 -- Reads item IDs straight from the slots, and does nothing if the bags read as empty (not loaded yet at login).
@@ -259,21 +304,21 @@ local function PruneMarks()
     local T = db.treasurer
     if not (T.marks and next(T.marks)) and not (T.vendorKeep and next(T.vendorKeep)) then return end
     local have, any = {}, false
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for bag = 0, ns.LastBag() do
         for slot = 1, NumSlots(bag) do
             local id = SlotInfo(bag, slot)
             if id then have[id], any = true, true end
         end
     end
     if not any then return end
-    for id in pairs(T.marks or {}) do if not have[id] then T.marks[id] = nil end end
+    for id in pairs(T.marks or {}) do if not have[id] or ns.TreasurerOld(id) then T.marks[id] = nil end end
     for id in pairs(T.vendorKeep or {}) do if not have[id] then T.vendorKeep[id] = nil end end
 end
 ns.TreasurerPruneMarks = PruneMarks
 
 function ns.TreasurerMark(id)
     if not (db and db.treasurer.enabled and db.treasurer.bagMarks ~= false and id) then return end
-    return db.treasurer.marks and db.treasurer.marks[id]
+    return db.treasurer.marks and not ns.IsTool(id) and not ns.TreasurerOld(id) and db.treasurer.marks[id] or nil
 end
 
 ---------------------------------------------------------------------------
@@ -599,6 +644,7 @@ end
 
 local function PostOne(e, forced)
     if not e or e.call == "buggy" then return end
+    if e.call == "keep" then ns.P(e.name .. " is set to keep. Right-click it to change that.") return end
     if forced and not (e.call == "auction" or e.call == "try") then
         e.post = ForcePrice(e)
     elseif e.call ~= "auction" and e.call ~= "try" then
@@ -819,7 +865,7 @@ P.total:SetPoint("RIGHT", -10, 0)
 P.total:SetJustifyH("LEFT")
 
 local CALL = { auction = "|cff33ff33AUCTION|r", vendor = "|cffffd200vendor|r", none = "|cff888888none listed|r",
-               try = "|cff66ccffTRY|r", unscanned = "|cff888888not scanned|r", buggy = "|cffff5555BUGGED|r" }
+               try = "|cff66ccffTRY|r", unscanned = "|cff888888not scanned|r", buggy = "|cffff5555BUGGED|r", keep = "|cffbb99ffkeep|r" }
 local rows = {}
 local function Row(i)
     local r = rows[i]
@@ -876,7 +922,11 @@ local function Row(i)
             GameTooltip:AddDoubleLine("Auction (all, after the cut)", Money(e.ahTotal), 1, 1, 1, 1, 1, 1)
             GameTooltip:AddDoubleLine("Would post at", Money(e.post) .. " each", 1, 1, 1, 1, 1, 1)
         end
-        if e.call == "try" then
+        if e.mine then
+            if e.call == "try" or (e.call == "auction" and not e.ah) then GameTooltip:AddDoubleLine("Would post at", Money(e.post) .. " each", 1, 1, 1, 1, 1, 1) end
+            if e.old then GameTooltip:AddLine(e.why, 1, 0.7, 0.28) end
+            GameTooltip:AddLine("You picked this. Right-click to change it.", 0.73, 0.6, 1)
+        elseif e.call == "try" then
             GameTooltip:AddDoubleLine("Would post at", Money(e.post) .. " each", 1, 1, 1, 1, 1, 1)
             GameTooltip:AddLine("Nobody else is selling this (" .. (e.why or "") .. "). If it comes back unsold it tries "
                 .. "cheaper next time, and after 3 misses it says vendor it.", 0.4, 0.8, 1, true)
@@ -890,13 +940,19 @@ local function Row(i)
         if tr and tr.sold then GameTooltip:AddDoubleLine("Yours sold for", Money(tr.sold) .. " each", 0.6, 0.6, 0.6, 0.6, 0.6, 0.6) end
         if e.call == "auction" or e.call == "try" then
             GameTooltip:AddLine("Click to post it now.", 0.2, 1, 0.2)
-        elseif e.call ~= "buggy" then
+        elseif e.call ~= "buggy" and e.call ~= "keep" then
             GameTooltip:AddLine(("Click to post it anyway at %s each."):format(Money(ForcePrice(e))), 1, 0.82, 0)
         end
+        if not e.mine then GameTooltip:AddLine("Right-click for auction, try, vendor or keep.", 0.7, 0.7, 0.7) end
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    r:SetScript("OnClick", function(self)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            if self.e and not (self.wzone or self.writ or self.crate or self.outlier or self.bargain) then P.ItemMenu(self, self.e) end
+            return
+        end
         if self.wzone and P.WritZoneClick then P.WritZoneClick(self.wzone, IsShiftKeyDown()) return end
         if self.writ and P.WritClick then P.WritClick(self.writ, IsShiftKeyDown()) return end
         if self.crate and P.CrateClick then P.CrateClick(self.crate, IsShiftKeyDown()) return end
@@ -914,6 +970,99 @@ local function Row(i)
     end)
     rows[i] = r
     return r
+end
+
+---------------------------------------------------------------------------
+-- Right-click an item in your bag list: say what to do with it. It's remembered for that item until you change it.
+---------------------------------------------------------------------------
+do
+    local menu
+    local function Pick(e, call)
+        local T = db.treasurer
+        T.calls = T.calls or {}
+        T.calls[e.id] = call
+        if T.marks then T.marks[e.id] = nil end
+        if call == "vendor" and T.vendorKeep then T.vendorKeep[e.id] = nil end   -- ticked again in the vendor list
+        Judge(e)
+        menu:Hide()
+        RefreshPanel()
+        if ns.BagsRefresh then pcall(ns.BagsRefresh) end
+    end
+    local function Build()
+        menu = CreateFrame("Frame", "UglyUITreasurerMenu", UIParent)
+        menu:SetFrameStrata("FULLSCREEN_DIALOG")
+        menu:SetClampedToScreen(true)
+        menu:EnableMouse(true)
+        menu.edge = menu:CreateTexture(nil, "BACKGROUND", nil, -2)
+        menu.edge:SetAllPoints()
+        menu.bg = menu:CreateTexture(nil, "BACKGROUND", nil, -1)
+        menu.bg:SetPoint("TOPLEFT", 1, -1)
+        menu.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+        menu.bg:SetColorTexture(0.03, 0.03, 0.05, 0.98)
+        menu.title = menu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        menu.title:SetPoint("TOPLEFT", 9, -8)
+        menu.title:SetWidth(262)
+        menu.title:SetJustifyH("LEFT")
+        menu.title:SetWordWrap(false)
+        menu.items = {}
+        menu:SetScript("OnUpdate", function(self)   -- a click anywhere else closes it
+            if not P:IsVisible() or (IsMouseButtonDown and IsMouseButtonDown() and not self:IsMouseOver()) then self:Hide() end
+        end)
+        menu:Hide()
+    end
+    function P.ItemMenu(row, e)
+        if not menu then Build() end
+        if menu:IsShown() and menu.id == e.id then menu:Hide() return end
+        menu.id = e.id
+        GameTooltip:Hide()
+        local r, g, b = ns.BorderRGB()
+        menu.edge:SetColorTexture(r, g, b, 1)
+        menu.title:SetText(e.name)
+        local now = db.treasurer.calls and db.treasurer.calls[e.id]
+        local function Each(call)
+            local u = ns.TreasurerPrice(e, call)
+            return u and Money(u) .. " each" .. (u <= e.sell and " |cffff9933(under vendor)|r" or "")
+        end
+        local nope = db.treasurer.empty[e.id] and "|cff888888nobody's selling|r" or "|cff888888scan it first|r"
+        local auto = { id = e.id, name = e.name, count = e.count, sell = e.sell }
+        JudgeCall(auto)
+        local list = {
+            { nil, "Let Treasurer decide", (ns.TreasurerOld(e.id) and "|cffffb347scan again|r" or CALL[auto.call] or "") },
+            { "auction", "Auction it", Each("auction") or nope, Each("auction") == nil },
+            { "try", "Try it above vendor price", Each("try") or nope, Each("try") == nil },
+            { "vendor", "Vendor it", e.sell > 0 and Money(e.sell) .. " each" or "|cff888888no vendor price|r", e.sell <= 0 },
+            { "keep", "Keep it, never sell" },
+        }
+        for i, o in ipairs(list) do
+            local it = menu.items[i]
+            if not it then
+                it = CreateFrame("Button", nil, menu)
+                it:SetSize(276, 21)
+                it:SetPoint("TOPLEFT", 2, -24 - (i - 1) * 21)
+                it.dot = it:CreateTexture(nil, "ARTWORK")
+                it.dot:SetSize(7, 7)
+                it.dot:SetPoint("LEFT", 8, 0)
+                it.t = it:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                it.t:SetPoint("LEFT", 22, 0)
+                it.v = it:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                it.v:SetPoint("RIGHT", -8, 0)
+                local hl = it:CreateTexture(nil, "HIGHLIGHT")
+                hl:SetAllPoints()
+                hl:SetColorTexture(1, 1, 1, 0.12)
+                menu.items[i] = it
+            end
+            it.dot:SetColorTexture(r, g, b, 1)
+            it.dot:SetShown(now == o[1])
+            it.t:SetText(o[2])
+            it.v:SetText(o[3] or "")
+            it:SetAlpha(o[4] and 0.5 or 1)
+            it:SetScript("OnClick", function() if not o[4] then Pick(e, o[1]) end end)
+        end
+        menu:SetSize(280, 24 + #list * 21 + 5)
+        menu:ClearAllPoints()
+        menu:SetPoint("TOPLEFT", row, "BOTTOMLEFT", 20, 0)
+        menu:Show()
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -1170,7 +1319,7 @@ end
 -- what's in your bags, by item name
 local function BagCounts()
     local byName, crates = {}, {}
-    for bag = 0, 4 do
+    for bag = 0, ns.LastBag() do
         for slot = 1, NumSlots(bag) do
             local id, count = SlotInfo(bag, slot)
             local name = id and GII(id)
@@ -2194,7 +2343,7 @@ local function Picked() return T().writZones end
 -- what's in your bags, by item name
 local function BagByName()
     local out = {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for bag = 0, ns.LastBag() do
         for slot = 1, NumSlots(bag) do
             local id, count = SlotInfo(bag, slot)
             local name = id and GII(id)
@@ -2987,12 +3136,12 @@ RefreshPanel = function()
         if e.call == "auction" or e.call == "try" then
             if e.call == "auction" then ahSum = ahSum + e.ahTotal else trySum = trySum + e.ahTotal end
             if not posted[e.id] and (not nxt or better(e, nxt)) then nxt = e end
-        else
+        elseif e.call ~= "keep" then
             venSum = venSum + e.vendorTotal
         end
     end
     -- auction-worthy first (most money first), then the rest
-    local rank = { auction = 1, try = 2, none = 3, unscanned = 4, vendor = 5, buggy = 6 }
+    local rank = { auction = 1, try = 2, none = 3, unscanned = 4, vendor = 5, buggy = 6, keep = 7 }
     table.sort(list, function(a, c)
         if rank[a.call] ~= rank[c.call] then return rank[a.call] < rank[c.call] end
         return math.max(a.ahTotal or 0, a.vendorTotal) > math.max(c.ahTotal or 0, c.vendorTotal)
@@ -3006,7 +3155,7 @@ RefreshPanel = function()
             row.name:SetText(("%s%s"):format(e.name, e.count > 1 and (" |cffaaaaaax" .. e.count .. "|r") or ""))
             local v = (e.call == "auction" or e.call == "try") and e.ahTotal or e.vendorTotal
             row.val:SetText(Money(v))
-            row.call:SetText(posted[e.id] and "|cff66ccffposted|r" or CALL[e.call])
+            row.call:SetText(posted[e.id] and "|cff66ccffposted|r" or (e.mine and "|cffbb99ff*|r " or "") .. (e.old and "|cffffb347scan again|r" or CALL[e.call]))
             row:Show()
         else
             row:Hide()
@@ -3044,7 +3193,7 @@ RefreshPanel = function()
         postBtn:Disable() postBtn:SetAlpha(0.5)
     end
     if not scan.running and P.status:GetText() == "" then
-        Status("Prices are shared by all your characters. Scan again every day or two.")
+        Status("Prices are shared by all your characters. The tags clear after a day, so scan again then.")
     end
 end
 
@@ -3343,11 +3492,11 @@ local function MailList()
     local mode = db.treasurer.mailMode or "auction"
     local knowRecipes = type(craft.reagents) == "table" and next(craft.reagents) ~= nil
     local pickup = {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for bag = 0, ns.LastBag() do
         for slot = 1, NumSlots(bag) do
             local id, count, quality, bound, link, locked = SlotInfo(bag, slot)
-            if id and not bound and not locked and (quality or 1) >= 1 and not keep[id] and not TOOLS[id]
-                and not (craft.keep and craft.keep[id]) then
+            if id and not bound and not locked and (quality or 1) >= 1 and not keep[id] and not TOOLS[id] and not ns.IsTool(id)
+                and not (craft.keep and craft.keep[id]) and not (db.treasurer.calls and db.treasurer.calls[id] == "keep") then
                 local name, _, _, _, _, _, _, _, _, icon, sell, classID = GII(id)
                 local go = false
                 if name and not KEEP_CLASS[classID or -1] then
@@ -3355,7 +3504,7 @@ local function MailList()
                         go = true
                     else
                         local e = { id = id, name = name, sell = sell or 0, count = count, stacks = {} }
-                        Judge(e)
+                        Judge(e, true)
                         local trade = db.treasurer.sendTrade and knowRecipes and classID == 7 and not craft.reagents[id]
                         go = e.call == "auction" or trade
                     end
@@ -3888,13 +4037,13 @@ MG.take:SetScript("OnLeave", function() GameTooltip:Hide() end)
 local function SellJunk()
     if not (db.treasurer.enabled and db.treasurer.sellJunk) then return end
     local list, total = {}, 0
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for bag = 0, ns.LastBag() do
         for slot = 1, NumSlots(bag) do
             local id, count, quality, _, _, locked = SlotInfo(bag, slot)
             local flip = db.treasurer.flips[id]
             local flipOK = type(flip) == "number" and (Now() - flip) < 3 * 86400
                 and not (db.craft and db.craft.reagents and db.craft.reagents[id])
-            if id and not locked and (quality == 0 or flipOK) then
+            if id and not locked and (quality == 0 or flipOK) and not ns.IsTool(id) then
                 if flipOK then db.treasurer.flips[id] = nil end   -- one round of selling per bargain
                 local price = SellPrice(id)
                 if price > 0 then list[#list + 1] = { bag, slot } total = total + price * count end
@@ -3952,15 +4101,15 @@ VP.rows, VP.items = {}, {}
 local function VendorItems()
     local out = {}
     for _, e in ipairs(SellableItems()) do
-        if e.sell > 0 and db.treasurer.marks and db.treasurer.marks[e.id] == "V" then out[#out + 1] = e end
+        if e.sell > 0 and db.treasurer.marks and db.treasurer.marks[e.id] == "V" and not ns.TreasurerOld(e.id) then out[#out + 1] = e end
     end
     -- soulbound gear that's a downgrade (the bags put a V on it; it can't go on the auction house)
     if ns.BagsBoundDowngrade then
         local byID = {}
-        for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for bag = 0, ns.LastBag() do
             for slot = 1, NumSlots(bag) do
                 local id, count, _, bound, link, locked = SlotInfo(bag, slot)
-                if id and bound ~= false then   -- the old bag API can't say: the check below looks itself
+                if id and bound ~= false and not ns.IsTool(id) then   -- the old bag API can't say: the check below looks itself
                     local ok, yes = pcall(ns.BagsBoundDowngrade, bag, slot, id, link)
                     local name, _, _, _, _, _, _, _, _, _, sell = GII(link or id)
                     if ok and yes and name and (sell or 0) > 0 then

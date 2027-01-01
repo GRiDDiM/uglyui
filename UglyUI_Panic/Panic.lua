@@ -399,7 +399,7 @@ local function BestItems()
     local itemLink = (C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
     local found = {}
     if not numSlots or not itemLink then return found end
-    for bag = 0, 4 do
+    for bag = 0, ns.LastBag() do
         for slot = 1, (numSlots(bag) or 0) do
             local link = itemLink(bag, slot)
             if link then

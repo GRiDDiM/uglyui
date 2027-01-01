@@ -156,6 +156,9 @@ local function ForcedSpot(id, pMap)
         if q.id == id and q.zone and ns.ZoneMapID then
             local m = ns.ZoneMapID(q.zone.name)
             if m and m ~= maps[1] and m ~= maps[2] then maps[#maps + 1] = m end
+            -- the Valley of Bones used to be Desolace; now it's on the map of Shen'dralas
+            m = q.zone.name == "Desolace" and ns.ZoneMapID("Shen'dralas")
+            if m then maps[#maps + 1] = m end
         end
     end
     for _, m in ipairs(maps) do

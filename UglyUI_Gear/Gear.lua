@@ -322,6 +322,8 @@ function ns.GearCompare(link, anyway)
     local _, _, _, _, minLevel, _, _, _, loc = GII(link)
     local slots = loc and EQUIP_SLOTS[loc]
     if not slots then return nil end
+    -- picks, skinning knives, hammers, fishing poles: for working, not for fighting, so never an upgrade or a downgrade
+    if ns.IsToolItem and ns.IsToolItem(type(link) == "number" and link or tonumber(link:match("item:(%d+)"))) then return nil end
     local new = Score(link)
     -- the weakest piece it would replace (2H replaces main + off hand)
     local old, slot
@@ -371,7 +373,7 @@ function ns.GearPresetsFor(class) return PRESETS[class] end
 local CT = C_Container
 -- every bag you carry: backpack, the four bag slots, and the extra (reagent / profession) slot when the
 -- game has one - the same range the bags window and its Sort button use
-local LAST_BAG = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+local LAST_BAG = ns.LastBag()
 local function BagLink(bag, slot)
     if CT and CT.GetContainerItemLink then return CT.GetContainerItemLink(bag, slot) end
     if GetContainerItemLink then return GetContainerItemLink(bag, slot) end
@@ -411,6 +413,7 @@ function ns.GearBestSet(spec, noBind)
         local _, _, _, _, minLevel, _, _, _, loc = GII(link)
         if not (loc and EQUIP_SLOTS[loc]) then return end
         if (minLevel and minLevel > level) or not Usable(link) then return end
+        if bag and ns.IsToolItem and ns.IsToolItem(tonumber(link:match("item:(%d+)"))) then return end
         local bind = bag and NeedsBind(bag, slot, link) or false
         if bind and noBind then return end
         cands[#cands + 1] = { link = link, loc = loc, score = ScoreW(link, w), key = key, bind = bind }

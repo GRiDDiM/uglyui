@@ -1705,6 +1705,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
             else
                 db = UglyUIDB
             end
+            if ns.MergeRealms then ns.MergeRealms() end   -- saved under the old realm name
             local v = db.version or 0
             if v < 3 then
                 if db.point then db.padPoint = db.point; db.point = nil end

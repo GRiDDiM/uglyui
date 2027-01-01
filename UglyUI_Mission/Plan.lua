@@ -117,7 +117,7 @@ local CT = C_Container
 local function Slots(b) return N(((CT and CT.GetContainerNumSlots) or GetContainerNumSlots)(b)) or 0 end
 function B.FreeSlots()
     local free, total = 0, 0
-    for b = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do
+    for b = 0, (NUM_BAG_SLOTS or 4) do   -- not the reagent bag: most loot does not fit in it
         local f, family = ((CT and CT.GetContainerNumFreeSlots) or GetContainerNumFreeSlots)(b)
         if (N(family) or 0) == 0 then free, total = free + (N(f) or 0), total + Slots(b) end
     end
@@ -128,10 +128,10 @@ function B.BagValue()
     if not (CT and CT.GetContainerItemInfo) then return 0 end
     local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     local sum = 0
-    for b = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do
+    for b = 0, ns.LastBag() do
         for s = 1, Slots(b) do
             local i = CT.GetContainerItemInfo(b, s)
-            if i and i.itemID and not i.isBound then
+            if i and i.itemID and not i.isBound and not (ns.IsTool and ns.IsTool(i.itemID)) then
                 local n = N(i.stackCount) or 1
                 local vend = info and N((select(11, info(i.itemID)))) or 0
                 local ah, age
@@ -336,7 +336,7 @@ local function WhereIs(q)
     end
 end
 
--- how far a quest is, in yards along the ground as the crow flies, and where. Looked up fresh every 10 seconds.
+-- how far a quest is, in yards (by road when it is in another zone), and where. Looked up fresh every 10 seconds.
 local qSpots = {}
 local function QuestAt(q)
     local e, now = qSpots[q.id], GetTime()
@@ -351,7 +351,15 @@ local function QuestAt(q)
 end
 local function QuestYards(q, me)
     local e = QuestAt(q)
-    if e.c and me.cont and e.c == me.cont and me.wx then return math.sqrt((e.x - me.wx) ^ 2 + (e.y - me.wy) ^ 2) end
+    if e.c and me.cont and e.c == me.cont and me.wx then
+        local d = math.sqrt((e.x - me.wx) ^ 2 + (e.y - me.wy) ^ 2)
+        -- in another zone: what counts is the way around the mountains
+        if d > 400 and e.s and B.Flights and B.Flights.RoadYards then
+            if not e.roadT or GetTime() - e.roadT > 5 or GetTime() < e.roadT then e.road, e.roadT = B.Flights.RoadYards(e.s, me), GetTime() end
+            if e.road and e.road > d then return e.road end
+        end
+        return d
+    end
 end
 -- Hand in now, or do the next quest first? Compare the trips: handing in on the way costs (you -> hand-in -> quest)
 -- minus (you -> quest). Worth it when the hand-in is closer than the quest, or the detour is under 300 yards for each
@@ -548,7 +556,11 @@ K.quest = {
         return { { "Until I'm out of quests", {} }, { "5 quests", { goal = 5 } }, { "10 quests", { goal = 10 } }, { "20 quests", { goal = 20 } } }
     end,
     title = function(c) return c.goal and ("DO " .. c.goal .. " QUESTS") or "QUEST AFTER QUEST" end,
-    step = QuestStep,
+    step = function(c, me)
+        local s, err = QuestStep(c, me)
+        if s or err then return s, err end
+        if ns.QuestZoneInfo and ns.QuestZoneInfo().quests and B.NewPlaceStep then return B.NewPlaceStep(c, me) end
+    end,
     progress = function(c)
         local did = c.did or 0
         local left = 0
@@ -604,6 +616,8 @@ K.level = {
             end
             return q
         end
+        local p = B.NewPlaceStep and B.NewPlaceStep(c, me)   -- out of quests: is there a new zone for your level?
+        if p then return p end
         return GrindStep(c, me)
     end,
     progress = LevelProgress,
@@ -718,6 +732,7 @@ local function Earned(c)
     return cash, bags
 end
 B.Earned = Earned
+B.Spot, B.Skipped = Spot, Skipped
 local function GoldStep(c, me)
     local list = ns.GoldFarmList and ns.GoldFarmList() or {}
     local function SpotOf(e)
@@ -1005,6 +1020,29 @@ end
 ---------------------------------------------------------------------------
 local WALK = 900   -- closer than this, just walk
 
+local SHORT = 400   -- this close to a spot over the border: just go
+-- Somewhere else? Take the road there: the pass between the zones, a flight, a boat. True when it changed the step.
+local function Road(s, me, d)
+    s.via, s.viaTo, s.road = nil, nil, nil
+    local F = B.Flights
+    if s.arrived or not (F and F.Road) or UnitOnTaxi and ns.Truthy(UnitOnTaxi("player")) then return end
+    if d and d <= SHORT then return end
+    if d and d <= WALK and F.ZoneAt(s.spot) == ZoneHere() then return end
+    local r = F.Road(s.spot, me)
+    if not r then return end
+    s.via, s.viaTo, s.road = r.first.spot, r.to and r.to.spot or nil, r.legs
+    s.dest, s.destSub = s.go, s.goSub
+    s.dist = B.Dist(s.via, me) or s.dist
+    local pass = r.first.pass and ("Head for " .. r.first.name .. ".") or nil
+    if r.how == "fly" then
+        s.go, s.goSub = "FLY TO " .. r.to.fp, s.goSub or ""
+        s.hint = pass and (pass .. " Then the flight master at " .. r.from.fp .. ".") or "Flight master: " .. (r.from and r.from.fp or "the nearest one") .. "."
+    elseif r.how then
+        s.go, s.goSub = "TAKE THE " .. r.ride .. " TO " .. r.toName, s.goSub or ""
+        s.hint = pass or r.from and ("It leaves from " .. r.from.name .. ".") or nil
+    else s.hint = pass or s.hint end
+    return true
+end
 local function Travel(s, me, c)
     if not s.spot then s.noTravel = true end
     if s.noTravel then s.arrived = true return s end
@@ -1014,6 +1052,10 @@ local function Travel(s, me, c)
         s.arrived = d ~= nil and s.radius > 0 and d <= ((c.at == s.key) and s.radius * 1.7 or s.radius)
         c.at = s.arrived and s.key or nil
         s.lost = s.lost or not d
+        return s
+    end
+    if (far or not d) and Road(s, me) then
+        s.lost = true
         return s
     end
     if far then
@@ -1040,25 +1082,7 @@ local function Travel(s, me, c)
             end
         end
     end
-    -- far away and you know flight paths at both ends that save most of the walk: fly
-    if not s.arrived and d > WALK and ns.FlightNear and not (UnitOnTaxi and ns.Truthy(UnitOnTaxi("player"))) then
-        local a = ns.FlightNear(me.map, me.x, me.y)
-        local b = ns.FlightNear(s.spot.map, s.spot.mx, s.spot.my)
-        if a and b and a.name ~= b.name then
-            local sa, sb = { map = me.map, mx = a.x, my = a.y }, { map = s.spot.map, mx = b.x, my = b.y }
-            local da = B.Dist(sa, me)
-            local cb, bx, by = B.Locate(sb)
-            local db = cb == s.spot.cont and math.sqrt((bx - s.spot.wx) ^ 2 + (by - s.spot.wy) ^ 2)
-            if da and db and da + db < d * 0.65 then
-                s.via, s.viaTo = sa, sb
-                s.dest, s.destSub = s.go, s.goSub
-                local short = b.name:gsub(",.*$", "")
-                s.go, s.goSub = "FLY TO " .. short, (s.goSub or "")
-                s.hint = ("Flight master: %s. Then %d yards on foot."):format((a.name:gsub(",.*$", "")), math.floor(db / 10 + 0.5) * 10)
-                s.dist = da
-            end
-        end
-    end
+    Road(s, me, d)
     return s
 end
 
@@ -1104,4 +1128,187 @@ function B.Now(c, opts)
         elseif free <= 3 and c.kind ~= "town" then s.warn = ("Only %d bag slots left."):format(free) end
     end
     return Travel(s, me, c), me
+end
+
+---------------------------------------------------------------------------
+-- Hunts: a boss that wanders. Starts by itself when you have his quest and you're in his zone; walks you from spot to spot
+-- until he's seen (target, mouse or nameplate) or yells. Afterwards you're back on the mission you had.
+---------------------------------------------------------------------------
+do
+    local HUNTS = {
+        { key = "greench", npc = 13602, name = "The Abominable Greench", zone = "Alterac Mountains", quests = { 7043, 6983 },
+          back = { A = "Wulmort Jinglepocket in Ironforge", H = "Kaymard Copperpinch in Orgrimmar" }, respawn = 600,
+          -- x, y, where. The first two are published spawns, the last is the end of his walk; the others fill in the yeti valley
+          spots = { { 37.3, 71.1, "outside Growless Cave" }, { 40.8, 67.8, "the yetis north-east of the cave" }, { 43, 64.5, "the top of the yeti valley" },
+                    { 34.4, 61, "halfway along his walk" }, { 31.6, 50.8, "the north end of his walk" } } },
+    }
+    local BY, NPC = {}, {}
+    for _, h in ipairs(HUNTS) do BY[h.key] = h NPC[h.npc] = h end
+    local NEAR, WAIT = 45, 5   -- yards from a spot, seconds to look around there
+    local seen, yell, dead, away, wasIn = {}, {}, {}, {}, {}   -- per hunt: when
+
+    local function InZone(h) return GetRealZoneText and GetRealZoneText() == h.zone or false end
+    -- on the quest, treats not in your bags yet
+    local function Wanted(h)
+        for _, id in ipairs(h.quests) do
+            local on, done = LogQuest(id)
+            if on then return not done, id, done end
+        end
+        return false
+    end
+
+    -- back to the mission from before (also used when the hunt is stopped)
+    function B.Resume(c)
+        local prev = c.prev
+        if type(prev) ~= "table" or not K[prev.kind] or prev.kind == "hunt" then return end
+        for _, k in ipairs({ "zone", "quest", "questDone", "spotQ", "at", "camp", "pick" }) do prev[k] = nil end
+        B.Char().mission = prev
+        ns.MissionRefresh()
+        return true
+    end
+
+    K.hunt = {
+        name = "Hunt", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", color = { 1, 0.35, 0.3 },
+        desc = "Looking for a boss that wanders. Starts by itself.",
+        goals = function() return {} end,
+        start = function(c)
+            local old = B.Char().mission
+            if type(old) == "table" and old.kind ~= "hunt" then c.prev = old end
+            c.seen, c.lap, c.yell = {}, 1, yell[c.hunt]
+        end,
+        title = function(c) local h = BY[c.hunt] return h and "HUNTING " .. h.name or "HUNT" end,
+        finished = function() return "GOT HIM!" end,
+        after = function(c)
+            local h = BY[c.hunt]
+            if h then ns.P(("bring it to |cffffd200%s|r."):format(h.back[UnitFactionGroup("player") == "Horde" and "H" or "A"])) end
+            B.Resume(c)
+            return true
+        end,
+        progress = function(c)
+            local h = BY[c.hunt]
+            if not h then return { frac = 1, done = true } end
+            local n = 0
+            for _ in pairs(c.seen) do n = n + 1 end
+            local _, _, done = Wanted(h)
+            return { frac = n / #h.spots, left = "Lap " .. (c.lap or 1), right = "All spots", text = ("%d of %d spots checked"):format(n, #h.spots), done = done and true or false }
+        end,
+        step = function(c, me)
+            local h = BY[c.hunt]
+            local now, up = GetTime(), h.name:upper()
+            local todo, best, bd, left = {}, nil, nil, 0
+            if seen[h.key] and now - seen[h.key] < 25 then
+                return { key = "huntseen", noTravel = true, urgent = true, here = "THERE HE IS!", hereSub = h.name .. ": he's right here", todo = {},
+                    hint = "He's an elite. Hit him before somebody else does.", icon = K.hunt.icon }
+            end
+            -- a yell means he's just come back: every spot counts again
+            if yell[h.key] and c.yell ~= yell[h.key] then c.yell = yell[h.key] c.seen, c.skip, c.lap = {}, {}, (c.lap or 1) + 1 end
+            for i, sp in ipairs(h.spots) do
+                local d = B.Dist(Spot(h.zone, sp[1], sp[2]), me)
+                if not c.seen[i] then
+                    if Skipped(c, "hunt" .. i) then c.seen[i] = true
+                    elseif d and d <= NEAR then
+                        if c.lookAt ~= i then c.lookAt, c.lookT = i, now end
+                        if now - (c.lookT or now) >= WAIT then c.seen[i] = true end
+                    end
+                end
+                if not c.seen[i] then
+                    left = left + 1
+                    local w = (d or i * 1000) - (c.goingTo == i and 80 or 0)   -- no flip-flopping between two
+                    if not bd or w < bd then best, bd = i, w end
+                end
+            end
+            if not best then   -- been everywhere: start over
+                c.seen, c.skip, c.lap, c.lookAt, c.goingTo = {}, {}, (c.lap or 1) + 1, nil, nil
+                best, left = 1, #h.spots
+                for i, sp in ipairs(h.spots) do   -- not the one you're standing on
+                    local d = B.Dist(Spot(h.zone, sp[1], sp[2]), me)
+                    if d and d > NEAR and (not bd or d < bd) then best, bd = i, d end
+                end
+            end
+            c.goingTo = best
+            local sp = h.spots[best]
+            for i, o in ipairs(h.spots) do todo[i] = { ("%s (%.0f, %.0f)"):format(o[3]:gsub("^%l", string.upper), o[1], o[2]), c.seen[i] or false } end
+            local s = { key = "hunt" .. best, spot = Spot(h.zone, sp[1], sp[2]), radius = NEAR, icon = K.hunt.icon, todo = todo, title = h.name,
+                go = "GO TO " .. h.zone, goSub = "TO CHECK " .. sp[3], here = "LOOK AROUND", hereSub = sp[3],
+                tag = ("spot %d of %d%s"):format(#h.spots - left + 1, #h.spots, (c.lap or 1) > 1 and ", lap " .. c.lap or ""),
+                hint = "He can be anywhere between these spots. Nameplates on (V) helps: I spot him when his shows up." }
+            if yell[h.key] and now - yell[h.key] < 120 then s.hint = "He just yelled: he's up right now!"
+            elseif dead[h.key] and now - dead[h.key] < h.respawn then
+                s.hint = ("Somebody killed him. Back in about %d min or less."):format(math.ceil((h.respawn - (now - dead[h.key])) / 60))
+            end
+            return s
+        end,
+    }
+
+    local function Look()
+        local set = ns.GetDB and ns.GetDB()
+        set = set and set.mission
+        if not set then return end
+        local c = B.Char().mission
+        for _, h in ipairs(HUNTS) do
+            local here = InZone(h)
+            if here and not wasIn[h.key] then B.huntOff = nil end   -- a fresh visit: on again
+            wasIn[h.key] = here
+            local running = type(c) == "table" and c.kind == "hunt" and c.hunt == h.key
+            if running then
+                if here then away[h.key] = nil
+                else
+                    away[h.key] = away[h.key] or GetTime()
+                    if not (UnitIsGhost and ns.Truthy(UnitIsGhost("player"))) and GetTime() - away[h.key] > 45 or not Wanted(h) and not select(3, Wanted(h)) then
+                        away[h.key] = nil
+                        B.Char().mission = nil
+                        if not B.Resume(c) then ns.MissionRefresh() end
+                    end
+                end
+                if here and not (Wanted(h)) and not select(3, Wanted(h)) then   -- abandoned
+                    B.Char().mission = nil
+                    if not B.Resume(c) then ns.MissionRefresh() end
+                end
+            elseif here and set.enabled ~= false and set.hunt ~= false and not B.huntOff and not B.Char().escort and not InInstance()
+                and not (UnitOnTaxi and ns.Truthy(UnitOnTaxi("player")))
+                and not (type(c) == "table" and (c.kind == "place" or c.kind == "dungeon" or c.kind == "flights")) and Wanted(h) then
+                ns.P(("you're after |cffffd200%s|r: taking you past his spots. |cffffd200/ugo stop|r calls it off."):format(h.name))
+                ns.MissionStart("hunt", { hunt = h.key })
+            end
+        end
+    end
+
+    local function Check(unit)
+        if not (unit and UnitGUID) then return end
+        local ok, g = pcall(UnitGUID, unit)
+        g = ok and ns.Known(g)
+        if type(g) ~= "string" then return end
+        local h = NPC[tonumber(g:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)")) or 0]
+        if not h then return end
+        local ok2, d = pcall(UnitIsDead, unit)
+        if ok2 and ns.Truthy(d) then
+            seen[h.key], yell[h.key] = nil, nil
+            dead[h.key] = dead[h.key] or GetTime()
+            if GetTime() - dead[h.key] > h.respawn then dead[h.key] = GetTime() end
+            return
+        end
+        local first = not seen[h.key] or GetTime() - seen[h.key] > 25
+        seen[h.key], dead[h.key] = GetTime(), nil
+        if first and ns.MissionRefresh then ns.MissionRefresh() end
+    end
+    local ev = CreateFrame("Frame")
+    ev:SetScript("OnEvent", function(_, e, a1, a2)
+        if e == "NAME_PLATE_UNIT_ADDED" then Check(a1)
+        elseif e == "UPDATE_MOUSEOVER_UNIT" then Check("mouseover")
+        elseif e == "PLAYER_TARGET_CHANGED" then Check("target")
+        elseif e == "CHAT_MSG_MONSTER_YELL" then
+            local who = ns.Known(a2)
+            for _, h in ipairs(HUNTS) do
+                if type(who) == "string" and who == h.name then yell[h.key], dead[h.key] = GetTime(), nil if ns.MissionRefresh then ns.MissionRefresh() end end
+            end
+        elseif C_Timer then C_Timer.After(e == "PLAYER_ENTERING_WORLD" and 8 or 1.5, Look) end
+    end)
+    for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_TARGET_CHANGED", "CHAT_MSG_MONSTER_YELL",
+        "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_CONTROL_GAINED" }) do pcall(ev.RegisterEvent, ev, e) end
+    if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(5, function()
+        for _, h in ipairs(HUNTS) do if wasIn[h.key] or InZone(h) then Check("target") Look() return end end
+        local c = B.Char().mission
+        if type(c) == "table" and c.kind == "hunt" then Look() end
+    end) end
+    B.HuntLook = Look
 end

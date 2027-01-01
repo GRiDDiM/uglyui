@@ -229,4 +229,4 @@ end
 DATA = nil
 
 -- what an important quest leads to (a dungeon / raid name or a short phrase), or nil
-function ns.QuestImportant(qid) return qid and IMPORTANT[qid] end
+function ns.QuestImportant(qid) return qid and (IMPORTANT[qid] or ns.PlaceQuest and (ns.PlaceQuest(qid))) or nil end

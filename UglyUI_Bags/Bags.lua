@@ -48,7 +48,7 @@ ns.RegisterModule(M)
 
 local CT = C_Container
 local FIRST_BAG = 0
-local LAST_BAG = (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4)
+local LAST_BAG = ns.LastBag()
 local SIZE, GAP = 37, 4
 
 local function NumSlots(bag) return ((CT and CT.GetContainerNumSlots) or GetContainerNumSlots)(bag) or 0 end
@@ -522,7 +522,7 @@ end
 
 -- why this could go in the bank, or nil
 local function BankReason(bag, slot, id, link)
-    if not (bankOpen and id and db and db.bags.bankIcons) or KEEP[id] then return nil end
+    if not (bankOpen and id and db and db.bags.bankIcons) or KEEP[id] or ns.IsTool(id) then return nil end
     local R = db.bags.bankRules or {}
     if QuestState(bag, slot, id) then return nil end
     local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
@@ -739,7 +739,7 @@ end
 
 -- Treasurer letters: the last auction scan's call on each item - A auction, V vendor, T try at the auction house
 local MARK_COLOR = { A = { 0.3, 1, 0.35 }, V = { 1, 0.82, 0.2 }, T = { 0.35, 0.75, 1 } }
-local MARK_TIP = { A = "auction it", V = "vendor it", T = "try it at the auction house (nobody's selling)" }
+local MARK_TIP = { A = "auction it", V = "vendor it", T = "try it at the auction house, above vendor price" }
 
 -- soulbound gear that's a downgrade can't go on the auction house, so the Treasurer never rates it: it gets
 -- the vendor V here. Never for gear in one of your equipment sets (off-spec or swap gear), nor for items that
@@ -800,7 +800,7 @@ end
 
 -- soulbound gear to vendor: a downgrade, or something your class can't use at all. Second value says which.
 local function BoundDowngrade(bag, slot, id, link)
-    if not (db and db.bags.boundVendor ~= false and id and link and bag and slot) or KEEP[id] then return false end
+    if not (db and db.bags.boundVendor ~= false and id and link and bag and slot) or KEEP[id] or ns.IsTool(id) then return false end
     local inst = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local ok, _, _, _, equipLoc, _, classID = pcall(inst, id)
     if not ok or not (classID == 2 or classID == 4) or not equipLoc or equipLoc == "" or equipLoc == "INVTYPE_BAG" then return false end
@@ -1145,14 +1145,14 @@ local function ScanTrash()
     for bag = FIRST_BAG, LAST_BAG do
         for slot = 1, NumSlots(bag) do
             local _, count, _, quality, link, id = ItemInfo(bag, slot)
-            if id and quality == 0 and not KEEP[id] and not QuestState(bag, slot, id) then
+            if id and quality == 0 and not KEEP[id] and not ns.IsTool(id) and not QuestState(bag, slot, id) then
                 local price = select(11, GII(link or id))   -- nil until the game has the item loaded
                 if type(price) == "number" then
                     local key, val = bag .. ":" .. slot, price * (count or 1)
                     if val <= (B.trashMax or 100) then trashSlots[key] = val greyMarked = true end
                     if not cheapVal or val < cheapVal then trashCheapest, cheapVal = key, val end
                 end
-            elseif id and B.trashFood ~= false and quality and quality <= 1 and not KEEP[id] and not QuestState(bag, slot, id) then
+            elseif id and B.trashFood ~= false and quality and quality <= 1 and not KEEP[id] and not ns.IsTool(id) and not QuestState(bag, slot, id) then
                 local ok, why, val = pcall(OutgrownConsumable, link, id, count)
                 if ok and why then
                     local key = bag .. ":" .. slot

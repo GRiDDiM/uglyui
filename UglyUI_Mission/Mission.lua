@@ -15,8 +15,8 @@ local db
 local M = {
     key = "mission",
     defaults = {
-        enabled = true, scale = 1, alpha = 1, pointer = true, arrow = true, splash = true, sound = true, dimCombat = true, bagStop = true, escort = true, lowSkip = true,
-        mapTrail = true, miniTrail = true, loginAsk = false, point = { "TOP", "TOP", 0, -30 },
+        enabled = true, scale = 1, alpha = 1, pointer = true, arrow = true, splash = true, sound = true, dimCombat = true, bagStop = true, escort = true, hunt = true, lowSkip = true,
+        mapTrail = true, miniTrail = true, loginAsk = false, idle = true, point = { "TOP", "TOP", 0, -30 },
     },
 }
 ns.RegisterModule(M)
@@ -145,7 +145,7 @@ bar.l, bar.r, bar.m = Text(bar, 10), Text(bar, 10), Text(bar, 10)
 bar.l:SetPoint("LEFT", 5, 0)
 bar.r:SetPoint("RIGHT", -5, 0)
 bar.m:SetPoint("CENTER")
-bar.shown = 0
+bar.at = 0
 
 -- buttons that show up while your mouse is over the overlay (it never blocks a click otherwise)
 local tools = CreateFrame("Frame", nil, H)
@@ -186,7 +186,7 @@ local toolDefs = {
     { "Skip", function() ns.MissionSkip() end, "Not this one: take me to the next best." },
     { "Pin it", function() ns.MissionPin() end, "Drop a normal map pin there, so the waypoint arrow points at it too." },
     { "Change", function() ns.ShowMissions() end, "Pick another mission." },
-    { "Stop", function() ns.MissionStop() end, "Turn the overlay off." },
+    { "Stop", function() ns.MissionStop() end, "End this mission." },
 }
 for i, d in ipairs(toolDefs) do
     local b = Btn(tools, 70, 18, d[1], d[2], d[3])
@@ -194,6 +194,139 @@ for i, d in ipairs(toolDefs) do
 end
 
 ns.CreateMover(H, "Mission overlay", function(p) db.mission.point = p end)
+
+---------------------------------------------------------------------------
+-- No mission on: the overlay is the mission picker. Click a kind, then a goal. What needs more choices (materials,
+-- flight points) opens the full window. Gone during fights; the x puts it away until the next mission or /ugo.
+---------------------------------------------------------------------------
+local SHORT = { place = "New places", quest = "Questing", level = "Level up", grind = "XP grind", gold = "Gold", mats = "Materials",
+                flights = "Flight points", dungeon = "Dungeon", town = "Town run" }
+local FULL = { mats = true, flights = true }
+local I = CreateFrame("Frame", nil, H)
+I:SetAllPoints()
+I:Hide()
+I.title = Text(I, 15, "THICKOUTLINE")
+I.title:SetPoint("TOPLEFT", 14, -7)
+I.note = Text(I, 11)
+I.note:SetPoint("LEFT", I.title, "RIGHT", 12, -1)
+I.note:SetTextColor(0.78, 0.78, 0.82)
+local idleKind, idleHead, idleAway   -- the kind being picked from, what was just finished, put away with the x
+local mission = { H.glow, H.label, H.head, H.sub, H.hint, H.dist, bar }
+local DrawIdle
+I.x = Btn(I, 18, 18, "x", function()
+    idleAway = true
+    H:Hide()
+    ns.P("mission picker away. |cffffd200/ugo|r brings it back, or switch it off for good in /ugly > Missions.")
+end, "Put this away until your next mission, or /ugo.")
+I.x.t:SetJustifyH("CENTER")
+I.x:SetPoint("TOPRIGHT", -8, -5)
+I.cards, I.chips = {}, {}
+local function IdleStart(kind, goal)
+    local g = {}   -- a copy: the mission writes its own notes into it
+    for k, v in pairs(goal or {}) do g[k] = v end
+    ns.MissionStart(kind, g)
+end
+local function IdlePick(key)
+    Sound("click")
+    if FULL[key] then ns.ShowMissions(nil, nil, key) return end
+    local goals = K[key].goals and K[key].goals() or {}
+    if #goals == 1 then IdleStart(key, goals[1][2]) return end
+    idleKind = key
+    DrawIdle()
+end
+function DrawIdle()
+    local key = idleKind
+    local r, g, b = 1, 0.82, 0.2
+    if key then r, g, b = unpack(K[key].color) end
+    H.tint:SetVertexColor(r, g, b, 0.07)
+    for _, l in ipairs(H.lines) do l:SetVertexColor(r, g, b, 0.9) end
+    I.title:SetTextColor(r, g, b)
+    I.title:SetText(key and (K[key].name):upper() or idleHead or "PICK A MISSION")
+    I.note:SetText(key and "" or idleHead and "What's next?" or "")
+    for i, k in ipairs(B.ORDER) do
+        local c = I.cards[i]
+        if not c then
+            c = Btn(I, 64, 56, "", nil)
+            c.ic = c:CreateTexture(nil, "ARTWORK")
+            c.ic:SetSize(28, 28)
+            c.ic:SetPoint("TOP", 0, -5)
+            c.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            c.t:SetFont(FONT, 9, "OUTLINE")
+            c.t:ClearAllPoints()
+            c.t:SetPoint("BOTTOMLEFT", 1, 6)
+            c.t:SetPoint("BOTTOMRIGHT", -1, 6)
+            c.t:SetJustifyH("CENTER")
+            c:SetScript("OnClick", function(self) IdlePick(self.key) end)
+            c:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                GameTooltip:AddLine(K[self.key].name, unpack(K[self.key].color))
+                GameTooltip:AddLine(K[self.key].desc or "", 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            I.cards[i] = c
+        end
+        local w = math.min(74, math.floor((596 - (#B.ORDER - 1) * 3) / #B.ORDER))
+        c:SetWidth(w)
+        c:ClearAllPoints()
+        c:SetPoint("TOPLEFT", 12 + (i - 1) * (w + 3), -32)
+        c.key = k
+        c.ic:SetTexture(K[k].icon)
+        c.t:SetText(SHORT[k] or K[k].name)
+        c.edge:SetColorTexture(K[k].color[1] * 0.6, K[k].color[2] * 0.6, K[k].color[3] * 0.6, 1)
+        c:SetShown(key == nil)
+    end
+    local n = 0
+    local function Chip(text, onClick)
+        n = n + 1
+        local c = I.chips[n]
+        if not c then
+            c = Btn(I, 115, 20, "", nil)
+            c.t:SetJustifyH("CENTER")
+            c:SetPoint("TOPLEFT", 12 + ((n - 1) % 5) * 120, -29 - math.floor((n - 1) / 5) * 22)
+            I.chips[n] = c
+        end
+        c.t:SetText(text)
+        c.edge:SetColorTexture(r * 0.6, g * 0.6, b * 0.6, 1)
+        c:SetScript("OnClick", onClick)
+        c:Show()
+    end
+    if key then
+        local goals = K[key].goals and K[key].goals() or {}
+        if #goals == 0 then I.note:SetText(K[key].none or "Nothing here for your level.") end
+        for i, o in ipairs(goals) do
+            if i <= (#goals > 13 and 12 or 13) then Chip(o[1], function() IdleStart(key, o[2]) end) end
+        end
+        if #goals > 13 then Chip("All of them...", function() ns.ShowMissions(nil, nil, key) end) end
+        Chip("< Back", function() Sound("click") idleKind = nil DrawIdle() end)
+    end
+    for i = n + 1, #I.chips do I.chips[i]:Hide() end
+end
+-- switch the overlay between the two
+local function Idle(on)
+    if I:IsShown() == on then return end
+    I:SetShown(on)
+    for _, t in ipairs(mission) do t:SetShown(not on) end
+    if on then
+        H.arrow:Hide()
+        H.icon:Hide()
+        for _, row in ipairs(H.todo) do row:Hide() end
+        tools:Hide()
+        idleKind = nil
+        DrawIdle()
+    else
+        idleHead, idleAway = nil, nil
+    end
+end
+-- is it time to show the picker? Called twice a second while there's no mission
+local function IdleCheck()
+    local want = On() and Opt().idle ~= false and not idleAway and not InCombatLockdown()
+        and not (UnitOnTaxi and ns.Truthy(UnitOnTaxi("player"))) and GetTime() - (M.t0 or GetTime()) > 2
+    if not want then H:Hide() return end
+    Idle(true)
+    H:SetAlpha(Opt().alpha or 1)
+    H:Show()
+end
 
 ---------------------------------------------------------------------------
 -- Big text when there's something new to do
@@ -218,6 +351,7 @@ splash.a:SetJustifyH("CENTER")
 splash.b = Text(splash, 19)
 splash.b:SetPoint("TOP", splash, "CENTER", 0, -10)
 splash.b:SetJustifyH("CENTER")
+splash.t, splash.life = 0, 0
 splash:SetScript("OnUpdate", function(self, dt)
     self.t = self.t + dt
     local t, life = self.t, self.life
@@ -257,8 +391,8 @@ local function BuildPath()
     if not (step and step.spot and me.cont and not step.noTravel) then return end
     local function P(s) local c, x, y = B.Locate(s) return c and { c = c, x = x, y = y } end
     local at, to = { c = me.cont, x = me.wx, y = me.wy }, P(step.spot)
-    if step.legs then   -- comes with its own way there
-        for _, l in ipairs(step.legs) do
+    if step.legs or step.road then   -- comes with its own way there
+        for _, l in ipairs(step.legs or step.road) do
             local a, b = l[1] == "me" and at or P(l[1]), P(l[2])
             if a and b and a.c == b.c then path[#path + 1] = { a, b, l[3] } end
         end
@@ -279,6 +413,7 @@ local function Upper(s) return (tostring(s or "")):upper() end
 local function Draw()
     local c = Cur()
     if not (c and step and prog) then return end
+    Idle(false)
     local kind = K[c.kind]
     local r, g, b = unpack(step.urgent and { 1, 0.35, 0.25 } or kind.color)
     H.tint:SetVertexColor(r, g, b, 0.07)
@@ -346,6 +481,13 @@ local function Finish(c, why)
     Splash(head, took, kind.color, true)
     Sound("victory")
     ns.P(("|cff66ff66%s|r %s"):format(head, took))
+    if kind.after and kind.after(c) then return end   -- it knows what comes next
+    if Opt().idle ~= false then   -- the overlay asks what's next
+        idleAway, idleHead, idleKind = nil, head, nil
+        IdleCheck()
+        DrawIdle()
+        return
+    end
     C_Timer.After(3, function()
         if not Cur() and not InCombatLockdown() then ns.ShowMissions(head, (took ~= "" and took .. " " or "") .. (why or "What do you want to focus on next?")) end
     end)
@@ -353,7 +495,7 @@ end
 
 local function Think()
     local c = Cur()
-    if not c then H:Hide() step = nil return end
+    if not c then step = nil IdleCheck() return end
     local kind = K[c.kind]
     if not kind then B.Char().mission = nil H:Hide() return end
     if c.kind == "gold" and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then c.bags = B.BagValue() end
@@ -378,7 +520,7 @@ local function Think()
     Draw()
     if ns.MissionSyncArrow then ns.MissionSyncArrow() end
     -- new thing to do: say it big, once
-    local key = step.key .. (step.arrived and "|here" or "") .. (step.via and "|fly" or "") .. (step.phase or "") .. (step.quest and c.questDone and "|done" or "")
+    local key = step.key .. (step.arrived and "|here" or "") .. (step.via and step.viaTo and "|fly" or step.via and "|road" or "") .. (step.phase or "") .. (step.quest and c.questDone and "|done" or "")
     if step.loop then key = step.key .. (step.arrived and "|here" or "") end
     if key ~= lastKey then
         local first = lastKey == nil
@@ -407,25 +549,34 @@ function ns.MissionStart(kind, goal)
     if K[kind].start then K[kind].start(c) end
     FreeArrow()
     B.Char().mission = c
-    lastKey, step, finishing, bar.shown = nil, nil, nil, 0
+    lastKey, step, finishing, bar.at = nil, nil, nil, 0
     Sound("start")
     ns.MissionRefresh()
 end
 function ns.MissionStop(quiet)
     if not Cur() then return end
+    local hunted = Cur().kind == "hunt" and Cur()
+    if hunted then B.huntOff = true end   -- don't start it again by itself
     FreeArrow()
     B.Char().mission = nil
+    if hunted and B.Resume(hunted) then ns.P("hunt off, back to your mission.") return end
     step, prog, lastKey, finishing = nil, nil, nil, nil
     wipe(path)
     H:Hide()
+    idleHead, idleAway = nil, nil
+    IdleCheck()
     if ns.MissionMapDraw then ns.MissionMapDraw() end
-    if not quiet then ns.P("mission off. |cffffd200/umission|r picks a new one.") end
+    if not quiet then ns.P("mission off." .. (Opt().idle == false and " |cffffd200/umission|r picks a new one." or "")) end
 end
 function ns.MissionSkip()
     local c = Cur()
     if not (c and step) or step.urgent then return end
     c.skip = c.skip or {}
     if c.kind == "dungeon" or c.kind == "town" then ns.ShowMissions() return end
+    if c.kind == "place" and step.main then
+        if c.there then c.n = 99 ns.MissionRefresh() else ns.ShowMissions() end
+        return
+    end
     c.skip[step.key] = true
     c.camp, c.farm, c.spotI, c.lzone, c.quest = nil, nil, nil, nil, nil
     lastSplash = 0
@@ -693,7 +844,9 @@ local tFast, tThink, tMap = 0, 0, 0
 tick:SetScript("OnUpdate", function(_, dt)
     local c = Cur()
     if not c then
-        if H:IsShown() or mini:IsShown() or (mapF and mapF:IsShown()) then H:Hide() mini:Hide() if mapF then mapF:Hide() end end
+        if mini:IsShown() or (mapF and mapF:IsShown()) then mini:Hide() if mapF then mapF:Hide() end end
+        tThink = tThink + dt
+        if tThink > 0.5 then tThink = 0 IdleCheck() end
         return
     end
     c.played = (c.played or 0) + math.min(dt, 1)
@@ -707,11 +860,11 @@ tick:SetScript("OnUpdate", function(_, dt)
     -- smooth bar
     if bar.target then
         local w = bar:GetWidth() or 0
-        bar.shown = bar.shown + (bar.target - bar.shown) * math.min(1, dt * 4)
-        bar.fill:SetWidth(math.max(0.01, w * bar.shown))
+        bar.at = bar.at + (bar.target - bar.at) * math.min(1, dt * 4)
+        bar.fill:SetWidth(math.max(0.01, w * bar.at))
         bar.extra:SetWidth(math.max(0.01, w * (bar.targetX or 0)))
         bar.extra:SetShown((bar.targetX or 0) > 0.001)
-        bar.spark:SetPoint("CENTER", bar, "LEFT", w * bar.shown, 0)
+        bar.spark:SetPoint("CENTER", bar, "LEFT", w * bar.at, 0)
         bar.spark:SetAlpha(0.6 + 0.4 * math.sin(GetTime() * 5))
     end
     tFast, tMap = tFast + dt, tMap + dt
@@ -751,7 +904,7 @@ end)
 -- The window: pick a mission (and "what next?" when one is done)
 ---------------------------------------------------------------------------
 local W = CreateFrame("Frame", "UglyUIMissionPick", UIParent)
-W:SetSize(600, 470)
+W:SetSize(600, 508)
 W:SetPoint("CENTER", 0, 30)
 W:SetFrameStrata("DIALOG")
 W:SetToplevel(true)
@@ -940,7 +1093,7 @@ function Show()
             if sel == "gold" and goals[3] then d = goals[3] end
             W.pick, choice = d[1], d[2]
         end
-        Flow(goals, sel == "dungeon" and 190 or #goals == 4 and 188 or 125, function(o) return o[1] == W.pick end, function(o) W.pick, choice = o[1], o[2] end)
+        Flow(goals, (sel == "dungeon" or sel == "place") and 190 or #goals == 4 and 188 or 125, function(o) return o[1] == W.pick end, function(o) W.pick, choice = o[1], o[2] end)
     end
     for i = chipN + 1, #chips do chips[i]:Hide() end
     go.edge:SetColorTexture(cr, cg, cb, 1)
@@ -950,7 +1103,7 @@ function Show()
     go.t:SetText(Cur() and "SWITCH TO THIS" or "START")
 end
 
-function ns.ShowMissions(title, sub)
+function ns.ShowMissions(title, sub, kind)
     db = db or ns.GetDB()
     if not On() then ns.P("Missions are switched off: /ugly > Modules.") return end
     local done = title ~= nil
@@ -961,6 +1114,8 @@ function ns.ShowMissions(title, sub)
     W.burst:SetVertexColor(1, 0.75, 0.2, 0.7)
     local c = Cur()
     if c then sel = c.kind end
+    if kind and K[kind] then sel = kind end
+    idleAway = nil
     if (sel == "level" or sel == "grind") and (N(UnitLevel("player")) or 1) >= 60 then sel = "gold" end
     choice, fScope = nil, nil
     W:Show()
@@ -989,12 +1144,14 @@ ev:SetScript("OnEvent", function(_, e, a1, a2)
     if e == "PLAYER_ENTERING_WORLD" and a1 == true and B.Char().escort then B.Char().escort = nil end   -- logged out: they're gone
     local c = Cur()
     if e == "PLAYER_ENTERING_WORLD" then M.t0 = GetTime() mapT.id = nil if c then c.spotQ, c.at, c.got = nil, nil, nil end end
+    if not c and e == "PLAYER_LEVEL_UP" and I:IsShown() then C_Timer.After(1, function() if I:IsShown() then DrawIdle() end end) end   -- goals by level
     if not c then return end
     if e == "QUEST_ACCEPTED" then   -- new quests: look again at what's closest, and at where your quests are
         local z, now = GetRealZoneText and GetRealZoneText() or "", GetTime()
         if not (c.got and c.got.z == z and now >= c.got.t and now - c.got.t < 1200) then c.got = { z = z, n = 0 } end
         c.got.n, c.got.t, c.repick = c.got.n + 1, now, now
     end
+    if e == "QUEST_ACCEPTED" and c.there then c.n = (c.n or 0) + 1 end
     if e == "QUEST_TURNED_IN" and c.kind == "quest" then c.did = (c.did or 0) + 1 end
     -- gold: what you post at the auction house still counts; when the mail pays out, it turns into cash
     if c.kind == "gold" then
@@ -1034,6 +1191,7 @@ function M.apply()
     H:SetScale(O.scale or 1)
     H:ClearAllPoints()
     H:SetPoint(O.point[1], UIParent, O.point[2], O.point[3], O.point[4])
+    if not Cur() then IdleCheck() end
     if not On() then H:Hide() W:Hide() mini:Hide() if mapF then mapF:Hide() end end
 end
 function M.resetPositions() ns.GetDB().mission.point = CopyTable(M.defaults.point) end

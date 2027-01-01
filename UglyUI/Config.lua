@@ -1106,9 +1106,11 @@ PAGES[#PAGES + 1] = { "Pets", function(p)
         if ns.PetsSyncCommand then ns.PetsSyncCommand("who") end
     end, "UglyUI players seen", "Lists the UglyUI players who said hi this session (guild, group, or someone you targeted) and their pets. "
         .. "Their pets show next to their friendly nameplates. |cffffd200/upets others|r turns that off.")
+    PushButton(s3, L, -32, 206, "Find a battle", function() if ns.ShowBoard then ns.ShowBoard("battle", nil, true) end end,
+        "Find a battle", "Everyone who's looking for a pet battle right now, anywhere in the world. Put yourself on the list too. Also |cffffd200/upets find|r.")
     -- UglyUI players who have the Ugly Pets Pack and can battle (they say hi in guild / group / when targeted)
-    Heading(s3, L, -44, "Players you can battle")
-    local by = -44
+    Heading(s3, L, -70, "Players you can battle")
+    local by = -70
     local brows = {}
     for i = 1, 16 do
         local x, row = (i % 2 == 1) and L or R, math.floor((i - 1) / 2)
@@ -1324,18 +1326,27 @@ PAGES[#PAGES + 1] = { "Unit Frames", function(p)
         "Hide WoW's own party frames (both the classic and the raid-style ones) while UglyUI's are on.")
     Stepper(p, L, -310, "Party scale", "frames.partyScale", 0.05, 0.5, 2.5, "%.2f", "Size of the party frames.")
     Choice(p, L, -340, 206, "Party layout", "frames.partyLayout", { "column", "row" },
-        "Column = stacked down the side. Row = side by side, nice centered under your character for healing.")
+        "Column = stacked. Row = side by side. This only changes how they line up: the two buttons below move them.")
     Checkbox(p, L, -368, "Show party frames to place them", "frames.partyPreview",
         "Keeps the party frames up even when you're not in a group, so you can see and drag them (unlock the bars to drag). "
         .. "Turn it off when they're where you want them.")
-    PushButton(p, L, -398, 206, "Healer row under me", function()
+    PushButton(p, L, -398, 206, "Party under me", function()
         local F = ns.GetDB().frames
+        if F.partyLayout ~= "row" then F.partySide = { unpack(F.partyPoint) } end   -- so "on the side" goes back to your spot
         F.partyLayout = "row"
         F.partyPoint = { "TOP", "CENTER", 0, -120 }
         F.showParty = true
         ns.SafeApply()
         ns.P("party frames: in a row under your character. Unlock the bars to nudge them.")
-    end, "Healer row under me", "Puts the party frames in a row, centered just below your character, so you can heal without looking away.")
+    end, "Party under me", "Puts the party frames in a row, centered just below your character, so you can heal without looking away.")
+    PushButton(p, L, -428, 206, "Party on the side", function()
+        local F = ns.GetDB().frames
+        F.partyLayout = "column"
+        F.partyPoint = F.partySide and { unpack(F.partySide) } or { "TOPLEFT", "TOPLEFT", 24, -150 }
+        F.showParty = true
+        ns.SafeApply()
+        ns.P("party frames: stacked on the side again. Unlock the bars to nudge them.")
+    end, "Party on the side", "Stacks the party frames down the left side of the screen again (or wherever you had them before 'Party under me').")
 
     Heading(p, R, -6, "Look")
     Choice(p, R, -24, 206, "Portrait shape", "frames.portraitShape", ns.BUTTON_SHAPES, "Shape of the portraits.")
@@ -1383,20 +1394,6 @@ PAGES[#PAGES + 1] = { "Minimap", function(p)
     Slider(p, R, -376, "Zoom", "mmap.overlayZoom", 1, 0, 5, nil, "0 = zoomed all the way out, 5 = all the way in.")
     Stepper(p, R, -418, "Left / right", "mmap.overlayX", 10, -800, 800, nil, "Move it left or right of the middle of the screen.")
     Stepper(p, R, -444, "Up / down", "mmap.overlayY", 10, -400, 400, nil, "Move it above or below the middle of the screen.")
-end }
-
-PAGES[#PAGES + 1] = { "Layer", function(p)
-    Heading(p, L, -6, "Which layer you're on")
-    Checkbox(p, L, -24, "Show my layer", "layer.enabled",
-        "A small 'Layer A' tag at the bottom of the minimap: which copy (layer) of the zone you're on, read off nearby NPCs. "
-        .. "Works with the minimap module off.")
-    Checkbox(p, L, -48, "Tell me when it changes", "layer.chat",
-        "A chat line when you end up on a different layer in the same zone (after joining someone's group, for example).")
-    Note(p, L, -84, "Read-only: UglyUI never sends invites or swaps you - it just reads the layer ID every NPC carries "
-        .. "(target one, mouse over one, or have a nameplate show).\n\nThe game doesn't give layers real numbers, so each zone's "
-        .. "layers get letters in the order you meet them: A, B, C... Server restarts renumber them, so old ones are forgotten "
-        .. "after a few days.\n\nHover the tag for the ID and the other layers you've seen in that zone. |cffffd200/ulayer|r says it in chat.")
-        :SetPoint("RIGHT", p, "RIGHT", -14, 0)
 end }
 
 PAGES[#PAGES + 1] = { "Graphics", function(p)
@@ -1847,6 +1844,8 @@ PAGES[#PAGES + 1] = { "Vendors", function(p)
         .. "(shift-click buys one batch). Right-click takes one off the list.")
     Checkbox(p, L, -148, "Recent buys at the auction house too", "treasurer.recentAH",
         "Beside the auction house window: what you bought there lately. Click one to find it in the Buy tab.")
+    Checkbox(p, L, -172, "Never sell my tools", "treasurer.keepTools",
+        "Mining picks, skinning knives, hammers, spanners, enchanting rods and fishing poles stay out of the Treasurer: no scanning, posting, mailing or vendor list, and no letter on them in your bags.")
     Heading(p, R, -6, "Shopping list (/ushop)")
     Checkbox(p, R, -24, "Pops up at vendors and auctions", "treasurer.shopAuto",
         "While something on your shopping list isn't bought yet, the list opens next to the vendor or auction house window. "
@@ -1896,7 +1895,7 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
         "Tab = a Treasurer tab inside the auction house window, next to Buy / Sell / Auctions. Side = a panel beside the window.")
     Checkbox(p, L, -384, "Open on the Treasurer tab", "treasurer.openTab", "The auction house opens straight to the Treasurer tab (click Buy for Blizzard's view).")
     Checkbox(p, L, -432, "A / V / T letters on bag items", "treasurer.bagMarks",
-        "After a bag scan at the auction house, a big letter on each item in your bags: A = auction it, V = vendor it, T = try it (nobody's selling).")
+        "After a bag scan at the auction house, a big letter on each item in your bags: A = auction it, V = vendor it, T = try it above vendor price. They come off after a day, until you scan again. Right-click an item in the Treasurer's list to pick for yourself; vendor and keep picks stay.")
     Checkbox(p, L, -408, "Theme the auction house", "treasurer.skinAH",
         "Dark backdrop, borders in your color and clean tabs on the auction house window. Turning it off fully needs a /reload.")
     Heading(p, R, -368, "Mailbox gold")
@@ -2558,6 +2557,15 @@ PAGES[#PAGES + 1] = { "Attunements", function(p)
     PushButton(p, L, -60, 206, "Open attunements", function() if ns.ShowGoals then ns.ShowGoals(true) end end, "Attunements",
         "Done, in progress, or where each one starts (the quest giver for your race).")
     Note(p, L, -92, "Also: |cffffd200/uattune|r or |cffffd200/ugoals|r.", 236)
+    Heading(p, L, -124, "New places")
+    Note(p, L, -142, "WoW Forever added zones and dungeons that are easy to miss. When one fits your level, a card tells you how to get there and can take you.", 236)
+    PushButton(p, L, -206, 206, "Open the new places list", function() if ns.ShowPlaces then ns.ShowPlaces() end end, "New places",
+        "Every new zone and dungeon: where you've been, where to go now, and what comes later. Also: /uplaces")
+    Checkbox(p, L, -238, "Card for new zones", "places.card", "Shows once per zone, when you reach its level (or at login).")
+    Checkbox(p, L, -262, "Card for new dungeons", "places.dungeons", "Shows once per dungeon, with the quests to grab before you go in.")
+    Checkbox(p, L, -286, "Card when I walk into a new zone", "places.found", "Tells you where the first quests are when you stumble on a new zone yourself.")
+    Checkbox(p, L, -310, "Missions take me to new zones", "places.mission",
+        "Level up and Questing missions send you to a new zone for your level when your quests run out, before any grinding.")
     Heading(p, R, -6, "Good to know")
     Note(p, R, -24, "Attunements count as done when you finished any version of the final quest (Forever often has one per race) or hold the key.")
 end }
@@ -2587,7 +2595,7 @@ PAGES[#PAGES + 1] = { "Missions", function(p)
     Note(p, L, -24, "One goal at a time. The overlay tells you what to do right now until you hit it, then asks what's next.", 236)
     PushButton(p, L, -66, 206, "Pick a mission", function() if ns.ShowMissions then ns.ShowMissions() end end, "Pick a mission",
         "Level up, make gold, quest after quest, gather materials, collect flight points, a dungeon run or a town run.")
-    PushButton(p, L, -94, 206, "Stop the mission", function() if ns.MissionStop then ns.MissionStop() end end, "Stop", "Turns the overlay off.")
+    PushButton(p, L, -94, 206, "Stop the mission", function() if ns.MissionStop then ns.MissionStop() end end, "Stop", "Ends the mission you're on.")
     Heading(p, L, -128, "The overlay")
     Stepper(p, L, -148, "Scale", "mission.scale", 0.05, 0.5, 2, "%.2f", "Size of the overlay.")
     Stepper(p, L, -174, "Opacity", "mission.alpha", 0.05, 0.2, 1, "%.2f", "How solid the overlay is.")
@@ -2595,11 +2603,13 @@ PAGES[#PAGES + 1] = { "Missions", function(p)
     Checkbox(p, L, -228, "Fade in combat", "mission.dimCombat", "The overlay goes mostly see-through while you fight.")
     Checkbox(p, L, -252, "Big text on every new step", "mission.splash", "GO TO ... in big letters mid-screen when there's something new to do.")
     Checkbox(p, L, -276, "Sounds", "mission.sound", "A sound for new steps and finished goals.")
+    Checkbox(p, L, -496, "Pick missions from the overlay", "mission.idle", "With no mission on, the overlay shows the missions to choose from. Hides while you fight or fly. Off = the overlay disappears between missions, and a window asks what's next.")
     Heading(p, L, -310, "Trails and stops")
     Checkbox(p, L, -328, "Dots on the world map", "mission.mapTrail", "Breadcrumb dots from you to where you're going. Gathering missions show the whole loop.")
     Checkbox(p, L, -352, "Dots on the minimap", "mission.miniTrail", "The same trail on the minimap.")
     Checkbox(p, L, -376, "Send me to sell when bags are full", "mission.bagStop", "With one bag slot left, the mission takes you to a vendor first, then carries on.")
     Checkbox(p, L, -448, "Skip quests that are too low", "mission.lowSkip", "Quests 7 or more levels under you pay 60% of their XP or less. Leveling leaves them out unless you're right next to one, Questing does them last. Hand-ins and important quests always count. Click a quest in the tracker to do it anyway.")
+    Checkbox(p, L, -472, "Hunt for wandering bosses", "mission.hunt", "Have the quest for a boss that wanders (the Greench at Winter Veil) and you're in his zone? The mission takes you past every spot he shows up at, until you find him. Then it's back to what you were doing.")
     Checkbox(p, L, -424, "Escorts come first", "mission.escort", "When you accept an escort quest, the mission switches to keeping them alive until it's done, then carries on.")
     Checkbox(p, L, -400, "Waypoint arrow follows the mission", "mission.arrow", "The waypoint arrow points at the same quest or spot as the mission. A map pin you place still comes first, and clicking a quest in the tracker makes the mission do that one next.")
     Heading(p, R, -6, "Good to know")
@@ -2629,6 +2639,56 @@ PAGES[#PAGES + 1] = { "XP & Focus", function(p)
         .. "Focusing never abandons or skips anything.\n\n"
         .. "While you're focused, new quests don't pull the arrow away.\n\n"
         .. "Focus needs the Quest tracker module. The arrow needs the Waypoint module.")
+end }
+
+PAGES[#PAGES + 1] = { "Ugly Board", function(p)
+    Heading(p, L, -6, "Ugly Board")
+    Note(p, L, -24, "One window for pet battles, summons, food and water, and services between players who run UglyUI.", 236)
+    PushButton(p, L, -66, 206, "Open the board", function() if ns.ShowBoard then ns.ShowBoard() end end, "Ugly Board", "Also |cffffd200/uboard|r.")
+    Heading(p, L, -100, "Who you reach")
+    Checkbox(p, L, -118, "Everyone on my faction", "net.channel", "Uses a small hidden chat channel. You're only in it while the board is open, an alert is on, or you're open yourself. Off = just your guild and players you've met.")
+    Checkbox(p, L, -142, "My guild", "net.guild", "Guildmates with UglyUI see that you're open, and you see them.")
+    Heading(p, L, -176, "When someone wants something")
+    Checkbox(p, L, -194, "Popup", "net.popup", "A popup with a yes and a no when someone asks you. Off = a chat line, and you answer in the board window. Never pops up in a fight.")
+    Checkbox(p, L, -218, "Sound", "net.sound", "A sound for requests, answers and alerts.")
+    Heading(p, R, -6, "Good to know")
+    Note(p, R, -24, "The lists fill in within a few seconds of opening the board, and people drop off a couple of minutes after they log out.\n\n"
+        .. "|cffffd200Tell me when...|r lets you know when someone new opens, with the window closed too.\n\n"
+        .. "Others only see where you are while you're open or when you ask for something.\n\n"
+        .. "UglyUI never puts gold in a trade and never presses Trade for you. Check the trade window before you accept.\n\n"
+        .. "Anyone on your Total Losers list is hidden, and can't ask you for anything.")
+end }
+
+PAGES[#PAGES + 1] = { "Ugly Summons", function(p)
+    Heading(p, L, -6, "Ugly Summons")
+    PushButton(p, L, -28, 206, "Get a ride", function() if ns.ShowBoard then ns.ShowBoard("summon", "find", true) end end, "Get a ride", "Warlocks who are open right now. Also |cffffd200/usummon|r.")
+    PushButton(p, L, -56, 206, "Give rides", function() if ns.ShowBoard then ns.ShowBoard("summon", "offer", true) end end, "Give rides", "For Warlocks: your price, who's asking, and who's helping.")
+    Checkbox(p, L, -90, "Summon button", "summons.bar", "A button that targets your next passenger and starts the ritual. Shows while someone who asked is in your group, never in a fight. Drag its edge to move it.")
+    Heading(p, R, -6, "How it works")
+    Note(p, R, -24, "|cffffd200Riding|r: type where you want to go, click Ask, accept the group invite, then the summon. Pay when you land.\n\n"
+        .. "|cffffd200Driving|r: you need the summoning ritual (level 20), a soul shard for each ride, and two people in your group to click the portal. |cffffd200Need helpers?|r on the board asks people nearby.\n\n"
+        .. "You're paused by yourself when you run out of shards, go into a dungeon or go AFK.")
+end }
+
+PAGES[#PAGES + 1] = { "Ugly Eats", function(p)
+    Heading(p, L, -6, "Ugly Eats")
+    PushButton(p, L, -28, 206, "Order food and water", function() if ns.ShowBoard then ns.ShowBoard("eats", "find", true) end end, "Order", "Mages who are open right now. Also |cffffd200/ueats|r.")
+    PushButton(p, L, -56, 206, "Take orders", function() if ns.ShowBoard then ns.ShowBoard("eats", "offer", true) end end, "Take orders", "For Mages: your price a stack and your orders.")
+    Checkbox(p, L, -90, "I deliver", "eats.deliver", "On = you go to your customers. Off = they come to you.")
+    Checkbox(p, L, -114, "Arrow to the customer", "eats.pin", "Taking an order drops a map pin where they are, and the waypoint arrow points there.")
+    Heading(p, R, -6, "How it works")
+    Note(p, R, -24, "|cffffd200Ordering|r: pick stacks of water and food, then click Order next to a Mage. You're offered the best kind you can use at your level.\n\n"
+        .. "|cffffd200Mages|r: open a trade with a customer and click |cffffd200Fill trade|r to put their stacks in. You both still press Trade.")
+end }
+
+PAGES[#PAGES + 1] = { "Ugly Services", function(p)
+    Heading(p, L, -6, "Ugly Services")
+    PushButton(p, L, -28, 206, "Find someone", function() if ns.ShowBoard then ns.ShowBoard("service", "find", true) end end, "Find someone", "Everything players offer right now. Also |cffffd200/uservices|r.")
+    PushButton(p, L, -56, 206, "Offer my services", function() if ns.ShowBoard then ns.ShowBoard("service", "offer", true) end end, "Offer yours", "What fits your class and professions, plus anything you can make.")
+    Heading(p, R, -6, "How it works")
+    Note(p, R, -24, "Set a price, then click |cffffd200Add|r next to what you do. To offer something you make, shift-click the item or recipe into the box.\n\n"
+        .. "|cffffd200Put my offers up|r shows them to everyone with UglyUI. |cffffd200Post in|r puts one line in chat for everyone else.\n\n"
+        .. "Your offers are saved per character. You go up on the board only when you say so.")
 end }
 
 PAGES[#PAGES + 1] = { "Quests", function(p)
@@ -2759,7 +2819,7 @@ end }
 PAGES[#PAGES + 1] = { "World Map", function(p)
     Heading(p, L, -6, "World map")
     Checkbox(p, L, -24, "World map tweaks", "worldmap.enabled", "Turn all of these on or off.")
-    Stepper(p, L, -54, "Map size", "worldmap.scale", 0.05, 0.5, 1.5, "%.2f", "Scale of the world map window.")
+    Stepper(p, L, -54, "Map size", "worldmap.scale", 0.05, 0.5, 1.5, "%.2f", "Scale of the world map window. It never gets bigger than your screen.")
     Checkbox(p, L, -80, "See-through while moving", "worldmap.fade", "The map fades while you walk with it open (hover it to make it solid).")
     Stepper(p, L, -110, "Faded to", "worldmap.fadeAlpha", 0.05, 0.1, 1, "%.2f", "How see-through it gets while you move.")
     Checkbox(p, L, -136, "Coordinates", "worldmap.coords", "Your coordinates and the cursor's along the bottom of the map.")
@@ -3265,8 +3325,8 @@ local PAGE_GROUPS = {
     { name = "Action bars",    pages = { "Standard Bars", "Sidebars", "Controller", "Mouse", "Touchpad", "PANIC Bar", "Macros" } },
     { name = "Frames & combat", pages = { "Unit Frames", "Click Casting", "Buffs", "Nameplates", "Markers", "Helpers", "Rotation", "Damage Meter", "Combat Text", "Hazards", "Ticker" } },
     { name = "Map, info & tools", pages = { "Missions", "XP & Focus", "XP Bar", "Quests", "Quest log", "Quest callouts", "Attunements",
-        "World Map", "Minimap", "Button Drawer", "Layer", "Waypoint", "Bags", "Bank", "Treasurer", "Vendors", "Gold Farming",
-        "Gear", "Talents", "Crafting", "Fishing", "Chat", "Chat Pane", "Friends", "Total Losers" } },
+        "World Map", "Minimap", "Button Drawer", "Waypoint", "Bags", "Bank", "Treasurer", "Vendors", "Gold Farming",
+        "Gear", "Talents", "Crafting", "Fishing", "Chat", "Chat Pane", "Friends", "Total Losers", "Ugly Board", "Ugly Summons", "Ugly Eats", "Ugly Services" } },
     { name = "Look & sound",   pages = { "Graphics", "Viewport", "Fanfare", "Sound & Voice", "Games", "Pets" } },
     { name = "Uggo",           pages = { "Uggo", "Uggo FAQ", "Uggo Link" } },   -- Ugly Uggo AI: his own section, easy to find
     { name = "Help",           pages = { "Debug", "Help / FAQ", "About" } },
@@ -3276,12 +3336,13 @@ local PAGE_GROUPS = {
 local FAMILIES = {
     { name = "XP & Focus",      { "XP & Focus", "XP & focus" }, { "XP Bar", "XP bar" } },
     { name = "Quests",          { "Quests", "Tracker" }, { "Quest log", "Quest log" }, { "Quest callouts", "Callouts" }, { "Attunements", "Attunements" } },
-    { name = "Map & arrow",     { "World Map", "World map" }, { "Minimap", "Minimap" }, { "Button Drawer", "Button drawer" }, { "Layer", "Layer" }, { "Waypoint", "Arrow" } },
+    { name = "Map & arrow",     { "World Map", "World map" }, { "Minimap", "Minimap" }, { "Button Drawer", "Button drawer" }, { "Waypoint", "Arrow" } },
     { name = "Bags & bank",     { "Bags", "Bags" }, { "Bank", "Bank" } },
     { name = "Gold & auctions", { "Treasurer", "Treasurer" }, { "Vendors", "Vendors & shopping" }, { "Gold Farming", "Gold farming" } },
     { name = "Gear & talents",  { "Gear", "Gear" }, { "Talents", "Talents" } },
     { name = "Professions",     { "Crafting", "Crafting" }, { "Fishing", "Fishing" } },
     { name = "Chat & friends",  { "Chat", "Whispers" }, { "Chat Pane", "Chat pane" }, { "Friends", "Friends" }, { "Total Losers", "Total Losers" } },
+    { name = "Ugly Board",      { "Ugly Board", "The board" }, { "Ugly Summons", "Summons" }, { "Ugly Eats", "Eats" }, { "Ugly Services", "Services" } },
 }
 local PAGE_FAMILY = {}   -- [page name] = its family
 for _, f in ipairs(FAMILIES) do
@@ -3297,7 +3358,7 @@ local PAGE_MODULE = {
     ["Viewport"] = "viewport", ["XP Bar"] = "xpbar", ["Ticker"] = "ticker", ["Combat Text"] = "fct",
     ["Hazards"] = "hazards", ["Waypoint"] = "arrow", ["Chat"] = "chat", ["Macros"] = "macros",
     ["Helpers"] = "helpers", ["Fanfare"] = "fanfare", ["PANIC Bar"] = "panic", ["Click Casting"] = "frames", ["Crafting"] = "craft", ["Gear"] = "gear", ["Bags"] = "bags", ["Bank"] = "bags", ["Treasurer"] = "treasurer", ["Vendors"] = "treasurer",
-    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Attunements"] = "goals", ["Gold Farming"] = "gold", ["XP & Focus"] = "xpfarm", ["Missions"] = "mission", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Markers"] = "spot",
+    ["Quests"] = "quests", ["Rotation"] = "rotation", ["Games"] = "games", ["Sidebars"] = "sidebars", ["Quest callouts"] = "quests", ["Quest log"] = "quests", ["Attunements"] = "goals", ["Gold Farming"] = "gold", ["XP & Focus"] = "xpfarm", ["Missions"] = "mission", ["World Map"] = "worldmap", ["Buffs"] = "buffs", ["Chat Pane"] = "chatpane", ["Friends"] = "friends", ["Total Losers"] = "losers", ["Ugly Summons"] = "summons", ["Ugly Eats"] = "eats", ["Ugly Services"] = "services", ["Talents"] = "talents", ["Damage Meter"] = "meter", ["Uggo"] = "uggo", ["Uggo Link"] = "uggo", ["Fishing"] = "fish", ["Pets"] = "pets", ["Markers"] = "spot",
 }
 do
     local rank = {}

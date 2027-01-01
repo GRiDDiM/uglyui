@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: UglyUI |cff66ccffEats|r
+## Notes: Ugly Eats: Mages who'll bring you conjured water and food, or take orders yourself. Part of UglyUI - switch it on or off in /ugly > Modules.
+## Author: Ugly Shammy
+## Version: 1.5.26-beta
+## Dependencies: UglyUI
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Drink_18
+## Category: UglyUI
+## Group: UglyUI
+
+Eats.lua

@@ -326,6 +326,7 @@ QA_ITEMS = {
         C_Timer.After(0.3, function() if ns.QuestSkipPanelToggle then ns.QuestSkipPanelToggle() end end) end, "Quests worth skipping" },
     { "Group radar", "INV_Misc_GroupNeedMore", function() Slash("UGLYUIRADAR", "", "Quest tracker") end, "/ugr" },
     { "Missions", "Ability_Hunter_MarkedForDeath", function() Slash("UGLYUIMISSION", "", "Missions") end, "/umission" },
+    { "Ugly Board", "Spell_Shadow_Twilight", function() Slash("UGLYUIBOARD", "") end, "/uboard: summons, food, services, pet battles" },
     { "Attunements", "INV_Misc_Book_09", function() Slash("UGLYUIGOALS", "", "Attunements") end, "/uattune" },
     { "Gold farming", "INV_Misc_Coin_01", function() Slash("UGLYUIGOLD", "", "Gold farming") end, "/ugold" },
     { "XP & focus", "Spell_Holy_BlessingOfStrength", function() Slash("UGLYUIXP", "", "XP & focus") end, "/uxp" },
@@ -338,7 +339,6 @@ QA_ITEMS = {
     { "Damage meter", "Ability_DualWield", function() Slash("UGLYUIMETER", "", "Damage meter") end, "/umeter" },
     { "Total Losers", "Spell_Shadow_CurseOfSargeras", function()
         if ns.LoserListToggle then ns.LoserListToggle() else Slash("UGLYUILOSER", "list", "Total Losers") end end, "/loser list" },
-    { "My layer", "Spell_Arcane_PortalStormwind", function() Slash("UGLYUILAYER", "") end, "/ulayer" },
     { "Uggo", "INV_Gizmo_02", function()
         if ns.UggoShow then ns.UggoShow()
         elseif ns.UggoInstalled and not ns.UggoInstalled() then ns.P("Uggo is his own addon now: get |cffffd200Ugly Uggo AI|r on CurseForge.")

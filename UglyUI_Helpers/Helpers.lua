@@ -814,7 +814,7 @@ local function BagScan(fn)
     local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
     local itemLink = (C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
     if not (numSlots and itemLink) then return end
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for bag = 0, ns.LastBag() do
         for slot = 1, (numSlots(bag) or 0) do
             local link = itemLink(bag, slot)
             if link then fn(link) end

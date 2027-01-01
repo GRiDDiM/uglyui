@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffXP & focus|r
 ## Notes: One quest zone at a time with everything else out of the way, plus where to grind, which dungeons are worth a run, and XP boosts. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.25-beta
+## Version: 1.5.26-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Spell_Holy_BlessingOfStrength
