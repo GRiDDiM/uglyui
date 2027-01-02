@@ -228,5 +228,23 @@ for _, g in ipairs(DATA) do
 end
 DATA = nil
 
+-- riding and your free mounts (40 and 60), every race's version: by name, since each race has its own quest
+-- (the class mounts are in the list above as class quests; their names are here too, in case an id changes)
+local MOUNTS = {
+    ["A Steed in Death as They Were in Life"] = true, ["Swift as the Wind"] = true,      -- Undead at 40, everyone at 60
+    ["The Tome of Nobility"] = true, ["A Paladin's Steed"] = true, ["Judgment and Redemption"] = true, ["Justice and Retribution"] = true,
+    ["Summon Felsteed"] = true, ["Mor'zul Bloodbringer"] = true, ["Xorothian Stardust"] = true, ["Dreadsteed of Xoroth"] = true,
+    ["Frostsaber Provisions"] = true, ["Winterfall Intrusion"] = true, ["Rampaging Giants"] = true,   -- the Winterspring Frostsaber
+}
+function ns.QuestMount(title)
+    if type(title) ~= "string" then return end
+    if MOUNTS[title] or title:find("^Learning to Ride") or title:find("Epic Ride$") or title:find("^Your First ") then return "your mount" end
+end
+local function MountQuest(qid)
+    local f = C_QuestLog and C_QuestLog.GetTitleForQuestID
+    local ok, title = pcall(f or type, qid)
+    return ok and f and ns.QuestMount(ns.Known(title)) or nil
+end
+
 -- what an important quest leads to (a dungeon / raid name or a short phrase), or nil
-function ns.QuestImportant(qid) return qid and (IMPORTANT[qid] or ns.PlaceQuest and (ns.PlaceQuest(qid))) or nil end
+function ns.QuestImportant(qid) return qid and (IMPORTANT[qid] or ns.PlaceQuest and (ns.PlaceQuest(qid)) or MountQuest(qid)) or nil end

@@ -7,7 +7,8 @@ local ns = UglyUI
 if not ns then return end
 
 -- lo, hi = level; zone; what; g = gold per hour; items = { itemID, name }; prof + skill = what you need to gather there;
--- fac = "A" / "H" when it's really only handy for one side; x, y = where to start (when a guide gives a spot)
+-- fac = "A" / "H" when it's really only handy for one side; x, y = where to start (when a guide gives a spot);
+-- hard = slow or rough to kill at that level (the guides' rate is for strong players): missions count it for less
 ns.GOLD_FARMS = {
     -- 1-20: quests pay more than any of these; they're for the last few silver
     { lo=10, hi=13, zone="Darkshore", what="Humanoid camps", g={0.6,0.6}, items={{2589,"Linen Cloth"}}, fac="A", x=46, y=38 },
@@ -48,8 +49,8 @@ ns.GOLD_FARMS = {
     { lo=35, hi=38, zone="Dustwallow Marsh", what="Murlocs", g={4.2,4.3}, tip="Thick Murloc Scales, clams and vendor loot." },
     { lo=36, hi=38, zone="Stranglethorn Vale", what="Humanoid camps", g={4.2,4.4}, items={{4306,"Silk Cloth"},{4338,"Mageweave Cloth"}} },
     { lo=36, hi=40, zone="Swamp of Sorrows", what="Jaguars and panthers", g={3.8,4}, tip="Meat, claws and tails. Skin them for more." },
-    { lo=37, hi=40, zone="Badlands", what="Lesser rock elementals", g={13,14}, items={{7067,"Elemental Earth"}} },
-    { lo=38, hi=41, zone="Arathi Highlands", what="Elemental exiles at the circles", g={14,16.4}, items={{7069,"Elemental Air"},{7067,"Elemental Earth"},{7068,"Elemental Fire"},{7070,"Elemental Water"}}, tip="About 18-20 silver a kill." },
+    { lo=37, hi=40, zone="Badlands", what="Lesser rock elementals", hard=true, g={13,14}, items={{7067,"Elemental Earth"}} },
+    { lo=38, hi=41, zone="Arathi Highlands", what="Elemental exiles at the circles", hard=true, g={14,16.4}, items={{7069,"Elemental Air"},{7067,"Elemental Earth"},{7068,"Elemental Fire"},{7070,"Elemental Water"}}, tip="About 18-20 silver a kill." },
     { lo=30, hi=45, zone="Arathi Highlands", what="Ore loop", g={8,8.4}, items={{2772,"Iron Ore"},{3858,"Mithril Ore"},{2776,"Gold Ore"}}, prof="Mining", skill=175 },
     { lo=35, hi=45, zone="Alterac Mountains", what="Ore loop", g={17,19}, items={{3858,"Mithril Ore"},{2772,"Iron Ore"}}, prof="Mining", skill=175, tip="Mobs go up to 37." },
     { lo=28, hi=38, zone="Arathi Highlands", what="Herb loop around the Witherbark", g={4.3,4.5}, items={{3357,"Liferoot"},{3358,"Khadgar's Whisker"},{3818,"Fadeleaf"}}, prof="Herbalism", skill=185 },
@@ -57,11 +58,11 @@ ns.GOLD_FARMS = {
     { lo=35, hi=60, zone="Desolace", what="Gromsblood loop", g={30,37}, items={{8846,"Gromsblood"}}, prof="Herbalism", skill=250, tip="Pays like a level 60 farm, but the mobs stop at 38." },
     -- 41-50
     { lo=41, hi=44, zone="Feralas", what="Naga on the coast", g={4.5,4.8}, tip="Clams, fish oil and vendor loot." },
-    { lo=42, hi=44, zone="Badlands", what="Greater and enraged rock elementals", g={9,10}, items={{7067,"Elemental Earth"}}, tip="About 13 silver a kill." },
+    { lo=42, hi=44, zone="Badlands", what="Greater and enraged rock elementals", hard=true, g={9,10}, items={{7067,"Elemental Earth"}}, tip="About 13 silver a kill." },
     { lo=42, hi=47, zone="Feralas", what="Gordunni ogres", g={2.7,2.8}, items={{4338,"Mageweave Cloth"},{4306,"Silk Cloth"}} },
     { lo=41, hi=49, zone="Tanaris", what="Rocs", g={4.3,4.5}, tip="Giant Eggs and feathers." },
     { lo=45, hi=48, zone="Tanaris", what="Dunemaul ogres", g={3.5,3.6}, items={{4338,"Mageweave Cloth"}} },
-    { lo=45, hi=49, zone="Searing Gorge", what="Fire and water elementals", g={5.5,5.7}, items={{7068,"Elemental Fire"}} },
+    { lo=45, hi=49, zone="Searing Gorge", what="Fire and water elementals", hard=true, g={5.5,5.7}, items={{7068,"Elemental Fire"}} },
     { lo=48, hi=50, zone="Tanaris", what="Surf Glider turtles at Land's End", g={5.5,11}, tip="With Skinning players report a lot more, up to about 40 gold an hour.", x=48.7, y=88.6 },
     { lo=40, hi=47, zone="Tanaris", what="Scorpids", g={10,11}, items={{8154,"Scorpid Scale"},{4304,"Thick Leather"}}, prof="Skinning", skill=235 },
     { lo=40, hi=50, zone="Badlands", what="Mithril ring", g={17,18.8}, items={{3858,"Mithril Ore"},{7911,"Truesilver Ore"},{2776,"Gold Ore"}}, prof="Mining", skill=175, tip="Truesilver needs 230." },

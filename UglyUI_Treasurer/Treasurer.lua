@@ -68,6 +68,8 @@ local M = {
         recent     = {},      -- ["Name-Realm"] = { { id, name, link, src = "vendor"/"ah", arg, qty, unit, ext, vendor, zone, t }, ... }
         shopping   = {},      -- ["Name-Realm"] = { { id, name, qty, base = bag count when added, t, from }, ... }: the shopping list
         shopAuto   = true,    -- shopping list pops up at vendors and the auction house while something's left on it
+        keepGold   = 5,       -- gold the bank alt keeps for deposits when it sends the rest home
+        home       = {},      -- [realm] = the character the bank alt sends gold to (whoever mailed it stuff last)
         shopAlt    = true,    -- Alt-click an item anywhere to add it to the list
         shopPoint  = nil,
         writZones  = {},      -- [zone] = true: zones picked in the writ scanner
@@ -364,7 +366,8 @@ local function ScanNext()
     local e = scan.queue[scan.i]
     if not e then
         scan.running = false
-        Status(("Scan done: prices for %d of %d items."):format(scan.found, #scan.queue))
+        Status((scan.mats and "Craft prices done: %d of %d are for sale. Item tooltips show what things cost to craft."
+            or "Scan done: prices for %d of %d items."):format(scan.found, #scan.queue))
         RefreshPanel()
         if ns.BagsRefresh then C_Timer.After(0.2, function() pcall(ns.BagsRefresh) end) end   -- A / V / T letters
         return
@@ -512,7 +515,7 @@ local function StartScan()
         if fresh or seen == 0 or Now() - seen > 6 * 3600 then scan.queue[#scan.queue + 1] = e end
     end
     table.sort(scan.queue, function(a, b) return a.name < b.name end)
-    scan.i, scan.found, scan.running, scan.misses = 0, 0, true, 0
+    scan.i, scan.found, scan.running, scan.misses, scan.mats = 0, 0, true, 0, false
     if #scan.queue == 0 then scan.running = false Status("All prices are from the last 6 hours - nothing to search. (Shift-click to scan anyway.)") return end
     ScanNext()
 end
@@ -595,6 +598,7 @@ local function PostConfirmed(why)
     if not FreshStack(e) or w.all then posted[e.id] = true end
     ns.P(("posted %s x%d at %s each."):format(e.link or e.name, w.qty, Money(w.unit)))
     Status("Posted " .. e.name .. ".")
+    if ns.BankPosted then ns.BankPosted(w.unit * w.qty * AH_CUT) end
     C_Timer.After(0.6, function() ns.Guard("Treasurer", RefreshPanel) end)
 end
 
@@ -2950,6 +2954,55 @@ end)
 P.WritTip, P.WritClick, P.WritZoneTip, P.WritZoneClick = WritTip, WritClick, ZoneTip, ZoneClick
 end
 
+---------------------------------------------------------------------------
+-- Craft mats: fresh prices for what your recipes use, for the "Cost to craft" line on tooltips.
+-- The same slow one-by-one search as "Scan my bags", oldest prices first, so stopping early still helps.
+---------------------------------------------------------------------------
+do
+local function StartMats(made, again)
+    if not ns.CraftScanList then Status("Turn on the Crafting module in /ugly > Modules first.") return end
+    if barg.running or crate.running or outl.running or writ.running then Status("Another scan is running. Let it finish, or stop it first.") return end
+    local list, loading = ns.CraftScanList()
+    if made then
+        local more, l2 = ns.CraftScanList(true)
+        local have = {}
+        for _, e in ipairs(list) do have[e.id] = true end
+        for _, e in ipairs(more) do if not have[e.id] then list[#list + 1] = e end end
+        loading = loading + l2
+    end
+    if loading > 0 and not again then   -- names still on their way: give them a moment
+        Status("Loading your recipes...")
+        C_Timer.After(1.5, function() if P:IsShown() and not scan.running then ns.Guard("Treasurer", StartMats, made, true) end end)
+        return
+    end
+    if #list == 0 and loading > 0 then Status("The game is still loading your materials. Try again in a few seconds.") return end
+    if #list == 0 then Status("No recipes saved yet. Open each of your professions once, then try again.") return end
+    local queue = {}
+    for _, e in ipairs(list) do
+        local pr = db.treasurer.prices[e.id]
+        e.seen = math.max(pr and not ns.AHRough(e.id) and pr.t or 0, db.treasurer.empty[e.id] or 0)
+        if Now() - e.seen > 6 * 3600 then queue[#queue + 1] = e end
+    end
+    if #queue == 0 then
+        Status(made and "Prices for your materials and crafts are all from the last 6 hours."
+            or "Your material prices are all from the last 6 hours. (Shift-click: also price what you can make.)")
+        return
+    end
+    table.sort(queue, function(a, b) if a.seen ~= b.seen then return a.seen < b.seen end return a.name < b.name end)
+    scan.queue, scan.i, scan.found, scan.running, scan.misses, scan.mats = queue, 0, 0, true, 0, true
+    ScanNext()
+end
+P.matsBtn = SmallBtn(P, 90, 24, "Craft mats", function()
+    if scan.running then scan.running = false Status("Scan stopped. The prices so far are saved.") RefreshPanel() return end
+    P.mode = "bags"
+    StartMats(IsShiftKeyDown() and true or false)
+    RefreshPanel()
+end, "Updates the prices of materials your recipes use, so item tooltips can show what things cost to craft. Oldest prices first; "
+    .. "anything from the last 6 hours is skipped. It goes slowly so the auction house doesn't lock you out. Click again to stop. "
+    .. "Shift-click: also price the things you can make. Open each profession once so it knows your recipes.")
+P.matsBtn:SetPoint("LEFT", P.writBtn, "RIGHT", 6, 0)
+end
+
 local Tabs = {}   -- bag list tabs (below)
 do
 ---------------------------------------------------------------------------
@@ -3069,7 +3122,7 @@ RefreshPanel = function()
     if not (db and P:IsShown()) then return end
     local r, g, b = ns.BorderRGB()
     P.edge:SetColorTexture(r, g, b, 0.95)
-    for _, btn in ipairs({ scanBtn, durBtn, postBtn, bargBtn, P.crateBtn, P.outlBtn, P.writBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
+    for _, btn in ipairs({ scanBtn, durBtn, postBtn, bargBtn, P.crateBtn, P.outlBtn, P.writBtn, P.matsBtn }) do btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1) end
     for _, row in ipairs(rows) do row.writ, row.wzone = nil, nil if row.icon then row.icon:SetDesaturated(false) end end
     -- one row of buttons: full labels when docked in the AH window, short ones in the narrower side panel
     local wide = (P:GetWidth() or 0) >= 600
@@ -3077,8 +3130,9 @@ RefreshPanel = function()
     P.writBtn.t:SetText(P.WritLabel(wide))
     P.outlBtn.t:SetText(outl.running and "Stop" or (P.mode == "outliers" and (outl.done and Lbl("Back to my bags", "Back") or "Keep going") or "Outliers"))
     P.crateBtn.t:SetText(crate.running and "Stop" or (P.mode == "crates" and Lbl("Back to my bags", "Back")
-        or (crate.done and Lbl("Favor crates (done)", "Crates") or Lbl("Favor crates", "Crates"))))
-    scanBtn.t:SetText(scan.running and "Stop scan" or Lbl("Scan my bags", "Scan bags"))
+        or (crate.done and Lbl("Crates (done)", "Crates") or Lbl("Favor crates", "Crates"))))
+    scanBtn.t:SetText(scan.running and not scan.mats and "Stop scan" or Lbl("Scan my bags", "Scan bags"))
+    P.matsBtn.t:SetText(scan.running and scan.mats and "Stop" or "Craft mats")
     if P.mode == "writs" then
         durBtn:SetWidth(Lbl(70, 62))
         durBtn.t:SetText(writ.view == "items" and "Zones" or "Writs")
@@ -3098,10 +3152,11 @@ RefreshPanel = function()
     bargBtn.t:SetText(barg.running and "Stop" or (P.mode == "bargains" and (barg.done and Lbl("Back to my bags", "Back") or "Resume")
         or Lbl("Vendor trash bargains", "Vendor trash")))
     scanBtn:SetWidth(Lbl(100, 72))
-    bargBtn:SetWidth(Lbl(154, 82))
+    bargBtn:SetWidth(Lbl(136, 82))
     P.outlBtn:SetWidth(Lbl(100, 72))
-    P.crateBtn:SetWidth(Lbl(130, 62))
-    P.writBtn:SetWidth(Lbl(110, 60))
+    P.crateBtn:SetWidth(Lbl(100, 62))
+    P.writBtn:SetWidth(Lbl(92, 60))
+    P.matsBtn:SetWidth(Lbl(84, 68))
 
     if P.mode ~= "bags" and P.mode ~= nil then Tabs.Hide() Tabs.Place(-78) end
     if P.mode == "crates" then CrateRows() return end
@@ -3374,7 +3429,7 @@ local function PlacePanel()
         P:SetFrameLevel(f:GetFrameLevel() + 300)
     else
         P:SetPoint("TOPLEFT", f, "TOPRIGHT", 6, 0)
-        P:SetSize(460, 420)   -- wide enough for the scanner buttons on one row (writs too)
+        P:SetSize(536, 420)   -- wide enough for the scanner buttons on one row
     end
 end
 
@@ -3542,6 +3597,32 @@ end
 
 ns.TreasurerMailList = function() return MailList() end
 
+-- For the bank run (Missions): what's still to do with what's in your bags, and where the gold goes
+function ns.TreasurerTodo()
+    if not (db and db.treasurer.enabled) then return nil end
+    local t = { scan = 0, post = 0, postVal = 0, vendor = 0, vendorVal = 0 }
+    for _, e in ipairs(SellableItems()) do
+        Judge(e)
+        if posted[e.id] or e.call == "keep" then   -- nothing left to do with it
+        elseif e.call == "unscanned" then t.scan = t.scan + 1
+        elseif e.call == "auction" or e.call == "try" then t.post, t.postVal = t.post + 1, t.postVal + (e.ahTotal or 0)
+        elseif (e.sell or 0) > 0 then t.vendor, t.vendorVal = t.vendor + 1, t.vendorVal + e.sell * e.count end
+    end
+    return t
+end
+function ns.TreasurerHours() return ({ 12, 24, 48 })[db.treasurer.duration or 2] or 24 end
+function ns.TreasurerIsBank() return db and db.treasurer.enabled and db.treasurer.bankAlt[Realm()] == Me() or false end
+-- who gets the gold and how much: nil when you're not the bank alt, or it's not clear who your main is
+function ns.TreasurerHome()
+    if not ns.TreasurerIsBank() then return nil end
+    local who = db.treasurer.home[Realm()]
+    if not who or who == Me() then
+        local alts = MyAlts()
+        who = #alts == 1 and alts[1] or nil
+    end
+    return who, math.max(0, math.floor((GetMoney() - (db.treasurer.keepGold or 5) * 10000) / 100) * 100)
+end
+
 ---------------------------------------------------------------------------
 -- The mail window: our theme on it, and the bank-alt pane as a tab inside it
 ---------------------------------------------------------------------------
@@ -3623,6 +3704,7 @@ local sendBtn = SmallBtn(MP, 200, 26, "Send", nil, nil)
 MP.sendBtn = sendBtn
 local changeBtn = SmallBtn(MP, 70, 20, "change alt", function()
     db.treasurer.bankAlt[Realm()] = nil
+    db.treasurer.home[Realm()] = nil
     ns.TreasurerMail()
 end, "Pick a different bank alt.")
 changeBtn:SetPoint("TOPRIGHT", -10, -10)
@@ -3701,6 +3783,20 @@ local function HideMailPane()
     if MP:IsShown() and MailDocked() then MP:Hide() StyleMailTabs() end
 end
 
+-- fills in the game's own Send page with the gold; you check it and press Send
+function ns.TreasurerSendHome()
+    local who, amount = ns.TreasurerHome()
+    if not who or amount <= 0 or not (MailFrame and MailFrame:IsShown()) then return end
+    MP.open = false
+    HideMailPane()
+    if MailFrameTab2 and MailFrameTab2.Click then pcall(MailFrameTab2.Click, MailFrameTab2) end
+    if SendMailNameEditBox then SendMailNameEditBox:SetText(who) end
+    if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText("UglyUI: gold from your auctions") end
+    if SendMailRadioButton_OnClick then pcall(SendMailRadioButton_OnClick, 1) end
+    if MoneyInputFrame_SetCopper and SendMailMoney then pcall(MoneyInputFrame_SetCopper, SendMailMoney, amount) end
+    ns.P(("filled in %s for |cffffd200%s|r. Check it, then press Send."):format(Money(amount), who))
+end
+
 local function BuildMailTab()
     if mailTab or not MailFrame then return end
     local list = MailTabs()
@@ -3764,6 +3860,7 @@ local function SendBatch(alt, list)
     if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(subject) end
     if SendMailFrame_Update then pcall(SendMailFrame_Update) end
     MP.sending = { alt = alt, n = n, t = GetTime() }
+    db.treasurer.home[Realm()] = Me()   -- the bank alt sends the gold back to you
     local ok, err = pcall(SendMail, alt, subject, "")
     if not ok then
         ns.LogError("Treasurer", "SendMail: " .. tostring(err))
@@ -3820,6 +3917,28 @@ function ns.TreasurerMail()
     if alt == Me() then
         MP.note:SetText(("You're the bank alt (%s). Your other characters can mail you their stuff from here."):format(alt))
         sendBtn:Hide() changeBtn:Show()
+        local y = -62
+        local function Pick(i, text, f, tip)
+            local btn = altBtns[i] or SmallBtn(MP, 200, 22, "", nil, nil)
+            altBtns[i] = btn
+            btn.t:SetText(text)
+            btn.bg:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1)
+            btn:ClearAllPoints()
+            btn:SetPoint("TOPLEFT", 12, y)
+            btn:SetScript("OnClick", f)
+            btn:Show()
+            y = y - 25
+        end
+        local who, amount = ns.TreasurerHome()
+        if who then
+            Pick(1, amount > 0 and ("Send %s to %s"):format(Money(amount), who) or ("No gold to spare for " .. who), function() ns.TreasurerSendHome() end)
+            MP.note:SetText(("You're the bank alt (%s). Keeps %dg for deposits; the rest can go home. This fills in the mail, you press Send."):format(alt, db.treasurer.keepGold or 5))
+        else
+            MP.note:SetText(("You're the bank alt (%s). Who gets the gold? Click one:"):format(alt))
+            for i, name in ipairs(MyAlts()) do
+                if i <= 10 then Pick(i, name, function() db.treasurer.home[Realm()] = name ns.TreasurerMail() end) end
+            end
+        end
     elseif not alt then
         local alts = MyAlts()
         MP.note:SetText(#alts > 0 and "Who's your bank alt? Click one:" or

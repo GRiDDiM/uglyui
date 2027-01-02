@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffSummons|r
 ## Notes: Ugly Summons: find a Warlock who summons to where you want to go, or give rides yourself. Your price, or free. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.27-beta
+## Version: 1.5.28-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Spell_Shadow_Twilight

@@ -9,6 +9,14 @@
 local ADDON, ns = ...
 
 local NOTES = {
+    { version = "1.5.28-beta", lines = {
+        "|cffffd200Comic book bubbles|r - what the announcer calls out also pops up in an action bubble next to you. Size and off switch are in the Sound & Voice settings.",
+        "|cffffd200Group farm|r (|cffffd200/ugo party|r) - farm a spot with your party. Everyone with UglyUI gets the same spot and goal, and greens and better take turns.",
+        "|cffffd200Bank run|r (|cffffd200/ugo bank|r) - one lap for your bank alt: mail, prices, auctions, vendor, and the gold back to your main. It can track a savings goal too.",
+        "|cffffd200Cost to craft|r on item tooltips, and what you'd make auctioning it. Open each profession once, then press Craft mats on the Treasurer tab for fresh prices.",
+        "|cffffd200Gold missions|r learn what you really make at a spot, know skinning camps for your level, and can skip profession spots.",
+        "Hide the game's quest tracker for good on the Blizzard UI page. Its level-up messages no longer cover ours, and mount quests count as important.",
+    } },
     { version = "1.5.27-beta", lines = {
         "|cffffd200Flight times|r - how long each flight takes, on the flight master's map, and a countdown while you fly. It learns from every flight you take.",
         "|cffffd200Super Cool|r (|cffffd200/cool|r) - a list of people worth remembering, with a note about why. Right-click a player to add them.",

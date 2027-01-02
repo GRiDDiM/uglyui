@@ -43,6 +43,7 @@ local M = {
         maxBatch    = 20,       -- most "Craft all" makes in one go before it re-checks
         listSize    = 6,
         scale       = 1,
+        tooltip     = true,     -- item tooltips: what it costs to craft, and what you'd make selling it
     },
 }
 ns.RegisterModule(M)
@@ -2372,7 +2373,200 @@ SlashCmdList.UGLYUICRAFT = function(msg)
     ns.ShowCraftHelper()
 end
 
+---------------------------------------------------------------------------
+-- Cost to craft, on item tooltips. Opening a profession saves its recipes (for all your characters):
+--   db.craft.book[item made][recipeID] = { q = how many it makes, { amount, itemID, other itemID that also works... }, ... }
+---------------------------------------------------------------------------
+do
+local unread = true      -- this profession window's recipes still need saving
+local queued, last
+local function SaveRecipes()
+    if not (db and TS and TS.GetAllRecipeIDs and TS.GetRecipeInfo and TS.GetRecipeSchematic) then return end
+    -- somebody else's profession, opened from a chat link or the guild list
+    if TS.IsTradeSkillLinked and ns.Truthy(TS.IsTradeSkillLinked()) then return end
+    if TS.IsTradeSkillGuild and ns.Truthy(TS.IsTradeSkillGuild()) then return end
+    local ok, ids = pcall(TS.GetAllRecipeIDs)
+    if not ok or type(ids) ~= "table" or not ids[1] then return end
+    local which = #ids .. ":" .. tostring(ids[1])          -- another profession in the same window
+    if which == last and not unread then return end
+    last = which
+    for _, id in ipairs(ids) do
+        local okI, info = pcall(TS.GetRecipeInfo, id)
+        if okI and info and info.learned and not info.disabled and not info.isRecraft and not info.isDummyRecipe
+            and not info.isGatheringRecipe and not info.isSalvageRecipe then
+            local okS, sch = pcall(TS.GetRecipeSchematic, id, false)
+            local out = okS and sch and sch.outputItemID
+            if out and sch.reagentSlotSchematics then
+                local rec = { q = math.max(1, tonumber(sch.quantityMin) or 1) }
+                for _, slot in ipairs(sch.reagentSlotSchematics) do
+                    local amount = slot.quantityRequired
+                    if (slot.reagentType == 1 or slot.required) and amount and amount > 0 and slot.reagents then
+                        local need = { amount }
+                        for _, r in ipairs(slot.reagents) do
+                            need[#need + 1] = r.itemID or (r.reagent and r.reagent.itemID)
+                        end
+                        if need[2] then rec[#rec + 1] = need end
+                    end
+                end
+                if rec[1] then
+                    db.craft.book[out] = db.craft.book[out] or {}
+                    db.craft.book[out][id] = rec
+                    unread = false
+                end
+            end
+        end
+    end
+end
+local function SaveSoon()
+    if queued then return end
+    queued = true
+    C_Timer.After(0.6, function() queued = false ns.Guard("Crafting", SaveRecipes) end)
+end
+local bf = CreateFrame("Frame")
+bf:SetScript("OnEvent", function(_, event)
+    if not (db and db.craft.enabled) then return end
+    if event ~= "TRADE_SKILL_LIST_UPDATE" then unread = true end   -- a window opened, or you learned a recipe
+    SaveSoon()
+end)
+for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED" }) do
+    pcall(bf.RegisterEvent, bf, e)
+end
+
+-- what making one costs: copper, whatever has no price ({ itemID -> amount }, nil when it's all known), and
+-- whether an old auction price is in there. Materials you can make yourself count at whichever is cheaper,
+-- buying or making them. nil = nobody of yours can make it.
+local busy = {}
+function ns.CraftCost(id, depth)
+    local recipes = db and db.craft.enabled and type(db.craft.book) == "table" and db.craft.book[id]
+    depth = depth or 0
+    if not recipes or busy[id] or depth > 3 then return nil end
+    busy[id] = true
+    local cost, missing, old, holes
+    for _, rec in pairs(recipes) do
+        local c, m, o, h = 0, nil, false, 0
+        for _, need in ipairs(rec) do
+            local best, bestOld
+            for i = 2, #need do
+                local p, src = BuyPrice(need[i])
+                if p and p <= 0 then p = nil end      -- the game hasn't loaded the item yet
+                local pOld = src == "ah-old"
+                local mk, mkMissing, mkOld = ns.CraftCost(need[i], depth + 1)
+                if mk and not mkMissing and (not p or mk < p) then p, pOld = mk, mkOld end
+                if p and (not best or p < best) then best, bestOld = p, pOld end
+            end
+            if best then c, o = c + best * need[1], o or bestOld
+            else m = m or {} m[need[2]] = (m[need[2]] or 0) + need[1] h = h + 1 end
+        end
+        c = c / rec.q
+        if not cost or h < holes or (h == holes and c < cost) then cost, missing, old, holes = c, m, o, h end
+    end
+    busy[id] = nil
+    return cost, missing, old
+end
+
+-- the best thing to do with one of this material besides selling it: what it brings per unit once crafted (copper, after
+-- paying for the other materials), what to make, and "auction" or "vendor". nil = nothing we know prices for.
+function ns.CraftUse(id)
+    if not (db and db.craft.enabled and type(db.craft.book) == "table") then return nil end
+    local best, bestOut, how
+    for out, recipes in pairs(db.craft.book) do
+        local vendor, bind = SellPrice(out), select(14, GII(out))
+        local ah, _, stale
+        if ns.AHPrice and bind ~= 1 then ah, _, stale = ns.AHPrice(out) end
+        local brings = ah and not stale and ah * 0.95 or 0
+        local way = brings > vendor and "auction" or "vendor"
+        brings = math.max(brings, vendor)
+        for _, rec in pairs(brings > 0 and recipes or {}) do
+            local mine, other = 0, 0
+            for _, need in ipairs(rec) do
+                local this
+                for i = 2, #need do if need[i] == id then this = true end end
+                if this then mine = mine + need[1] else
+                    local p
+                    for i = 2, #need do
+                        local b = BuyPrice(need[i])
+                        if b and b > 0 and (not p or b < p) then p = b end
+                    end
+                    other = other and p and other + p * need[1] or nil
+                end
+            end
+            if mine > 0 and other then
+                local each = (brings * rec.q - other) / mine
+                if each > 0 and (not best or each > best) then best, bestOut, how = each, out, way end
+            end
+        end
+    end
+    return best, bestOut, how
+end
+
+local LABEL = "|cff33ccffUglyUI|r "
+local function AddCost(tip, data)
+    if not (db and db.craft.enabled and db.craft.tooltip ~= false) or not tip.GetItem then return end
+    local _, link = tip:GetItem()
+    link = ns.Known(link)
+    local id = link and tonumber(link:match("item:(%d+)")) or (data and tonumber(ns.Known(data.id)))
+    local cost, missing, old = ns.CraftCost(id or 0)
+    if not cost then return end
+    local function Line(l, r) tip:AddDoubleLine(LABEL .. l, r, 1, 1, 1, 1, 1, 1) end
+    if missing then
+        local names = {}
+        for m, n in pairs(missing) do names[#names + 1] = (n > 1 and n .. " " or "") .. ItemName(m) end
+        table.sort(names)
+        for i = #names, 4, -1 do names[i] = nil names[4] = "..." end
+        Line("Cost to craft", cost > 0 and "more than " .. Money(cost) or "|cff888888no prices yet|r")
+        tip:AddLine("No price for " .. table.concat(names, ", "), 0.53, 0.53, 0.53, true)
+    else
+        Line("Cost to craft", Money(cost) .. (old and " |cff888888(old prices)|r" or ""))
+        local p, _, stale
+        if ns.AHPrice then p, _, stale = ns.AHPrice(id) end
+        if p and not stale and not old and select(14, GII(id)) ~= 1 then
+            local gain = math.floor(p * 0.95 - cost + 0.5)    -- after the auction house's cut
+            Line("Craft and auction it", gain >= 1 and "|cff33ff33+|r" .. Money(gain)
+                or gain <= -1 and "|cffff6666-|r" .. Money(-gain) or "|cff888888breaks even|r")
+        end
+    end
+    tip:Show()
+end
+function ns.HookCraftTips()
+    ns.HookCraftTips = function() end
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, data)
+            if tip == GameTooltip or tip == ItemRefTooltip then ns.Guard("Crafting", AddCost, tip, data) end
+        end)
+    else
+        for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
+            if tip and tip.HookScript then pcall(tip.HookScript, tip, "OnTooltipSetItem", function(self) ns.Guard("Crafting", AddCost, self) end) end
+        end
+    end
+end
+
+-- for the Treasurer's "Craft mats" scan: every material your recipes use that can be on the auction house
+-- (vendor goods and soulbound things left out), or with made = true the things you can make.
+-- Also says how many are left out because the game is still loading them.
+function ns.CraftScanList(made)
+    local list, seen, loading = {}, {}, 0
+    local function Add(id)
+        if seen[id] or (not made and IsVendor(id)) then return end
+        seen[id] = true
+        local name = ItemNameOrNil(id)
+        if not name then loading = loading + 1 return end
+        local class, _, bind = select(12, GII(id))
+        if class == 12 or bind == 1 or bind == 4 then return end
+        list[#list + 1] = { id = id, name = name }
+    end
+    for out, recipes in pairs(db and db.craft.enabled and db.craft.book or {}) do
+        if made then Add(out) else
+            for _, rec in pairs(recipes) do
+                for _, need in ipairs(rec) do for i = 2, #need do Add(need[i]) end end
+            end
+        end
+    end
+    return list, loading
+end
+end
+
 local function Tables()
+    db.craft.book = type(db.craft.book) == "table" and db.craft.book or {}          -- item -> the recipes that make it
     db.craft.vendor = type(db.craft.vendor) == "table" and db.craft.vendor or {}    -- itemID -> vendor buy price
     db.craft.learned = type(db.craft.learned) == "table" and db.craft.learned or {}  -- recipeID -> {y,g,x} seen
     db.craft.seen = type(db.craft.seen) == "table" and db.craft.seen or {}          -- recipeID -> last color + skill
@@ -2386,6 +2580,7 @@ end
 function M.init()
     db = ns.GetDB()
     Tables()
+    ns.HookCraftTips()
     for _, e in ipairs({ "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE",
                          "BAG_UPDATE_DELAYED", "SKILL_LINES_CHANGED", "BANKFRAME_OPENED",
                          "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED",

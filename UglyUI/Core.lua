@@ -157,7 +157,7 @@ local DEFAULTS = {
     jumpOnEmptyA = true,
     gamepadCVar = "GamePadEnable",
     hideMainBar = false, hideBottomBars = false, hideSideBars = false,
-    hideMicroMenu = false, hideBags = false, hideArt = false, hideXPBar = false,
+    hideMicroMenu = false, hideBags = false, hideArt = false, hideXPBar = false, hideTracker = false,
     showGlyphs  = true,
     showKeys    = true,
     themeShapes = true,
@@ -1172,7 +1172,7 @@ local reparented, faded = {}, {}
 
 local function HideFrame(f, hide)
     if not f or not f.SetParent then return end
-    if hide and not reparented[f] then
+    if hide and (not reparented[f] or f:GetParent() ~= hiddenParent) then   -- the game may have put it back since
         local parent = f:GetParent()
         if pcall(f.SetParent, f, hiddenParent) then reparented[f] = parent or UIParent end
     elseif not hide and reparented[f] then
@@ -1181,6 +1181,59 @@ local function HideFrame(f, hide)
     end
 end
 ns.HideFrame = HideFrame
+
+-- The game's quest tracker. Its layout code puts the tracker back on screen now and then (zoning, new quests,
+-- the map), so once it's hidden we watch it and take it away again.
+-- db.hideTracker = hidden whatever else is on; quests.hideBlizz = hidden while our own tracker is there.
+do
+    local TRACKERS = { "ObjectiveTrackerFrame", "WatchFrame", "QuestWatchFrame" }
+    local want, hooked, clear, soon, late = false, {}, {}, false, false
+    local Sweep
+    local function Back(f)
+        if not want or f:GetParent() == hiddenParent then return end
+        clear[f] = true
+        pcall(f.SetAlpha, f, 0)   -- right away, also in combat; the real hiding follows
+        if soon then return end
+        soon = true
+        C_Timer.After(0.1, function() soon = false Sweep() end)
+    end
+    function Sweep()
+        if InCombatLockdown() then late = true return end
+        late = false
+        for _, n in ipairs(TRACKERS) do
+            local f = _G[n]
+            if type(f) == "table" and f.SetParent then
+                if want and not hooked[f] then
+                    hooked[f] = true
+                    pcall(hooksecurefunc, f, "SetParent", Back)
+                    pcall(f.HookScript, f, "OnShow", Back)
+                end
+                HideFrame(f, want)
+                if not want and clear[f] then clear[f] = nil pcall(f.SetAlpha, f, 1) end
+            end
+        end
+    end
+    function ns.TrackerHidden()
+        if not db then return false end
+        if db.hideTracker then return true end
+        local Q = db.quests
+        return Q and Q.enabled and Q.hideBlizz and ns.ModuleLoaded and ns.ModuleLoaded("quests") and true or false
+    end
+    function ns.HideTracker()
+        want = ns.TrackerHidden()
+        Sweep()
+    end
+    local w = CreateFrame("Frame")
+    w:RegisterEvent("PLAYER_REGEN_ENABLED")
+    w:RegisterEvent("PLAYER_ENTERING_WORLD")
+    w:SetScript("OnEvent", function(_, e)
+        if e == "PLAYER_REGEN_ENABLED" then
+            if late then Sweep() end
+        else
+            C_Timer.After(1, function() if db then ns.HideTracker() end end)
+        end
+    end)
+end
 
 local function FadeRegion(r, hide)
     if not r or not r.SetAlpha then return end
@@ -1211,6 +1264,7 @@ local function ApplyBlizzard()
             for _, n in ipairs(MICRO_BUTTONS) do HideFrame(_G[n], hide) end
         end
     end
+    ns.HideTracker()
 end
 
 ---------------------------------------------------------------------------

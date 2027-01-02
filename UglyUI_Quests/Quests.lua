@@ -1000,19 +1000,6 @@ local function HookMap()
 end
 
 ---------------------------------------------------------------------------
--- Blizzard's tracker
----------------------------------------------------------------------------
-local BLIZZ = { "ObjectiveTrackerFrame", "WatchFrame", "QuestWatchFrame" }
-local function HideBlizz(hide)
-    if InCombatLockdown() then M.pendingBlizz = true return end
-    M.pendingBlizz = nil
-    for _, n in ipairs(BLIZZ) do
-        local f = _G[n]
-        if f then ns.HideFrame(f, hide) end
-    end
-end
-
----------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 
@@ -1381,15 +1368,11 @@ end
 local ev = CreateFrame("Frame")
 local EVENTS = { "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
                  "UNIT_QUEST_LOG_CHANGED", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED",
-                 "PLAYER_ENTERING_WORLD", "SUPER_TRACKING_CHANGED", "PLAYER_REGEN_ENABLED", "ADDON_LOADED",
+                 "PLAYER_ENTERING_WORLD", "SUPER_TRACKING_CHANGED", "ADDON_LOADED",
                  "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_GREETING", "GOSSIP_SHOW",
                  "PLAYER_LEVEL_UP" }
 ev:SetScript("OnEvent", function(_, e, a1, a2)
     if not db then return end
-    if e == "PLAYER_REGEN_ENABLED" then
-        if M.pendingBlizz then HideBlizz(db.quests.enabled and db.quests.hideBlizz) end
-        return
-    end
     if e == "ADDON_LOADED" then HookMap() return end
     if e == "QUEST_LOG_UPDATE" or e == "QUEST_ACCEPTED" or e == "QUEST_REMOVED" or e == "PLAYER_ENTERING_WORLD"
         or (e == "UNIT_QUEST_LOG_CHANGED" and a1 == "player") then
@@ -1429,7 +1412,7 @@ function M.apply()
     end
     HookMap()
     ns.Guard("Quests", SkinNPC)
-    HideBlizz(Q.enabled and Q.hideBlizz)
+    if ns.HideTracker then ns.HideTracker() end   -- Core.lua
     T:ClearAllPoints()
     T:SetPoint(Q.point[1], UIParent, Q.point[2], Q.point[3], Q.point[4])
     if Q.enabled then M.Refresh() else T:Hide() end

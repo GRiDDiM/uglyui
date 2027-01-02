@@ -68,7 +68,7 @@ function ns.QuestSkipHint(q, p)
     local what, why = nil, nil
     if ns.QuestChain then what, why = ns.QuestChain(q.id, q.title, header, q.tag) end
     if what == "keep" and why and (why:find("class", 1, true) or why:find("attunement", 1, true)
-        or why:find("Sleeping Bag", 1, true)) then return end
+        or why:find("Sleeping Bag", 1, true) or why == "your mount") then return end
     local d = header and DungeonFor(header)
     if d and d[3] < p then return ("you've outgrown %s (%d-%d)"):format(d[1], d[2], d[3]) end
     if q.level and q.level > 0 and q.level < GrayLine(p) then return "gray - almost no XP at your level" end

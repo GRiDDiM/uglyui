@@ -10,7 +10,7 @@ local M = {
     defaults = {
         windowStyle = "ugly",                 -- "ugly" (stage-clear card in your theme), "theme" (plain), "jrpg" (classic blue)
         summary  = { enabled = true, secs = 10, minFight = 5, side = "right", showDefeat = true },
-        levelup  = { enabled = true, secs = 30 },
+        levelup  = { enabled = true, secs = 30, hideGame = true },
         crit     = { banner = true, sound = true },
         score    = { enabled = true, hud = false, comboWindow = 4, point = { "TOP", "TOP", 0, -4 } },
         gameover = { enabled = true },
@@ -689,34 +689,58 @@ local function SnapStats()
 end
 local STAT_NAMES = { "STR", "AGI", "STA", "INT", "SPI" }
 
--- Blizzard's own level-up announcement lands right on top of ours: while our level-up window is on,
--- keep it hidden for a few seconds after you level (other toasts after that show as usual)
-local hideBlizzLevelUntil = 0
-local blizzLevelHooked = {}
-local function HideBlizzardLevelUp()
-    hideBlizzLevelUntil = GetTime() + 8
+-- Blizzard's own level-up messages land right on top of ours, and there can be several in a row (the level, new spells,
+-- dungeons...). While our level-up window is on, they're see-through until the last one is done. Their frame is left
+-- alone otherwise: hiding it or calling its functions can break the messages that come after.
+local LEVELTOAST = {}
+for n, v in pairs({ LevelUp = 0, LevelUpSpell = 1, LevelUpDungeon = 2, LevelUpRaid = 3, LevelUpPvP = 4, LevelUpOther = 15 }) do
+    LEVELTOAST[Enum and Enum.EventToastEventType and Enum.EventToastEventType[n] or v] = true
+end
+local cover = CreateFrame("Frame")
+cover:Hide()
+local covered = {}
+local function LevelToast(f)   -- is it showing a level-up message? nil = can't tell
+    local t = f.currentDisplayingToast
+    local info = type(t) == "table" and t.toastInfo
+    local kind = type(info) == "table" and ns.Known(info.eventType)
+    if kind == nil or kind == false then return nil end
+    return LEVELTOAST[kind] or false
+end
+local function Cover()
+    local now, left = GetTime(), false
     for _, n in ipairs({ "LevelUpDisplay", "EventToastManagerFrame" }) do
         local f = _G[n]
-        if f and f.Hide then
-            if not blizzLevelHooked[f] and f.HookScript then
-                blizzLevelHooked[f] = true
-                f:HookScript("OnShow", function(self)
-                    if GetTime() < hideBlizzLevelUntil then
-                        if self.CloseActiveToasts then pcall(self.CloseActiveToasts, self) end
-                        self:Hide()
-                    end
-                end)
-            end
-            if f:IsShown() then
-                if f.CloseActiveToasts then pcall(f.CloseActiveToasts, f) end
-                f:Hide()
+        if f and f.SetAlpha then
+            local level = LevelToast(f)
+            local hide = level or (level == nil and now < cover.till)
+            if now > cover.max then hide = false end
+            if hide then
+                covered[f] = true
+                f:SetAlpha(0)
+                if f:IsShown() then left = true end
+            elseif covered[f] then
+                covered[f] = nil
+                f:SetAlpha(1)
             end
         end
     end
+    if now >= cover.till and not left then
+        for f in pairs(covered) do f:SetAlpha(1) end
+        wipe(covered)
+        cover:Hide()
+    end
+end
+cover:SetScript("OnUpdate", function() ns.Guard("Fanfare", Cover) end)
+local function HideBlizzardLevelUp()
+    local L = F().levelup
+    cover.till = GetTime() + math.max(15, math.min(L.secs or 30, 30))   -- as long as ours can be up
+    cover.max = GetTime() + 90
+    cover:Show()
+    Cover()
 end
 
 local function LevelUp(level)
-    if F().levelup.enabled then pcall(HideBlizzardLevelUp) end
+    if F().levelup.enabled and F().levelup.hideGame ~= false then ns.Guard("Fanfare", HideBlizzardLevelUp) end
     C_Timer.After(0.6, function()
         local L = F().levelup
         local lines = { ("|cffffffff%s reached level %d!|r"):format(UnitName("player") or "You", level), " " }
@@ -743,7 +767,7 @@ local function LevelUp(level)
         lines[#lines + 1] = "|cffbcd0ffVisit your trainer for new spells.|r"
         lvlToast.last = { table.concat(lines, "\n"), ("YOU ARE NOW LEVEL %d"):format(level) }
         if L.enabled then ShowWindow(lvlToast, "LEVEL UP!", 1, 0.85, 0.25, lvlToast.last[1], L.secs, lvlToast.last[2]) end
-        ns.Banner("LEVEL UP!", 1, 0.85, 0.25, "Level " .. level)
+        if not L.enabled then ns.Banner("LEVEL UP!", 1, 0.85, 0.25, "Level " .. level) end   -- same spot as the window: one or the other
         ns.Sfx("levelup", "levelup")
         ns.Say("Level up!", "levelup")
         AddScore(1000)

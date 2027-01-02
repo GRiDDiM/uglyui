@@ -2,6 +2,22 @@
 
 All releases so far are betas for WoW Forever, published on CurseForge.
 
+## 1.5.28-beta (2027-01-01)
+New files, so restart the game fully after updating.
+- **New: comic book bubbles.** Whatever the announcer calls out also pops up in an action bubble, left or right of you, bigger and shakier as he gets wilder. Needs the announcer on. Turn them off or change the size in the Sound & Voice settings.
+- **New: Group farm** (`/ugo party`). Farm one spot with your party. Everyone with UglyUI gets asked to join and is sent to the same spot with the same goal. Greens and better take turns so it evens out, and everybody keeps and sells their own.
+- **New: Bank run** (`/ugo bank`). One lap for the character who does your selling: empty the mailbox, price it, post it, vendor the rest and send the gold home. It skips what there's nothing to do for, and can keep a savings goal across all your characters.
+  - It starts by itself on your bank alt when there's something to do. Switch that off, or set how much gold the alt keeps, in the Missions settings.
+  - You still press Send and Post yourself.
+- **Cost to craft on tooltips.** Items any of your characters can make show what the materials cost, and what you'd make or lose auctioning them. Open each profession once to save its recipes. The new "Craft mats" button on the Treasurer tab updates the prices.
+- **Smarter gold missions.** After 10 minutes at a spot they go by what you really make there, and tell you if another spot looks better. Spots that are slow or rough at your level count for less, and one you skip while standing there drops down the list.
+  - Skinners get skinning camps for their level, worked out from your own auction prices.
+  - New switch "Missions: no profession spots" in the Gold Farming settings.
+- **Hide the game's quest tracker for good.** It no longer sneaks back after zoning or taking a quest, and a new switch on the Blizzard UI page hides it even with UglyUI's tracker off.
+- **Level-up messages don't overlap anymore.** The game's own messages stay out of sight while our level-up window is up (there's a switch in the Fanfare settings).
+- **Riding and mount quests count as important**, so they're never suggested for skipping.
+- Missions send you to the right pier in Auberdine and the right dock at Stormwind Harbor.
+
 ## 1.5.27-beta (2027-01-01)
 New files and a new module, so restart the game fully after updating.
 - **Flight times.** The flight master's map shows how long each flight takes, and hovering adds when you'd land and the stops on the way. In the air, a bar counts down to landing. A ~ means it's an estimate: UglyUI times every flight you take, so a route is exact after the first time. The switch is "Flight times" in the World Map settings.

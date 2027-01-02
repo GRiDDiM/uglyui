@@ -172,6 +172,8 @@ function ns.QuestChain(qid, title, header, tag)
     if ns.QuestMarked and ns.QuestMarked(qid) then return "keep", "a quest you marked as important" end
     local baked = ns.QuestImportant and ns.QuestImportant(qid)
     if baked then return "keep", baked end
+    local mount = ns.QuestMount and ns.QuestMount(title)
+    if mount then return "keep", mount end
     if title and ATTUNE[title] then return "keep", "an attunement (" .. title .. ")" end
     if IsClassHeader(header) then return "keep", "a class quest" end
     if tag == 81 then return "keep", header or "a dungeon" end

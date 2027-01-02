@@ -261,7 +261,7 @@ ns.RegisterModule({
     key = "fun",
     defaults = {
         voice  = { enabled = false, outdoors = "arena", dungeons = "monster", raids = "demon", hype = true, volume = 80, rate = 1, voice = 1,
-                   crits = true, combos = true, finish = true, levelup = true, victory = true, highscore = true },
+                   crits = true, combos = true, finish = true, levelup = true, victory = true, highscore = true, comic = true, comicSize = 1 },
         sounds = { enabled = true, clicks = false, procs = true, warnings = false, crits = true,
                    levelup = true, victory = true, combos = true },
     },
@@ -349,8 +349,8 @@ local function Recorded(text, cat, who, test)
     local line = text:lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
     local file = ns.announcerFile(line, who, lv)
     if not file then return false end
-    if cat == "crits" and now - lastLine < (lv == 1 and 4 or lv == 2 and 2.5 or 1.5) and now >= lastLine then return true end
-    if cat == "victory" and text ~= "Game over" and now - lastKO < 3 and now >= lastKO then return true end   -- the finisher said it better
+    if cat == "crits" and now - lastLine < (lv == 1 and 4 or lv == 2 and 2.5 or 1.5) and now >= lastLine then return true, true end
+    if cat == "victory" and text ~= "Game over" and now - lastKO < 3 and now >= lastKO then return true, true end   -- the finisher said it better
     local ok, will, handle = pcall(PlaySoundFile, file, "Master")
     if not (ok and will) then return false end
     if lineHandle and StopSound then pcall(StopSound, lineHandle, 80) end
@@ -359,19 +359,31 @@ local function Recorded(text, cat, who, test)
     return true
 end
 
+-- the comic book bubble (Comic.lua). Leveling up already has its own window; the bubble is for when that's off.
+local function Bubble(text, cat, test)
+    local L = F().levelup
+    if not ns.Comic or (cat == "levelup" and not test and L and L.enabled) then return end
+    ns.Comic(text, cat, test or ns.HypeLevel())
+end
+
 -- what happened, for the Test button: "recorded", "robot", or why it stayed quiet
 function ns.Say(text, cat, test, who)   -- test = how worked up (1-3), who = which voice
     local V = F() and F().voice
     if not V or not (V.enabled or test) or (cat and not V[cat]) then return "off" end
     if cat == "combos" then ns.Hype(1) end
     who = who or V[Place()] or "monster"
-    if who ~= "robot" and Recorded(text, cat, who, test) then return "recorded" end
+    if who ~= "robot" then
+        local said, quiet = Recorded(text, cat, who, test)
+        if said and not quiet then Bubble(text, cat, test) end
+        if said then return "recorded" end
+    end
     if not (C_VoiceChat and C_VoiceChat.SpeakText) then return "none" end
     local list = Voices()
     local v = list[V.voice] or list[1]
     if not v then return "novoice" end
     -- the game dropped the "where to play it" argument: id, text, speed, volume, over other speech
     local ok = pcall(C_VoiceChat.SpeakText, v.voiceID, text, V.rate, V.volume, true)
+    if ok then Bubble(text, cat, test) end
     return ok and "robot" or "none"
 end
 

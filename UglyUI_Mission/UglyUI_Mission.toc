@@ -2,7 +2,7 @@
 ## Title: UglyUI |cffb36bffMissions|r
 ## Notes: Pick one goal (a level, gold, quests, materials, a dungeon) and an overlay tells you what to do right now, where to go, and how far along you are. Part of UglyUI - switch it on or off in /ugly > Modules.
 ## Author: Ugly Shammy
-## Version: 1.5.27-beta
+## Version: 1.5.28-beta
 ## Dependencies: UglyUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\Icons\Ability_Hunter_MarkedForDeath
@@ -14,4 +14,6 @@ FlightData.lua
 Plan.lua
 Flights.lua
 PlaceMission.lua
+Party.lua
+Bank.lua
 Mission.lua

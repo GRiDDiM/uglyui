@@ -1300,7 +1300,7 @@ local function DetailButtons()
         c.tag, c.short = "|cffffd100important|r", "|cffffd100!|r"
         c.head = "Important"
         local w = where or "a dungeon"
-        local article = w:match("^an? ") or w:match("^the ")
+        local article = w:match("^an? ") or w:match("^the ") or w:match("^your ")
         c.tip = "It is, or leads to, " .. (article and w or ("a quest for " .. w)) .. ". Worth doing."
     else
         c.text:SetText("") c.tip, c.tag = nil, nil

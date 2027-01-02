@@ -1888,6 +1888,7 @@ PAGES[#PAGES + 1] = { "Treasurer", function(p)
     PushButton(p, L, -302, 206, "Pick a different bank alt", function()
         local t = ns.GetDB().treasurer
         if t and t.bankAlt then t.bankAlt[GetRealmName and GetRealmName() or ""] = nil end
+        if t and type(t.home) == "table" then t.home[GetRealmName and GetRealmName() or ""] = nil end
         ns.P("next time you open a mailbox, pick your bank alt from the list.")
     end, "Bank alt", "Forget the bank alt for this realm; the mailbox will ask again.")
     Heading(p, L, -336, "Auction house window")
@@ -2013,6 +2014,9 @@ PAGES[#PAGES + 1] = { "Crafting", function(p)
     Checkbox(p, L, -386, "Open on the Ugly crafting tab", "craft.openTab", "Profession windows open straight to the helper (click the recipes tab for Blizzard's list).")
     Checkbox(p, L, -410, "Theme the profession window", "craft.skin",
         "Dark backdrop and borders in your color on the profession window. Turning it off fully needs a /reload.")
+    Checkbox(p, L, -434, "Cost to craft in tooltips", "craft.tooltip",
+        "Items you can make show what the materials cost (auction and vendor prices), and what you'd make or lose auctioning it. Works on all "
+        .. "your characters. Open each profession once to save its recipes, and use 'Craft mats' on the Treasurer tab to update prices.")
     PushButton(p, R, -76, 206, "Open the helper", function() if ns.ShowCraftHelper then ns.ShowCraftHelper(true) end end,
         "Open", "Shows the helper. Open a profession first so it has something to look at.")
     Note(p, R, -108, "Ways to open it:\n- the UglyUI crest next to each profession in your professions book\n"
@@ -2166,6 +2170,7 @@ PAGES[#PAGES + 1] = { "Fanfare", function(p)
     Heading(p, R, -200, "Level-up window")
     PushButton(p, R, -276, 206, "Last level-up", function() if ns.ShowLastLevelUp then ns.ShowLastLevelUp() end end,
         "Replay", "Show your last level-up window again (new spells, talents and stats). Also |cffffd200/ugly levelup|r.")
+    Checkbox(p, R, -304, "Hide the game's level-up message", "fun.levelup.hideGame", "The game's own 'You've reached level...' message lands on top of this window. It stays hidden while the level-up toast is on.")
     Stepper(p, R, -218, "Stays for (sec)", "fun.levelup.secs", 5, 5, 120, nil,
         "How long the level-up window stays. It waits while you're in a fight, and hovering it keeps it up. /ugly levelup brings the last one back.")
     PushButton(p, R, -164, 206, "Preview game over", function() ns.GameOverTest() end, "Preview", "Show the Game Over screen now (buttons just close it).")
@@ -2199,6 +2204,15 @@ PAGES[#PAGES + 1] = { "Sound & Voice", function(p)
     Choice(p, R, -268, 206, "Dungeons", "fun.voice.dungeons", ns.ANNOUNCERS, "In dungeons." .. who)
     Choice(p, R, -294, 206, "Raids", "fun.voice.raids", ns.ANNOUNCERS, "In raids." .. who)
     Checkbox(p, R, -324, "Gets wilder as you play", "fun.voice.hype", "More stutter, echo and bass the longer your session goes and the more you kill. Dungeons and raids start a step up. Starts over when you log in.")
+    Heading(p, L, -344, "Comic book bubbles")
+    Checkbox(p, L, -362, "Action bubbles", "fun.voice.comic", "Whatever the announcer calls out also pops up in a comic book bubble, left or right of you. Bigger and shakier as he gets wilder. Needs the announcer on. Leveling up only gets one when the level-up toast is off.")
+    Stepper(p, L, -390, "Bubble size", "fun.voice.comicSize", 0.1, 0.5, 2, "%.1f", "How big the bubbles are.")
+    PushButton(p, L, -418, 206, "Test a bubble", function()
+        if ns.GetDB().fun.voice.comic == false then ns.P("tick Action bubbles first.") return end
+        local t = { { "Critical!", "crits" }, { "KO!", "finish" }, { "Super combo!", "combos" }, { "Victory!", "victory" }, { "Obliterated!", "finish" }, { "Level up!", "levelup" } }
+        ns.bubbleTest = (ns.bubbleTest or 0) % #t + 1
+        ns.Comic(t[ns.bubbleTest][1], t[ns.bubbleTest][2], ns.bubbleTest % 3 + 1)
+    end, "Test", "Pops one up without the voice. Click again for the next one.")
     local says, at = { "Ugly combo!", "Obliterated!", "Legendary!", "Game over" }, 0
     PushButton(p, L, -308, 206, "Test announcer", function()
         at = at + 1
@@ -2597,7 +2611,9 @@ PAGES[#PAGES + 1] = { "Gold Farming", function(p)
         "Your next class training and riding, a savings bar, and tips for your class and professions.")
     Checkbox(p, L, -150, "Hide spots I can't gather", "gold.hideProf",
         "Leaves out farming spots that need a profession you don't have. Otherwise they show dimmed at the bottom of the list.")
-    Note(p, L, -182, "Also: |cffffd200/ugold|r, |cffffd200/ugold dungeons|r, |cffffd200/ugold save|r.", 236)
+    Checkbox(p, L, -174, "Missions: no profession spots", "gold.skipProf",
+        "Gold missions and group farms only send you to spots that pay from kills and loot: no skinning camps, ore or herb loops. The list still shows them.")
+    Note(p, L, -206, "Also: |cffffd200/ugold|r, |cffffd200/ugold dungeons|r, |cffffd200/ugold save|r.", 236)
     Heading(p, R, -6, "Good to know")
     Note(p, R, -24, "Gold per hour comes from player guides (Dec 2026). It moves with auction prices, your gear and how crowded the spot is, "
         .. "so use it to compare spots, not as a promise.\n\n"
@@ -2621,6 +2637,10 @@ PAGES[#PAGES + 1] = { "Missions", function(p)
     Checkbox(p, L, -252, "Big text on every new step", "mission.splash", "GO TO ... in big letters mid-screen when there's something new to do.")
     Checkbox(p, L, -276, "Sounds", "mission.sound", "A sound for new steps and finished goals.")
     Checkbox(p, L, -496, "Pick missions from the overlay", "mission.idle", "With no mission on, the overlay shows the missions to choose from. Hides while you fight or fly. Off = the overlay disappears between missions, and a window asks what's next.")
+    Checkbox(p, L, -520, "Ask me to join group farms", "mission.party", "When someone in your party starts a group farm, a popup asks if you want in. Off = no popup; /ugo join still works. Start one yourself with /ugo party: everyone gets the same spot, greens and better take turns, and everybody keeps and sells their own.")
+    Heading(p, R, -444, "Bank run")
+    Checkbox(p, R, -462, "Start it on my bank alt", "mission.bankAuto", "Log into your bank alt with mail, things to sell or gold to send home, and the bank run starts by itself. Pick your bank alt at a mailbox, or start one anywhere with /ugo bank.")
+    Stepper(p, R, -490, "Gold the alt keeps", "treasurer.keepGold", 1, 0, 200, nil, "For auction deposits. The bank run only sends home what's over this.")
     Heading(p, L, -310, "Trails and stops")
     Checkbox(p, L, -328, "Dots on the world map", "mission.mapTrail", "Breadcrumb dots from you to where you're going. Gathering missions show the whole loop.")
     Checkbox(p, L, -352, "Dots on the minimap", "mission.miniTrail", "The same trail on the minimap.")
@@ -2708,10 +2728,27 @@ PAGES[#PAGES + 1] = { "Ugly Services", function(p)
         .. "Your offers are saved per character. You go up on the board only when you say so.")
 end }
 
+-- the game's quest tracker: the same switch on two pages. On the Blizzard UI page it also counts with our tracker off.
+local function TrackerBox(p, x, y, label, tip, always)
+    local cb = Checkbox(p, x, y, label, "hideTracker", tip)
+    cb:SetScript("OnClick", function(self)
+        local on = self:GetChecked() and true or false
+        if always or not on then Set("hideTracker", on) end
+        if Get("quests") then Set("quests.hideBlizz", on) end
+        ns.SafeApply()
+    end)
+    cb.Refresh = function(self)
+        local on = Get("hideTracker")
+        if not on then if always then on = ns.TrackerHidden() else on = Get("quests.hideBlizz") end end
+        self:SetChecked(on and true or false)
+    end
+    return cb
+end
+
 PAGES[#PAGES + 1] = { "Quests", function(p)
     Heading(p, L, -6, "Quest tracker")
     Checkbox(p, L, -24, "Quest tracker", "quests.enabled", "UglyUI's quest tracker.")
-    Checkbox(p, L, -48, "Hide Blizzard's tracker", "quests.hideBlizz", "Takes Blizzard's objective tracker off the screen.")
+    TrackerBox(p, L, -48, "Hide Blizzard's tracker", "Takes Blizzard's objective tracker off the screen. Also on the Blizzard UI page.")
     Choice(p, L, -80, 206, "Show", "quests.show", { "all", "zone" }, "Every quest, or just the zone you're in (plus the one the arrow points at).")
     Checkbox(p, L, -110, "Point the arrow at new quests", "quests.autoArrow", "When you accept a quest, the waypoint arrow points at it.")
     Checkbox(p, L, -134, "Progress bars", "quests.bars", "A thin bar under objectives like 'Kobolds slain: 3/8'.")
@@ -3087,7 +3124,9 @@ PAGES[#PAGES + 1] = { "Blizzard UI", function(p)
     Checkbox(p, L, -120, "Micro menu", "hideMicroMenu", "Character, spellbook, talents etc. buttons. Their keybinds still work.")
     Checkbox(p, L, -144, "Bag bar", "hideBags", "Bag slots and backpack button. B still opens your bags.")
     Checkbox(p, L, -168, "XP / reputation bars", "hideXPBar", "The experience and reputation bars.")
-    Note(p, L, -204, "Hidden pieces keep working through keybinds. Changes apply out of combat. "
+    TrackerBox(p, L, -192, "Quest tracker", "Blizzard's list of quests on the right side - even with UglyUI's tracker off, so you can have none at all. "
+        .. "UglyUI's own tracker is on the Quests page.", true)
+    Note(p, L, -228, "Hidden pieces keep working through keybinds. Changes apply out of combat. "
         .. "If something doesn't come back after unchecking it, /reload restores the default UI. "
         .. "Unit frames and minimap have their own tabs.")
 end }

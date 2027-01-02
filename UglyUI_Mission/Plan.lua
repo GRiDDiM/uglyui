@@ -759,7 +759,56 @@ local function Earned(c)
 end
 B.Earned = Earned
 B.Spot, B.Skipped = Spot, Skipped
+-- What a spot is really worth to you, in gold an hour. Guides' rates are for strong players, so mobs above you and the
+-- tough ones count for less. Once you've farmed a spot for 10 minutes your own rate takes over (char.goldRate[key] =
+-- { copper an hour, minutes, level }), and one you skipped while standing there (char.goldNo[key] = level) counts for
+-- a third until you're 2 levels up.
+local party = false   -- picking for a group farm: tough mobs are fine, a spot only one of you can gather at isn't
+local function FarmWorth(x)
+    local e, lvl, ch = x.e, Level(), B.Char()
+    local w = math.sqrt((e.g and e.g[1] * e.g[2]) or 0.5)
+    if party then return e.prof and w * 0.4 or w end
+    if e.hi > lvl then w = w * 0.85 ^ (e.hi - lvl) end
+    if e.hard and lvl < e.hi + 2 then w = w * 0.4 end
+    local mine = ch.goldRate and ch.goldRate[x.key]
+    if mine and lvl - mine[3] <= 4 then
+        local k = math.min(0.9, mine[2] / 30)
+        w = w * (1 - k) + mine[1] / 10000 * k
+    end
+    local no = ch.goldNo and ch.goldNo[x.key]
+    if no and lvl < no + 2 then w = w * 0.33 end
+    return w
+end
+function B.GoldSkipped(key)   -- skipped while you were there: too hard, too crowded, not worth it
+    local ch = B.Char()
+    ch.goldNo = ch.goldNo or {}
+    ch.goldNo[key] = Level()
+end
+-- time the spot you're at: cash + loot since you got there
+local function Clock(c, key, spot, me)
+    if c.kind ~= "gold" then return end
+    local cash, bags = Earned(c)
+    local run = c.run
+    if not run or run.key ~= key then
+        local d, far = B.Dist(spot, me)
+        if d and not far and d < 150 then c.run = { key = key, p = c.played or 0, v = cash + bags } end
+        return
+    end
+    local sum = cash + bags
+    if run.last and sum < run.last - 50000 then c.run = nil return end   -- you bought something big: start over
+    run.last = sum
+    local mins, made = ((c.played or 0) - run.p) / 60, sum - run.v
+    if mins < 10 or made <= 0 then return end
+    local rate = made / mins * 60
+    local ch = B.Char()
+    ch.goldRate = ch.goldRate or {}
+    ch.goldRate[key] = { math.floor(rate), math.floor(mins), Level() }
+    return rate, mins
+end
 local function GoldStep(c, me)
+    party = c.kind == "farm"
+    local set = ns.GetDB and ns.GetDB()
+    local noProf = set and set.gold and set.gold.skipProf   -- "no profession spots" on the Gold farming page
     local list = ns.GoldFarmList and ns.GoldFarmList() or {}
     local function SpotOf(e)
         if e.prof then
@@ -776,15 +825,17 @@ local function GoldStep(c, me)
     local pick
     for _, x in ipairs(list) do
         x.key = "gold" .. x.e.zone .. x.e.what .. x.e.lo
-        if x.st == "ok" and x.key == c.farm and not Skipped(c, x.key) then pick = x end
+        if x.st == "ok" and x.key == c.farm and not Skipped(c, x.key) and not (noProf and x.e.prof) then pick = x end
     end
-    pick = pick or Pick(list, function(x)
-        if x.st ~= "ok" or Skipped(c, x.key) then return end
+    local function Score(x)
+        if x.st ~= "ok" or Skipped(c, x.key) or (noProf and x.e.prof) then return end
         local s, m, l = SpotOf(x.e)
+        if l and party then return end
         s = s or l and LoopSpots(l)[1]
         if not s then return end
-        return math.sqrt((x.e.g and x.e.g[1] * x.e.g[2]) or 0.5) * Near(s, me)
-    end)
+        return FarmWorth(x) * Near(s, me)
+    end
+    pick = pick or Pick(list, Score)
     if not pick then return GrindStep(c, me, true) end
     c.farm = pick.key
     local e = pick.e
@@ -796,13 +847,24 @@ local function GoldStep(c, me)
         s.todo[#s.todo + 1] = FIND[e.prof] and { FIND[e.prof] } or nil
     else
         local name = who or e.what
-        s = { key = pick.key, spot = spot, radius = 120, go = "GO TO " .. e.zone, goSub = "FOR " .. name, here = "KILL " .. name,
+        s = { key = pick.key, spot = spot, radius = 120, go = "GO TO " .. e.zone, goSub = "FOR " .. name, here = (e.skin and "KILL AND SKIN " or "KILL ") .. name,
             hereSub = ("level %d-%d"):format(e.lo, e.hi), todo = {}, hint = e.tip }
     end
     if #keep > 0 then s.todo[#s.todo + 1] = { "Keep: " .. table.concat(keep, ", ") } end
-    if e.g then s.todo[#s.todo + 1] = { ("Guides say %s-%sg an hour"):format(e.g[1], e.g[2]) } end
+    local rate, mins = Clock(c, pick.key, s.spot, me)
+    if rate then
+        s.todo[#s.todo + 1] = { ("You make about %s an hour here"):format(Money(rate)) }
+        if mins >= 15 then   -- is there something clearly better by now?
+            local alt = Pick(list, function(x) return x ~= pick and Score(x) or nil end)
+            if alt and FarmWorth(alt) * 10000 > rate * 1.5 then
+                s.hint = ("Skip might pay more: %s in %s, about %s an hour."):format(alt.e.what, alt.e.zone, Money(FarmWorth(alt) * 10000))
+            end
+        end
+    elseif e.g then s.todo[#s.todo + 1] = { (e.skin and "About %s-%sg an hour at your prices" or "Guides say %s-%sg an hour"):format(e.g[1], e.g[2]) } end
     return s
 end
+
+B.GoldStep = GoldStep
 
 local function InInstance()
     local ok, inside, kind = pcall(IsInInstance)
@@ -1133,7 +1195,7 @@ function B.Now(c, opts)
         if e then c.lastTodo = e.todo return Travel(e, me, c), me end
     end
     local free = B.FreeSlots()
-    if opts and opts.bagStop and c.kind ~= "town" and c.kind ~= "dungeon" then
+    if opts and opts.bagStop and c.kind ~= "town" and c.kind ~= "bank" and c.kind ~= "dungeon" then
         if free <= BAGSTOP then c.full = true elseif free >= 6 then c.full = nil end
         if c.full and not InInstance() then
             s = SellStep(me, "make some room, then we carry on")

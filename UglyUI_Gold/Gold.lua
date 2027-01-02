@@ -11,9 +11,10 @@ local ns = UglyUI
 if not ns then return end
 local db
 
-local M = { key = "gold", defaults = { enabled = true, hideProf = false } }
+local M = { key = "gold", defaults = { enabled = true, hideProf = false, skipProf = false } }
 ns.RegisterModule(M)
 
+local GII = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local FARMS, DUNGEONS, GATHER = ns.GOLD_FARMS or {}, ns.GOLD_DUNGEONS or {}, ns.GATHER or {}
 local CLASS_NAME, CLASS = UnitClass("player")
 local WEEK = 7 * 24 * 3600
@@ -202,7 +203,46 @@ end
 local BANDS = { { "My level" }, { "1-20", 1, 20 }, { "21-30", 21, 30 }, { "31-40", 31, 40 }, { "41-50", 41, 50 }, { "51-60", 51, 60 } }
 local band = 1
 
-local function FarmList(b)
+-- Skinning spots for your level, worked out from your own prices instead of a guide: the leather at the auction house
+-- or vendor price, or what it brings crafted with a recipe you know, plus the usual gray loot. The camps come with the
+-- Missions module. Assumes a camp of 30 gives about 80 kills an hour and 1.3 leather a kill.
+local function SkinFarms(lvl, skill)
+    local out = {}
+    for _, m in ipairs(ns.MISSION_MATS or {}) do
+        if m.grp == "Leather" then
+            local sell = tonumber((select(11, GII(m.id)))) or 0
+            local p, _, stale
+            if ns.AHPrice then p, _, stale = ns.AHPrice(m.id) end
+            if p and not stale then sell = math.max(sell, p * 0.95) end
+            local each, tip = sell, nil
+            local use, made, how
+            if ns.CraftUse then use, made, how = ns.CraftUse(m.id) end
+            if use and sell > 0 and use > sell * 1.1 then
+                -- only so many of one thing sell at the auction house, so that counts for 1.5x at the most
+                each = how == "vendor" and use or math.min(use, sell * 1.5)
+                tip = ("Worth more crafted: %s, then %s it."):format(GII(made) or "something you can make", how)
+            end
+            for _, x in ipairs(each > 0 and m.spots or {}) do
+                if x[2] <= lvl and x[1] >= lvl - 8 and not x[7]:find("Shadowstalker", 1, true) then   -- satyrs: no leather worth the trip
+                    local rate = 80 * (0.5 + 0.5 * math.min(x[6], 30) / 30) * (1.3 * each + (x[1] + x[2]) / 2 * 12) / 10000
+                    local need = x[2] <= 10 and 1 or x[2] <= 20 and (x[2] - 10) * 10 or x[2] * 5
+                    out[#out + 1] = { e = { lo = x[1], hi = x[2], zone = x[3], x = x[4], y = x[5], what = x[7], skin = true,
+                        g = { math.floor(rate * 8 + 0.5) / 10, math.floor(rate * 12 + 0.5) / 10 }, items = { { m.id, m.name } },
+                        prof = "Skinning", skill = need, tip = tip or "Skin everything. The rate is worked out from your own prices." },
+                        st = skill >= need and "ok" or "low", skill = skill }
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.st ~= b.st then return a.st == "ok" end
+        return Worth(a.e) > Worth(b.e)
+    end)
+    return out
+end
+
+-- all = every skinning spot, for the Missions module to weigh the trip; the window shows the best four
+local function FarmList(b, all)
     local lvl, profs, out = UnitLevel("player") or 1, Professions(), {}
     local rank = { ok = 1, low = 2, no = 3 }
     for _, e in ipairs(FARMS) do
@@ -217,6 +257,9 @@ local function FarmList(b)
             out[#out + 1] = { e = e, st = st, skill = e.prof and profs[e.prof] }
         end
     end
+    if not b[2] and profs.Skinning then
+        for i, x in ipairs(SkinFarms(lvl, profs.Skinning)) do if all or i <= 4 then out[#out + 1] = x end end
+    end
     table.sort(out, function(x, y)
         if x.st ~= y.st then return rank[x.st] < rank[y.st] end
         local a, c = Worth(x.e), Worth(y.e)
@@ -228,7 +271,7 @@ local function FarmList(b)
 end
 
 -- for the Missions module: the farms for your level, { e = farm, st = "ok" / "low" / "no" }, best first
-function ns.GoldFarmList() db = db or ns.GetDB() return FarmList(BANDS[1]) end
+function ns.GoldFarmList() db = db or ns.GetDB() return FarmList(BANDS[1], true) end
 
 local function ClassFits(e) return not e.cls or (" " .. e.cls .. " "):find(" " .. CLASS .. " ", 1, true) ~= nil end
 local function ClassNames(e)

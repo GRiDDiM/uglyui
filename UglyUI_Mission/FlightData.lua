@@ -190,9 +190,11 @@ ns.TRAVEL_PASSES = {
 
 -- { zone map, x, y, name, part of the world it belongs to when that's not the zone (FI = the Feathermoon island) }
 ns.TRAVEL_DOCKS = {
-    sw = { "EF", 14.5, 37.5, "Stormwind Harbor", "SW" },
-    aub = { "DK", 32.4, 43.7, "the Auberdine docks" },
-    rut = { "TE", 54.9, 96.8, "Rut'theran Village" },
+    sw = { "SW", 21.8, 56.9, "the southernmost dock at Stormwind Harbor" },
+    aub = { "DK", 30.5, 40.9, "the long middle pier at Auberdine" },       -- Stormwind
+    aubN = { "DK", 33.3, 39.8, "the north pier at Auberdine" },     -- Rut'theran Village
+    aubS = { "DK", 32.3, 44.1, "the south pier at Auberdine" },     -- Menethil Harbor
+    rut = { "TE", 54.8, 97.2, "Rut'theran Village" },
     men = { "WL", 4.7, 57.2, "the north pier at Menethil Harbor" },
     menS = { "WL", 5, 63.4, "the south pier at Menethil Harbor" },
     ss = { "HB", 50.7, 70.5, "the Southshore dock" },
@@ -201,8 +203,8 @@ ns.TRAVEL_DOCKS = {
     rat = { "BR", 63.7, 38.6, "the Ratchet dock" },
     swp = { "TA", 68.6, 23, "Steamwheedle Port" },
     pow = { "RL", 80.6, 54.6, "Powderfuse Port" },
-    tsw = { "EF", 29.4, 17.9, "the Deeprun Tram in Stormwind", "SW" },
-    tif = { "DM", 63.3, 29.3, "the Deeprun Tram in Ironforge", "IF" },
+    tsw = { "SW", 69.6, 30.3, "the Deeprun Tram in Stormwind" },
+    tif = { "IF", 78, 51.4, "the Deeprun Tram in Ironforge" },
     zog = { "DU", 50.8, 13.6, "the zeppelin tower outside Orgrimmar" },
     zuc = { "TG", 60.8, 58.8, "the zeppelin tower outside Undercity" },
     zgg = { "STV", 31.4, 30.2, "the Grom'gol zeppelin tower" },
@@ -213,10 +215,10 @@ ns.TRAVEL_DOCKS = {
 -- { from, to, side ("" = both), what, seconds with an average wait, both ways }
 ns.TRAVEL_BOATS = {
     { "sw", "aub", "A", "boat", 230, true },
-    { "rut", "aub", "A", "boat", 170, true },
+    { "rut", "aubN", "A", "boat", 170, true },
     { "men", "ss", "A", "boat", 200, false },
-    { "ss", "aub", "A", "boat", 220, false },
-    { "aub", "men", "A", "boat", 230, false },
+    { "ss", "aubS", "A", "boat", 220, false },
+    { "aubS", "men", "A", "boat", 230, false },
     { "menS", "the", "A", "boat", 230, true },
     { "bb", "rat", "", "boat", 230, true },
     { "swp", "pow", "", "ferry", 230, true },

@@ -16,7 +16,7 @@ local M = {
     key = "mission",
     defaults = {
         enabled = true, scale = 1, alpha = 1, pointer = true, arrow = true, splash = true, sound = true, dimCombat = true, bagStop = true, escort = true, hunt = true, lowSkip = true,
-        mapTrail = true, miniTrail = true, loginAsk = false, idle = true, style = "bar", ringPoint = { "TOP", "TOP", 0, -130 }, point = { "TOP", "TOP", 0, -30 },
+        mapTrail = true, miniTrail = true, loginAsk = false, idle = true, party = true, bankAuto = true, style = "bar", ringPoint = { "TOP", "TOP", 0, -130 }, point = { "TOP", "TOP", 0, -30 },
     },
 }
 ns.RegisterModule(M)
@@ -331,8 +331,8 @@ end)
 -- No mission on: the overlay is the mission picker. Click a kind, then a goal. What needs more choices (materials,
 -- flight points) opens the full window. Gone during fights; the x puts it away until the next mission or /ugo.
 ---------------------------------------------------------------------------
-local SHORT = { place = "New places", quest = "Questing", level = "Level up", grind = "XP grind", gold = "Gold", mats = "Materials",
-                flights = "Flight points", dungeon = "Dungeon", town = "Town run" }
+local SHORT = { place = "New places", quest = "Questing", level = "Level up", grind = "XP grind", gold = "Gold", farm = "Group farm", mats = "Materials",
+                flights = "Flights", dungeon = "Dungeon", town = "Town run", bank = "Bank run" }
 local FULL = { mats = true, flights = true }
 local I = CreateFrame("Frame", nil, H)
 I:SetAllPoints()
@@ -544,6 +544,7 @@ local function Splash(head, sub, color, big)
     splash.t, splash.life, splash.big = 0, big and 4.5 or 2.8, big
     splash:Show()
 end
+ns.MissionSplash = Splash
 
 ---------------------------------------------------------------------------
 -- State
@@ -684,7 +685,7 @@ local function Think()
     if not c then step = nil IdleCheck() return end
     local kind = K[c.kind]
     if not kind then B.Char().mission = nil H:Hide() return end
-    if c.kind == "gold" and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then c.bags = B.BagValue() end
+    if (c.kind == "gold" or kind.earns) and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then c.bags = B.BagValue() end
     prog = kind.progress(c)
     if prog.done then Finish(c) return end
     local err
@@ -734,6 +735,8 @@ function ns.MissionStart(kind, goal)
     local c = { kind = kind, played = 0, skip = {} }
     for k, v in pairs(goal or {}) do c[k] = v end
     if K[kind].start then K[kind].start(c) end
+    local old = Cur()
+    if old and K[old.kind] and K[old.kind].stopped then K[old.kind].stopped(old) end   -- a group farm: tell the party
     FreeArrow()
     B.Char().mission = c
     lastKey, step, finishing, bar.at = nil, nil, nil, 0
@@ -744,8 +747,10 @@ function ns.MissionStop(quiet)
     if not Cur() then return end
     local hunted = Cur().kind == "hunt" and Cur()
     if hunted then B.huntOff = true end   -- don't start it again by itself
+    local was = Cur()
     FreeArrow()
     B.Char().mission = nil
+    if K[was.kind] and K[was.kind].stopped and K[was.kind].stopped(was) then ns.P("back to your mission from before.") return end
     if hunted and B.Resume(hunted) then ns.P("hunt off, back to your mission.") return end
     step, prog, lastKey, finishing = nil, nil, nil, nil
     wipe(path)
@@ -764,7 +769,12 @@ function ns.MissionSkip()
         if c.there then c.n = 99 ns.MissionRefresh() else ns.ShowMissions() end
         return
     end
+    if c.kind == "farm" and not c.host then ns.P("only " .. (c.by or "the host") .. " can move the group farm. Stop takes you out of it.") return end
     c.skip[step.key] = true
+    if c.kind == "gold" and c.farm == step.key and step.arrived then
+        B.GoldSkipped(step.key)
+        ns.P("noted. That spot goes down the list for your next 2 levels.")
+    end
     c.camp, c.farm, c.spotI, c.lzone, c.quest = nil, nil, nil, nil, nil
     lastSplash = 0
     ns.MissionRefresh()
@@ -1140,8 +1150,8 @@ local Show
 local cards = {}
 for i, key in ipairs(B.ORDER) do
     local k = K[key]
-    local b = Btn(W, 176, 42, "", function() sel, choice = key, nil Sound("click") Show() end)
-    b:SetPoint("TOPLEFT", 12, -72 - (i - 1) * 46)
+    local b = Btn(W, 176, 36, "", function() sel, choice = key, nil Sound("click") Show() end)
+    b:SetPoint("TOPLEFT", 12, -72 - (i - 1) * 39)
     b.ic = b:CreateTexture(nil, "ARTWORK")
     b.ic:SetTexture(k.icon)
     b.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1328,6 +1338,9 @@ SlashCmdList.UGLYUIMISSION = function(msg)
     if msg == "stop" or msg == "off" then ns.MissionStop()
     elseif msg == "skip" or msg == "next" then ns.MissionSkip()
     elseif msg == "pin" then ns.MissionPin()
+    elseif msg == "join" and ns.FarmJoin then ns.FarmJoin()
+    elseif msg == "bank" then ns.MissionStart("bank", {})
+    elseif msg == "party" or msg == "group" then ns.ShowMissions(nil, nil, "farm")
     elseif W:IsShown() then W:Hide()
     else ns.ShowMissions() end
 end
@@ -1360,7 +1373,7 @@ ev:SetScript("OnEvent", function(_, e, a1, a2)
     if e == "QUEST_ACCEPTED" and c.there then c.n = (c.n or 0) + 1 end
     if e == "QUEST_TURNED_IN" and c.kind == "quest" then c.did = (c.did or 0) + 1 end
     -- gold: what you post at the auction house still counts; when the mail pays out, it turns into cash
-    if c.kind == "gold" then
+    if c.kind == "gold" or K[c.kind] and K[c.kind].earns then
         if e == "AUCTION_HOUSE_CLOSED" then
             local now = B.BagValue()
             c.auc = (c.auc or 0) + math.max(0, (c.bags or 0) - now)
