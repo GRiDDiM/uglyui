@@ -1,5 +1,10 @@
 # Ugly Uggo AI changelog
 
+## 1.0.12-beta
+- **57 more quests in his notes**, 612 in all. Mostly the Riverglades (the Marshal Ryan chain, What We Lost, King of the Wild Plains, An Ogre's Captive, Smuggler's Paradise and more), plus Zimmix's Great Escape and The Captain's Cutlass in Stranglethorn Vale, This Is Going to Be Hard in the Badlands, a few for Maraudon, and the dwarves' Learning to Ride and Your First Riding Ram. He says where to start, where to hand in and how to do it.
+- **Better details for 27 quests he already knew**, like The Missing Diplomat, Wheeler's Fleeing Steeds and more of the Riverglades.
+- **1 new answer:** what the Gnawed on Forearm in the Riverglades is for (nothing, as far as anyone knows).
+
 ## 1.0.11-beta
 - **92 more quests in his notes**, 555 in all. Mostly Stranglethorn Vale (Colonel Kurzen, Bad Medicine, the Green Hills of Stranglethorn, Venture Company Mining, Water Elementals and Stoley's Debt) and the new Riverglades (Saving Sunnyglade, Foal Play, Bring Me His Head and more). He says where to start, where to hand in and how to do it.
 - **Better details for 12 quests he already knew**, like Blackrock Blockade, Crocs of the Sky and the hand-in spots for the Winter Veil quests.

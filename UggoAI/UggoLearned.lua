@@ -167,6 +167,7 @@ local LEARNED = {
     { k = "mana tide totem talent restoration shaman learn rank", a = "Beep! Mana Tide Totem rank 1 isn't sold by a trainer: it's a Restoration talent. Spend enough points down the Restoration tree (usually around level 25-30 in Forever) to take it; later ranks are then usually trained at your shaman trainer." },  -- e168
     { k = "strahnbrad mystery fiery mystery forge bellows ancient fire elemental singed note alterac", a = { A = "Beep! Head to the old forge in Strahnbrad, Alterac Mountains. Hit both bellows beside the smithy with fire damage quickly, then kill the Ancient Fire Elemental that shows up (it's immune to fire). Turn in to Kundric Zanden in Southshore.", H = "Beep! Head to the old forge in Strahnbrad, Alterac Mountains. Hit both bellows beside the smithy with fire damage quickly, then kill the Ancient Fire Elemental that shows up (it's immune to fire). Turn in to Shara Blazen in Tarren Mill." } },  -- e169
     { k = "crusader's mace crusaders mace scarlet monastery white mace what is it for used for junk", a = "Crusader's Mace is usually just a plain white one-hand mace that drops from Scarlet Monastery trash. White means common gear, not junk (junk is grey). It has no quest use I know of, so equip it if it beats your weapon or sell it to a vendor. Beep!" },  -- e170
+    { k = "gnawed on forearm gnawed forearm riverglades object book what is it for", a = "Beep! The Gnawed on Forearm in the Riverglades is a readable lore object, not a quest starter as far as anyone knows. Players report nothing happens when they use it, even at level 45, so it's fine to leave it behind." },  -- e171
 }
 for _, e in ipairs(LEARNED) do table.insert(ns.UGGO_KB, e) end
 local SYN = {
@@ -178,4 +179,4 @@ local SYN = {
 }
 for w, t in pairs(SYN) do if ns.UGGO_SYNONYMS[w] == nil then ns.UGGO_SYNONYMS[w] = t end end
 -- for the credits on /ugly > Uggo and in the FAQ
-ns.UGGO_LEARNED_INFO = { answers = 161, extended = 0, questions = 120, agents = 1, ideasFrom = 4, sources = 149, updated = "2027-01-01" }
+ns.UGGO_LEARNED_INFO = { answers = 162, extended = 0, questions = 124, agents = 1, ideasFrom = 4, sources = 151, updated = "2027-01-02" }
